@@ -481,8 +481,7 @@ export class DeviceAccessService  extends IncyclistService{
     }
 
     /**
-     * Resumes the background work suspended by [[pauseBackgroundActivity]], unless another owner
-     * still holds it paused.
+     * Resumes the background work suspended by [[pauseBackgroundActivity]].
      */
     async resumeBackgroundActivity(reason?:string, ifaceNames?:string[]):Promise<void> {
         const promises = this.getBackgroundInterfaces(ifaceNames).map( (name) =>
