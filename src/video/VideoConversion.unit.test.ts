@@ -73,6 +73,27 @@ describe('VideoConversion', () => {
             expect(onStart).toHaveBeenCalledWith(info)
         })
 
+        // the player requests the first segment from within its convert-start listener
+        test('a segment requested while handling convert-start is delivered', async () => {
+            let segment: Promise<unknown>
+            conversion.getObserver().on('convert-start', () => { segment = conversion.getNextSegment() })
+            await conversion.convert()
+
+            platformConversion.emit('started')
+
+            expect(platformConversion.next).toHaveBeenCalledTimes(1)
+            await expect(segment).resolves.toBe('segment')
+        })
+
+        test('a segment requested before the stream started is delivered once it starts', async () => {
+            await conversion.convert()
+            const segment = conversion.getNextSegment()
+
+            platformConversion.emit('started')
+
+            await expect(segment).resolves.toBe('segment')
+        })
+
         test('convert-start without info from older platforms', async () => {
             const onStart = jest.fn()
             conversion.getObserver().on('convert-start', onStart)
