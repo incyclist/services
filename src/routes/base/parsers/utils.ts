@@ -196,6 +196,32 @@ export const safeEncode =(path:string):string=> {
 }
 
 /**
+ * Finds the MP4 that has the same name as an AVI video, ignoring upper/lower case.
+ *
+ * @param videoRef path or URL of the AVI video
+ * @param fileNames names of the files in the folder of that video
+ * @returns `videoRef` pointing to the MP4 instead, or `undefined` if it is no AVI or there is no such MP4
+ */
+export const findMp4Replacement = (videoRef: string|undefined, fileNames: string[]): string|undefined => {
+    if (!videoRef)
+        return
+
+    // the name is the part after the last separator, which may be percent-encoded
+    const base = videoRef.split(/\/|\\|%2F|%5C/i).at(-1)
+    const name = safeDecode(base).toLowerCase()
+    if (!name.endsWith('.avi'))
+        return
+
+    const target = `${name.slice(0, -'.avi'.length)}.mp4`
+    const match = fileNames.find( f => f.toLowerCase()===target)
+    if (!match)
+        return
+
+    const isEncoded = safeDecode(base)!==base
+    return videoRef.slice(0, -base.length) + (isEncoded ? encodeURI(match) : match)
+}
+
+/**
  * Strips the fixed `file://` scheme prefix from an already-`file://`-prefixed
  * path and rebuilds it via {@link buildFileUrl}, the single source of truth
  * for `file://` URL construction (Unix absolute, Windows drive-letter absolute,

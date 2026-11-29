@@ -18,7 +18,7 @@ import { useRoutesDbLoader } from '../list/loaders/db'
 import { Route } from '../base/model/route'
 import { sleep } from '../../utils/sleep'
 import { useUnitConverter } from '../../i18n'
-import { fixIncorrectFileInfo } from '../base/parsers/utils'
+import { findMp4Replacement, fixIncorrectFileInfo, safeDecode } from '../base/parsers/utils'
 import { useExternalFileService } from '../../fileaccess/externalFiles'
 import type { ExternalFileScope } from '../../fileaccess/types'
 import { usePreviewStore } from '../previews/store'
@@ -1058,72 +1058,69 @@ export class RouteLibraryScannerService extends IncyclistService {
         // NAS scan can carry thousands of entries with paths that embed usernames/share names).
         this.logEvent({message:'validateVideoUrl', file:this.getFileName(file), url:this.getFileName(url), format, folderFileCount:folderFiles.length})
 
-        let videoFormat = format 
-        try {
-            if (videoFormat===undefined) {
-                const info = this.getBindings().path.parse(url??file)
-                videoFormat = info.ext.toLowerCase()
-            }
-        }
-        catch { /* ignore */}
-
         const routeDetail = route.details
-        const routeDescr = route.description
-        if (this.isMobile()) {
-            if (format==='avi') {
+        if (format==='avi') {
+            const replaced = this.useMatchingMp4(route, folderUri, folderFiles)
 
-                const hasUrl = routeDetail.video.url!=null
-                const url = routeDetail.video.url ?? routeDetail.video.file
-
-                try {
-                    if (url) {
-                        const mp4Url = this.findMatchingMp4(url, folderFiles)
-                        if (mp4Url) {
-                            routeDetail.video.format = 'mp4'
-                            if (hasUrl)
-                                routeDetail.video.url = mp4Url
-                            else 
-                                routeDetail.video.file = mp4Url
-                            routeDescr.videoFormat = 'mp4'
-                            routeDescr.videoUrl = mp4Url
-                        }
-                        else {
-                            if ( format===undefined) {
-                                this.logEvent({message:'video file not found',url})
-                                throw new Error('no video found')
-                            }
-                            throw new Error('AVI video not supported')
-                        }
-                    }
-                    else {
-                        this.logEvent({message:'video file not found',url})
-                        throw new Error('no video found')
-                    }
-                }
-                catch(err) {
-                    this.logEvent({message:'video check failed',url})
-                    throw err
-                }
-                return;
+            // mobile cannot play AVI at all, all other platforms convert it while it is played
+            if (this.isMobile()) {
+                if (!replaced)
+                    this.rejectAviVideo(url ?? file)
+                return
             }
-            
         }
         if (routeDetail.video.file) {
             routeDetail.video.file = this.resolveVideoUri(routeDetail.video.file,folderUri,folderFiles)
-            
+
         }
     }
 
-    private findMatchingMp4( videoUrl:string, folderFiles:ReadDirResult[]):string|undefined {
-        const path = this.getBindings().path
-        const fileName = path.parse(videoUrl)?.base
-        const target = fileName.replace('.avi', '.mp4')
-        const folderFile = folderFiles.find( file => file.name===target)
-        if (!folderFile)
-            return;
+    /** Lets the route play an MP4 of the same name instead of its AVI video, if the folder has one */
+    private useMatchingMp4(route:Route, folderUri:string, folderFiles:ReadDirResult[]):boolean {
+        const {video} = route.details
+        const url = this.findMatchingMp4(video.url, folderUri, folderFiles)
+        const file = this.findMatchingMp4(video.file, folderUri, folderFiles)
+        const mp4Url = url ?? file
+        if (!mp4Url)
+            return false
 
-        const info = path.parse(videoUrl)
-        return videoUrl.replace( info.base,folderFile.name )        
+        if (url)
+            video.url = url
+        if (file)
+            video.file = file
+        video.format = 'mp4'
+        route.description.videoFormat = 'mp4'
+        route.description.videoUrl = mp4Url
+
+        this.logEvent({message:'using mp4 instead of avi', file:this.getFileName(mp4Url)})
+        return true
+    }
+
+    private rejectAviVideo(videoRef?:string):never {
+        this.logEvent({message:'video check failed', url:videoRef})
+        throw new Error(videoRef ? 'AVI video not supported' : 'no video found')
+    }
+
+    /** @returns the reference to the MP4 that has the same name as the referenced AVI, if there is one */
+    private findMatchingMp4(videoRef:string|undefined, folderUri:string, folderFiles:ReadDirResult[]):string|undefined {
+        // the listing is the one of the route file's folder: it says nothing about a video stored
+        // elsewhere. Mobile routes cannot reference videos outside of that folder.
+        if (!videoRef || (!this.isMobile() && !this.isInFolder(videoRef, folderUri)))
+            return
+
+        return findMp4Replacement(videoRef, folderFiles.map( f => f.name))
+    }
+
+    /** Checks if a video reference (path or local URL) points into the folder - a bare file name always does */
+    private isInFolder(videoRef:string, folderUri:string):boolean {
+        const segments = (ref:string) => safeDecode(ref)
+            .replace(/^(file|video|incyclist):/i, '')
+            .split(/[/\\]/)
+            .filter(s => s!=='')
+            .map(s => s.toLowerCase())
+
+        const videoDir = segments(videoRef).slice(0, -1)
+        return videoDir.length===0 || videoDir.join('/')===segments(folderUri).join('/')
     }
 
     private async _ingest(routes:ParsedRoute[], observer: Observer): Promise<void> {

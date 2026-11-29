@@ -668,6 +668,77 @@ describe('RouteLibraryScannerService', () => {
                 expect(result.route.details.video.file).toBe('/lib/Alps/r.mp4')
                 expect(result.route.details.video.format).toBe('mp4')
             })
+
+            test('on mobile, an AVI video without MP4 is rejected', async () => {
+                appInfoMock.getChannel = jest.fn().mockReturnValue('mobile')
+
+                const result = await scanAndParse({ file: '/lib/Alps/other.avi', format: 'avi' })
+
+                expect(result.parseError).toBe('AVI video not supported')
+            })
+
+            test('on mobile, an AVI route without any video reference is rejected', async () => {
+                appInfoMock.getChannel = jest.fn().mockReturnValue('mobile')
+
+                const result = await scanAndParse({ format: 'avi' })
+
+                expect(result.parseError).toBe('no video found')
+            })
+
+            test('on desktop, an AVI video is swapped for the MP4 next to it, in url and file', async () => {
+                const url = 'video:///lib/Alps/r.avi'
+
+                const result = await scanAndParse({ url, file: url, format: 'avi' })
+
+                expect(result.parseError).toBeUndefined()
+                expect(result.route.details.video.url).toBe('video:///lib/Alps/r.mp4')
+                expect(result.route.details.video.file).toBe('video:///lib/Alps/r.mp4')
+                expect(result.route.details.video.format).toBe('mp4')
+                expect(result.route.description.videoUrl).toBe('video:///lib/Alps/r.mp4')
+                expect(result.route.description.videoFormat).toBe('mp4')
+            })
+
+            test('the MP4 is found regardless of upper/lower case, keeping the name of the file on disk', async () => {
+                const result = await scanAndParse({ url: 'file:///lib/Alps/RIDE.AVI', format: 'avi' })
+
+                expect(result.route.details.video.url).toBe('file:///lib/Alps/Ride.MP4')
+                expect(result.route.details.video.format).toBe('mp4')
+            })
+
+            test('on desktop, a percent-encoded url is matched and stays encoded', async () => {
+                useFakeTree({ dirs: { '/my lib': ['Alps'], '/my lib/Alps': ['s.xml', 'My Ride.mp4'] } })
+                const [scanned] = await runScan('/my lib')
+                jest.spyOn(RouteParser, 'parse').mockResolvedValue({
+                    data: { id: 'r1', title: 'route 1', hasVideo: true } as any,
+                    details: { video: { url: 'file:///my%20lib/Alps/My%20Ride.avi', format: 'avi' } } as any,
+                })
+
+                const observer = service.parse([scanned])
+                const results: ParsedRoute[] = []
+                observer.on('parse-result', r => results.push(r))
+                await new Promise<void>(resolve => observer.once('parse-complete', resolve))
+
+                expect(results[0].route.details.video.url).toBe('file:///my%20lib/Alps/My%20Ride.mp4')
+            })
+
+            test('on desktop, an AVI video without MP4 is kept', async () => {
+                const url = 'video:///lib/Alps/other.avi'
+
+                const result = await scanAndParse({ url, file: url, format: 'avi' })
+
+                expect(result.parseError).toBeUndefined()
+                expect(result.route.details.video.url).toBe(url)
+                expect(result.route.details.video.format).toBe('avi')
+            })
+
+            test('on desktop, an AVI video in another folder is not swapped for an MP4 of this folder', async () => {
+                const url = 'video:///videos/r.avi'
+
+                const result = await scanAndParse({ url, file: url, format: 'avi' })
+
+                expect(result.route.details.video.url).toBe(url)
+                expect(result.route.details.video.format).toBe('avi')
+            })
         })
     })
 

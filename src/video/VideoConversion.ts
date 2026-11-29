@@ -87,8 +87,10 @@ export class VideoConversion extends IncyclistService {
     // the start info (e.g. the stream's MIME type) is passed on, so the player can set up its
     // MediaSource for the tracks the stream actually contains
     protected onConvertStart(info?:ConversionStartInfo) {
-        this.observer.emit('convert-start', info)
+        // set before emitting: listeners request the first segment synchronously, and getNextSegment()
+        // would otherwise wait for a 'started' event that has already been fired
         this.isStarted = true
+        this.observer.emit('convert-start', info)
     }
 
     protected onConvertProgress (info:ConversionInfo) {
