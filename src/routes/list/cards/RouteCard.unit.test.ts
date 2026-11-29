@@ -1,4 +1,6 @@
+import nodePath from "node:path";
 import { RouteCard } from "./RouteCard";
+import * as RouteListModule from "../service";
 import { getBindings } from "../../../api";
 import { Route } from "../../base/model/route";
 import { RouteInfo } from "../../base/types";
@@ -412,6 +414,115 @@ describe('RouteCard.openSettings', () => {
     });
 
 });
+
+describe('RouteCard.openSettings - MP4 next to an AVI video', () => {
+
+    const existsFile = jest.fn()
+    const readdir = jest.fn()
+    let save: jest.SpyInstance
+
+    beforeEach(() => {
+        existsFile.mockResolvedValue(true)
+        readdir.mockResolvedValue(['ride.rlv', 'Ride.AVI', 'ride.mp4'])
+        getBindings().fs = { existsFile, readdir } as any
+        getBindings().path = nodePath as any
+        save = jest.spyOn(RouteCard.prototype, 'save').mockResolvedValue(undefined)
+    })
+
+    afterEach(() => {
+        jest.restoreAllMocks()
+        jest.resetAllMocks()
+    })
+
+    const avi = 'video:///videos/Ride.AVI'
+    const aviDetails = (url = avi) => ({ video: { url, file: url, format: 'avi' }, points: [] })
+
+    const createCard = (videoUrl = avi, details?: any) => {
+        const card = new RouteCard(new Route({ id: 'r1', hasVideo: true, isLocal: true, videoUrl, videoFormat: 'avi' } as RouteInfo))
+        if (details)
+            card.setRouteData(details)
+        return card
+    }
+
+    test('the route is switched to the MP4 and saved', async () => {
+        const card = createCard(avi, aviDetails())
+
+        const missing = await card.openSettings().videoMissing
+
+        expect(missing).toBe(false)
+        expect(readdir).toHaveBeenCalledWith('/videos')
+        expect(card.getRouteDescription()).toMatchObject({ videoUrl: 'video:///videos/ride.mp4', videoFormat: 'mp4' })
+        expect(card.getRouteData().video).toMatchObject({ url: 'video:///videos/ride.mp4', format: 'mp4' })
+        expect(card.getRouteData().video.file).toBeUndefined()
+        expect(save).toHaveBeenCalledTimes(1)
+    })
+
+    test('a percent-encoded url is looked up in the decoded folder and stays encoded', async () => {
+        const url = 'file:///my%20videos/Ride.avi'
+        const card = createCard(url, aviDetails(url))
+
+        await card.openSettings().videoMissing
+
+        expect(readdir).toHaveBeenCalledWith('/my videos')
+        expect(card.getRouteDescription().videoUrl).toBe('file:///my%20videos/ride.mp4')
+    })
+
+    test('the MP4 is also used when the AVI itself is gone', async () => {
+        readdir.mockResolvedValue(['ride.mp4'])
+        existsFile.mockImplementation(async (path: string) => path.endsWith('.mp4'))
+        const card = createCard(avi, aviDetails())
+
+        expect(await card.openSettings().videoMissing).toBe(false)
+    })
+
+    test('details that are not loaded yet are loaded before the route is switched', async () => {
+        const card = createCard()
+        const getRouteDetails = jest.fn(async () => { card.setRouteData(aviDetails() as any) })
+        jest.spyOn(RouteListModule, 'getRouteList').mockReturnValue({ getRouteDetails, getCard: jest.fn() } as any)
+
+        await card.openSettings().videoMissing
+
+        expect(getRouteDetails).toHaveBeenCalledWith('r1')
+        expect(card.getRouteData().video.url).toBe('video:///videos/ride.mp4')
+    })
+
+    test('the route is not switched if its details cannot be loaded', async () => {
+        const card = createCard()
+        jest.spyOn(RouteListModule, 'getRouteList').mockReturnValue({ getRouteDetails: jest.fn(), getCard: jest.fn() } as any)
+
+        await card.openSettings().videoMissing
+
+        expect(card.getRouteDescription().videoUrl).toBe(avi)
+        expect(save).not.toHaveBeenCalled()
+    })
+
+    test('the AVI is kept without an MP4', async () => {
+        readdir.mockResolvedValue(['Ride.AVI', 'other.mp4'])
+        const card = createCard(avi, aviDetails())
+
+        expect(await card.openSettings().videoMissing).toBe(false)
+        expect(card.getRouteDescription().videoUrl).toBe(avi)
+        expect(save).not.toHaveBeenCalled()
+    })
+
+    test('a folder that cannot be listed keeps the AVI and still reports whether the video is there', async () => {
+        readdir.mockRejectedValue(new Error('ENOENT'))
+        existsFile.mockResolvedValue(false)
+        const card = createCard(avi, aviDetails())
+
+        expect(await card.openSettings().videoMissing).toBe(true)
+        expect(card.getRouteDescription().videoUrl).toBe(avi)
+    })
+
+    test('no folder is listed for a video that is not an AVI', async () => {
+        const url = 'file:///videos/ride.mp4'
+        const card = createCard(url, { video: { url, format: 'mp4' }, points: [] })
+
+        await card.openSettings().videoMissing
+
+        expect(readdir).not.toHaveBeenCalled()
+    })
+})
 
 describe('RouteCard preview handling', () => {
 

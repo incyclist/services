@@ -4,7 +4,7 @@ import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { useUserSettings } from "../../../settings";
 import { sleep } from "../../../utils/sleep";
 import { RouteApiDetail } from "../../base/api/types";
-import { fileUrlToPath, normalizeFileUrl } from "../../base/parsers/utils";
+import { fileUrlToPath, findMp4Replacement, normalizeFileUrl } from "../../base/parsers/utils";
 import { Route } from "../../base/model/route";
 import { RouteInfo, RoutePoint,AppStatus  } from "../../base/types";
 import { BaseCard } from "./base";
@@ -141,6 +141,58 @@ export class RouteCard extends BaseCard implements Card<Route> {
     protected async isVideoMissing() {
         const exists = await this.videoExists()
         return !exists
+    }
+
+    /**
+     * The video check that runs while the route details are shown: switches an AVI route to its MP4,
+     * if there is one, and then tells whether the video of the route is missing
+     */
+    protected async checkVideo():Promise<boolean> {
+        try {
+            const mp4Url = await this.findMp4ForAvi()
+            if (mp4Url)
+                await this.replaceVideo(mp4Url)
+        }
+        catch(err:any) {
+            this.logError(err,'checkVideo')
+        }
+        return this.isVideoMissing()
+    }
+
+    /** @returns the url of an MP4 that is stored next to the local AVI video of this route and has the same name */
+    protected async findMp4ForAvi():Promise<string|undefined> {
+        const videoUrl = this.getRouteDescription().videoUrl ?? this.getRouteData()?.video?.url
+        const videoPath = fileUrlToPath(videoUrl)
+        if (!videoPath?.toLowerCase().endsWith('.avi'))
+            return
+
+        const {fs,path} = getBindings()
+        const files = await fs?.readdir?.(path.parse(videoPath).dir)
+
+        return findMp4Replacement(videoUrl, files ?? [])
+    }
+
+    /** Lets the route use another MP4 file as its video and saves that change */
+    protected async replaceVideo(url:string):Promise<void> {
+        const descr = this.getRouteDescription()
+
+        // the stored details have to be changed as well: when they are loaded, their url wins over the description
+        if (!this.getRouteData())
+            await getRouteList().getRouteDetails(descr.id)
+
+        const details = this.getRouteData()
+        if (!details?.video)
+            return
+
+        descr.videoUrl = url
+        descr.videoFormat = 'mp4'
+        details.video.file = undefined
+        details.video.url = url
+        details.video.format = 'mp4'
+
+        this.logger.logEvent({message:'using mp4 instead of avi', route:descr.title, file:this.fileNameOf(url)})
+        await this.save()
+        this.emitUpdate()
     }
 
     async videoExists():Promise<boolean> {
@@ -474,7 +526,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
             if (descr?.hasVideo && (descr?.isLocal||descr?.isDownloaded) ) {            
                 canStart = false            
                 videoChecking = true
-                videoMissing = this.isVideoMissing()
+                videoMissing = this.checkVideo()
             }
 
         }
@@ -496,8 +548,8 @@ export class RouteCard extends BaseCard implements Card<Route> {
             else if (details.video?.url) {
                 canStart = false            
                 videoChecking = true
-                videoMissing = this.isVideoMissing()
-    
+                videoMissing = this.checkVideo()
+
             }
             else {
                 canStart = false            
