@@ -193,12 +193,37 @@ export class DeviceConfigurationService  extends IncyclistService{
         if (this.hasFeature('KETTLER_V2')) {
             this.getDevicesFeatureToggle().add('KettlerRacerBluetooth')
         }
-        // virtual shifting on trainers that offer the Zwift protocol under the FC82 service
-        if (this.hasFeature('VIRTUAL_SHIFTING_FC82')) {
-            const toggle = this.getDevicesFeatureToggle()
-            // the name is unknown to older versions of incyclist-devices, which ignore it
-            toggle.add('VirtualShiftingFC82' as Parameters<typeof toggle.add>[0])
-        }
+        this.initVirtualShiftingFC82Toggle()
+    }
+
+    // virtual shifting on trainers that offer the Zwift protocol under the FC82 service
+    protected initVirtualShiftingFC82Toggle() {
+        const key = 'VIRTUAL_SHIFTING_FC82'
+        const observerId = `devices.${key}`
+
+        this.applyVirtualShiftingFC82Toggle(this.hasFeature(key))
+
+        // a remote toggle only arrives after the app has started, so later changes need to be applied as well
+        const userSettings = this.getUserSettings()
+        userSettings.stopNotifyOnChange?.(observerId)
+        userSettings.requestNotifyOnChange?.(observerId, key)
+            ?.on('changed', (enabled:boolean) => { this.applyVirtualShiftingFC82Toggle(enabled) })
+    }
+
+    protected applyVirtualShiftingFC82Toggle(value:boolean) {
+        const toggle = this.getDevicesFeatureToggle()
+        const enabled = value===true
+
+        // a stored value is received again on every start, adding it twice would require removing it twice
+        if (enabled===toggle.has('VirtualShiftingFC82'))
+            return
+
+        if (enabled)
+            toggle.add('VirtualShiftingFC82')
+        else
+            toggle.remove('VirtualShiftingFC82')
+
+        this.logEvent({message:'device feature toggle changed', feature:'VirtualShiftingFC82', enabled})
     }
 
     /** 

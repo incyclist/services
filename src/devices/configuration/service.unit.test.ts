@@ -7,6 +7,7 @@ import { DeviceConfigurationSettings,
          LegacySettings,LegacyGearSetting, LegacySerialPortInfo, LegacySerialSettings } from "./model";
 import UserSettingsMock from "../../settings/service/mock";
 import { Inject } from "../../base/decorators";
+import { Observer } from "../../base/types/observer";
 
 
 const SampleSettings: DeviceConfigurationSettings= {                
@@ -240,13 +241,22 @@ describe( 'DeviceConfigurationService',()=>{
         let service:any
         let toggle:any
         let testData:any
+        let observer:Observer
 
         beforeEach( ()=>{
             service = new DeviceConfigurationService()
+            observer = new Observer()
             service.inject('UserSettings', {
                 getValue: jest.fn( (key,defVal) => testData[key]??defVal),
+                requestNotifyOnChange: jest.fn().mockReturnValue(observer),
+                stopNotifyOnChange: jest.fn()
             })
-            toggle = { add: jest.fn() }
+            const enabled = new Set<string>()
+            toggle = {
+                add: jest.fn( (feature:string) => { enabled.add(feature) }),
+                remove: jest.fn( (feature:string) => { enabled.delete(feature) }),
+                has: jest.fn( (feature:string) => enabled.has(feature))
+            }
             service.getDevicesFeatureToggle = jest.fn().mockReturnValue(toggle)
         })
 
@@ -276,6 +286,27 @@ describe( 'DeviceConfigurationService',()=>{
             testData = {VIRTUAL_SHIFTING_FC82:true}
             service.initFeatureToggles()
             expect(toggle.add).toHaveBeenCalledWith('VirtualShiftingFC82')
+        })
+
+        test('VIRTUAL_SHIFTING_FC82 received after the start: VirtualShiftingFC82 is enabled immediately',()=>{
+            testData = {}
+            service.initFeatureToggles()
+            observer.emit('changed',true)
+            expect(toggle.has('VirtualShiftingFC82')).toBe(true)
+        })
+
+        test('VIRTUAL_SHIFTING_FC82 received again: VirtualShiftingFC82 is not added twice',()=>{
+            testData = {VIRTUAL_SHIFTING_FC82:true}
+            service.initFeatureToggles()
+            observer.emit('changed',true)
+            expect(toggle.add.mock.calls.filter( ([f]) => f==='VirtualShiftingFC82')).toHaveLength(1)
+        })
+
+        test('VIRTUAL_SHIFTING_FC82 switched off: VirtualShiftingFC82 is disabled immediately',()=>{
+            testData = {VIRTUAL_SHIFTING_FC82:true}
+            service.initFeatureToggles()
+            observer.emit('changed',false)
+            expect(toggle.has('VirtualShiftingFC82')).toBe(false)
         })
     })
 
