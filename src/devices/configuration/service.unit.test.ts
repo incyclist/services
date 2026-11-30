@@ -7,6 +7,7 @@ import { DeviceConfigurationSettings,
          LegacySettings,LegacyGearSetting, LegacySerialPortInfo, LegacySerialSettings } from "./model";
 import UserSettingsMock from "../../settings/service/mock";
 import { Inject } from "../../base/decorators";
+import { Observer } from "../../base/types/observer";
 
 
 const SampleSettings: DeviceConfigurationSettings= {                
@@ -240,13 +241,33 @@ describe( 'DeviceConfigurationService',()=>{
         let service:any
         let toggle:any
         let testData:any
+        let userSettings:any
+        let observers:Record<string,Observer>
+
+        // like the real service, a change is notified before the new value is stored
+        const changeSetting = async (key:string, value:boolean) => {
+            observers[key]?.emit('changed',value)
+            testData[key] = value
+            await Promise.resolve()
+        }
 
         beforeEach( ()=>{
             service = new DeviceConfigurationService()
-            service.inject('UserSettings', {
+            observers = {}
+            userSettings = {
                 getValue: jest.fn( (key,defVal) => testData[key]??defVal),
-            })
-            toggle = { add: jest.fn() }
+                requestNotifyOnChange: jest.fn( (_id:string,key:string) => {
+                    observers[key] = new Observer()
+                    return observers[key]
+                })
+            }
+            service.inject('UserSettings', userSettings)
+            const enabled = new Set<string>()
+            toggle = {
+                add: jest.fn( (feature:string) => { enabled.add(feature) }),
+                remove: jest.fn( (feature:string) => { enabled.delete(feature) }),
+                has: jest.fn( (feature:string) => enabled.has(feature))
+            }
             service.getDevicesFeatureToggle = jest.fn().mockReturnValue(toggle)
         })
 
@@ -276,6 +297,47 @@ describe( 'DeviceConfigurationService',()=>{
             testData = {VIRTUAL_SHIFTING_FC82:true}
             service.initFeatureToggles()
             expect(toggle.add).toHaveBeenCalledWith('VirtualShiftingFC82')
+        })
+
+        test.each([
+            ['KETTLER_V2','KettlerRacerBluetooth'],
+            ['VIRTUAL_SHIFTING_FC82','VirtualShiftingFC82']
+        ])('%s received after the start: %s is enabled immediately', async (key,feature)=>{
+            testData = {}
+            service.initFeatureToggles()
+            await changeSetting(key,true)
+            expect(toggle.has(feature)).toBe(true)
+        })
+
+        test('a toggle changing several times: every change is applied', async ()=>{
+            testData = {}
+            service.initFeatureToggles()
+
+            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
+            expect(toggle.has('VirtualShiftingFC82')).toBe(true)
+
+            await changeSetting('VIRTUAL_SHIFTING_FC82',false)
+            expect(toggle.has('VirtualShiftingFC82')).toBe(false)
+
+            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
+            expect(toggle.has('VirtualShiftingFC82')).toBe(true)
+        })
+
+        test('the same value received again: the feature is not added twice', async ()=>{
+            testData = {VIRTUAL_SHIFTING_FC82:true}
+            service.initFeatureToggles()
+            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
+            expect(toggle.add.mock.calls.filter( ([f]) => f==='VirtualShiftingFC82')).toHaveLength(1)
+        })
+
+        test('each toggle is only registered once for changes', async ()=>{
+            testData = {}
+            service.initFeatureToggles()
+            await changeSetting('KETTLER_V2',true)
+            service.initFeatureToggles()
+
+            const keys = userSettings.requestNotifyOnChange.mock.calls.map( ([,key]) => key)
+            expect(keys).toEqual(['KETTLER_V2','VIRTUAL_SHIFTING_FC82'])
         })
     })
 
