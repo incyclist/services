@@ -19,7 +19,7 @@
     "@serialport/binding-mock": "^10.2.2",
     "@serialport/bindings-interface": "^1.2.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
     "@typescript-eslint/parser": "^8.73.0",
     "dotenv": "^17.4.2",
