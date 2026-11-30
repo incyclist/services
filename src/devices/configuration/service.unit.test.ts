@@ -265,6 +265,18 @@ describe( 'DeviceConfigurationService',()=>{
             service.initFeatureToggles()
             expect(toggle.add).toHaveBeenCalledWith('KettlerRacerBluetooth')
         })
+
+        test('VIRTUAL_SHIFTING_FC82 not set: VirtualShiftingFC82 is not enabled',()=>{
+            testData = {}
+            service.initFeatureToggles()
+            expect(toggle.add).not.toHaveBeenCalledWith('VirtualShiftingFC82')
+        })
+
+        test('VIRTUAL_SHIFTING_FC82 set: VirtualShiftingFC82 is enabled',()=>{
+            testData = {VIRTUAL_SHIFTING_FC82:true}
+            service.initFeatureToggles()
+            expect(toggle.add).toHaveBeenCalledWith('VirtualShiftingFC82')
+        })
     })
 
     describe('initLegacy', ()=>{
