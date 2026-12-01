@@ -1,7 +1,7 @@
 import { AdapterFactory, IncyclistCapability, IncyclistDeviceAdapter,CyclingMode, useFeatureToggle, InterfaceFactory, BleDeviceSettings } from "incyclist-devices"
 import { useUserSettings } from "../../settings"
 import { AddDeviceResult, AdapterInfo, AutoSelectRule, CapabilityExclusion, CapabilityInformation, CapabilitySetting, DeviceConfigurationInfo, DeviceConfigurationSettings, DeviceListEntry, DeviceModeInfo, ExclusionFilter, ExclusionOptions, ExtendedIncyclistCapability, IncyclistDeviceSettings, InterfaceSetting,
-         LegacyDeviceConnectionSettings, LegacyDeviceSelectionSettings, LegacyModeSettings, LegacySettings, UnbuildableDevice } from "./model"
+         LegacyDeviceConnectionSettings, LegacyDeviceSelectionSettings, LegacyModeSettings, LegacySettings, TwinDeviceSettings, UnbuildableDevice } from "./model"
 import { v4 as generateUdid } from 'uuid';
 import { merge } from "../../utils/merge";
 import clone from "../../utils/clone";
@@ -10,6 +10,7 @@ import { Injectable,Singleton } from "../../base/decorators";
 import { getBindings } from "../../api";
 import semver from 'semver'
 import { useAppState } from "../../appstate";
+import { TwinControllers } from "./twins";
 
 
 interface DeviceAdapterList {[index: string]: IncyclistDeviceAdapter}
@@ -43,6 +44,8 @@ export class DeviceConfigurationService  extends IncyclistService{
     // session-only, never persisted - see excludeCapability()/excludeDevice() below
     protected exclusions: CapabilityExclusion[] = []
     protected exclusionLeakLogged = false
+
+    protected twinControllers: TwinControllers|undefined
 
     constructor() {
         super('DeviceConfig')
@@ -377,6 +380,8 @@ export class DeviceConfigurationService  extends IncyclistService{
 
         let udid = this.getUdid(deviceSettings)
         udid ??= this.getUdidForWifiAddressChange(deviceSettings)
+        // a half of a twin controller can belong to a device which does not know its address yet
+        udid = this.getTwinControllers().apply(deviceSettings as TwinDeviceSettings, udid)
 
         const {legacy=false} = props||{}
 
@@ -428,6 +433,10 @@ export class DeviceConfigurationService  extends IncyclistService{
     
         }
 
+        // the other half of a twin controller may be saved as a device of its own
+        udid = this.getTwinControllers().merge(udid, deviceSettings as TwinDeviceSettings)
+        adapter = this.adapters[udid]
+
         this.initCapabilties()
         // initCapabilties() doesn't create the Controller slot: a controller needs it to exist
         // before it can be listed or fill it
@@ -443,6 +452,25 @@ export class DeviceConfigurationService  extends IncyclistService{
         this.emitCapabiltyChanged()
         return result
 
+    }
+
+    protected getTwinControllers():TwinControllers {
+        this.twinControllers ??= new TwinControllers({
+            getDevices: ()=> this.settings.devices ?? [],
+            getCapabilities: ()=> this.settings.capabilities ?? [],
+            getAdapter: udid => this.adapters[udid],
+            createAdapter: settings => this.getAdapterFromSetting(settings),
+            forgetAdapter: adapter => this.forgetAdapter(adapter),
+            removeDevice: udid => this.deleteFromDeviceList(udid),
+            log: event => this.logEvent(event)
+        })
+        return this.twinControllers
+    }
+
+    protected forgetAdapter(adapter:IncyclistDeviceAdapter):void {
+        // older versions of the devices library cannot forget an adapter
+        const factory = AdapterFactory as unknown as { remove?:(adapter:IncyclistDeviceAdapter)=>void }
+        factory.remove?.(adapter)
     }
 
     // lists the device for this capability (if it supports it) and fills the slot if it's empty and not disabled

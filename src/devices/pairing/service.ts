@@ -2367,6 +2367,7 @@ export class DevicePairingService  extends IncyclistService{
 
             if (adapter) {
                 adapter.onScanStart()
+                this.usePreferredHalf(adapter)
                 this.markConnected(adapter, udid);
     
                 if (this.isScanning() && this.state.scan.adapters) {
@@ -2396,6 +2397,12 @@ export class DevicePairingService  extends IncyclistService{
         catch(err) {
             this.logError(err,'onDeviceDetected')
         }
+    }
+
+    // a controller with two halves may be connected to the one which delivers only a part of the buttons
+    private usePreferredHalf(adapter: IncyclistDeviceAdapter) {
+        const twin = adapter as unknown as { usePreferredHalf?:()=>Promise<void> }
+        twin.usePreferredHalf?.().catch( err=> this.logError(err,'usePreferredHalf'))
     }
 
     private markConnected(adapter: IncyclistDeviceAdapter, udid: string) {
