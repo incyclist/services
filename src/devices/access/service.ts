@@ -82,6 +82,9 @@ export class DeviceAccessService  extends IncyclistService{
     protected scanState: InternalScanState
     protected scanPromise: Promise<DeviceSettings[]>|undefined
     protected defaultProps:InterfaceAccessProps
+    // the devices which have been announced, by address
+    protected announced = new Map<string,DeviceSettings>()
+    protected onInterfaceDeviceHandler = this.onInterfaceDevice.bind(this)
 
     constructor() {
         super('DeviceAccess')
@@ -300,6 +303,7 @@ export class DeviceAccessService  extends IncyclistService{
             const info: InterfaceInfoInternal = { name:ifaceName,interface:iface, enabled:false, isScanning:false, properties,state: 'unknown'}
             this.interfaces[ifaceName]= info
             info.interface.setBinding(binding)
+            this.observeDevices(info.interface, ifaceName)
 
             const keys = Object.keys(this.interfaces)
             const interfaces = keys.map( name=> ({...this.interfaces[name],name}) )
@@ -310,6 +314,27 @@ export class DeviceAccessService  extends IncyclistService{
             existing.interface.setBinding(binding)
         }
 
+    }
+
+    /**
+     * @returns the BLE devices which have been announced so far, see the `device-announced` event
+     */
+    getAnnouncedDevices():DeviceSettings[] {
+        return [...this.announced.values()]
+    }
+
+    // BLE devices are reported whenever they are found, also outside of a device scan
+    protected observeDevices(iface:IncyclistInterface, ifaceName:string):void {
+        if (ifaceName!=='ble')
+            return
+        iface.on?.('device', this.onInterfaceDeviceHandler)
+    }
+
+    protected onInterfaceDevice(deviceSettings:DeviceSettings):void {
+        const {address} = deviceSettings as DeviceSettings & {address?:string}
+        if (address)
+            this.announced.set(address, deviceSettings)
+        this.emit('device-announced', deviceSettings)
     }
 
     getInterface( ifaceName:string):IncyclistInterface {
@@ -411,7 +436,10 @@ export class DeviceAccessService  extends IncyclistService{
             const promises = Object.keys(this.interfaces).map( i=> this.disconnect(i))
             const result = await Promise.allSettled(promises)
             const failed =  result.find(res => (res.status==='rejected' || (res.value===true) ))
-            this.removeAllListeners()
+            // `device-announced` is not tied to a connection: its listeners stay
+            this.eventNames()
+                .filter( event => event!=='device-announced')
+                .forEach( event => this.removeAllListeners(event))
             return failed===undefined
         }
 
@@ -554,6 +582,7 @@ export class DeviceAccessService  extends IncyclistService{
             const interfaces = this.scanState.interfaces = this.getInterfacesForScan(filter);            
 
             const adapters = []
+            const onDeviceHandlers:OnDataHandlersMap = {}
 
 
             interfaces.forEach( (i:IncyclistInterface) => {
@@ -611,6 +640,7 @@ export class DeviceAccessService  extends IncyclistService{
                 }
     
                 onDataHandlers[i.getName()] = onData
+                onDeviceHandlers[i.getName()] = onDevice
                 i.on('device',onDevice)
                 i.on('data',onDataHandlers[i.getName()])
 
@@ -647,7 +677,7 @@ export class DeviceAccessService  extends IncyclistService{
 
             this.scanState = null;
             interfaces.forEach( (i:IncyclistInterface) => {
-                i.removeAllListeners('device')
+                i.off('device',onDeviceHandlers[i.getName()])
                 i.off('data',onDataHandlers[i.getName()])
                 this.interfaces[i.getName()].isScanning = false;
             })
