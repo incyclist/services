@@ -1,7 +1,7 @@
 import { AdapterFactory, IncyclistCapability, IncyclistDeviceAdapter,CyclingMode, useFeatureToggle, InterfaceFactory, BleDeviceSettings } from "incyclist-devices"
 import { useUserSettings } from "../../settings"
 import { AddDeviceResult, AdapterInfo, AutoSelectRule, CapabilityExclusion, CapabilityInformation, CapabilitySetting, DeviceConfigurationInfo, DeviceConfigurationSettings, DeviceListEntry, DeviceModeInfo, ExclusionFilter, ExclusionOptions, ExtendedIncyclistCapability, IncyclistDeviceSettings, InterfaceSetting,
-         LegacyDeviceConnectionSettings, LegacyDeviceSelectionSettings, LegacyModeSettings, LegacySettings, UnbuildableDevice } from "./model"
+         LegacyDeviceConnectionSettings, LegacyDeviceSelectionSettings, LegacyModeSettings, LegacySettings, TwinDeviceSettings, UnbuildableDevice } from "./model"
 import { v4 as generateUdid } from 'uuid';
 import { merge } from "../../utils/merge";
 import clone from "../../utils/clone";
@@ -10,6 +10,8 @@ import { Injectable,Singleton } from "../../base/decorators";
 import { getBindings } from "../../api";
 import semver from 'semver'
 import { useAppState } from "../../appstate";
+import { TwinControllers } from "./twins";
+import { useDeviceAccess } from "../access/service";
 
 
 interface DeviceAdapterList {[index: string]: IncyclistDeviceAdapter}
@@ -43,6 +45,14 @@ export class DeviceConfigurationService  extends IncyclistService{
     // session-only, never persisted - see excludeCapability()/excludeDevice() below
     protected exclusions: CapabilityExclusion[] = []
     protected exclusionLeakLogged = false
+
+    protected twinControllers: TwinControllers|undefined
+    protected observedAdapters = new WeakSet<IncyclistDeviceAdapter>()
+    // releasing the connections of removed controller adapters
+    protected discarding: Promise<unknown>|undefined
+
+    protected onDeviceAnnouncedHandler = this.onDeviceAnnounced.bind(this)
+    protected onTwinSideHandler = this.onTwinSide.bind(this)
 
     constructor() {
         super('DeviceConfig')
@@ -129,6 +139,7 @@ export class DeviceConfigurationService  extends IncyclistService{
     
             this.verifyCapabilitySettings()
             this.removeLegacySettings().catch( err=>{ this.logError(err,'init()') })
+            this.initTwinControllers()
 
             this.logEvent({message:'DeviceConfig.init done'})
             this.emitInitialized()
@@ -150,6 +161,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             if (!adapter)
                 return {udid, settings, reason:'no-adapter'}
             this.adapters[udid] = adapter
+            this.observeAdapter(adapter)
         }
         catch(err) {
             return {udid, settings, reason:'create-failed', error:err?.message ?? String(err)}
@@ -377,6 +389,8 @@ export class DeviceConfigurationService  extends IncyclistService{
 
         let udid = this.getUdid(deviceSettings)
         udid ??= this.getUdidForWifiAddressChange(deviceSettings)
+        // a half of a twin controller can belong to a device which does not know its address yet
+        udid = this.getTwinControllers().apply(deviceSettings as TwinDeviceSettings, udid)
 
         const {legacy=false} = props||{}
 
@@ -428,6 +442,11 @@ export class DeviceConfigurationService  extends IncyclistService{
     
         }
 
+        // the other half of a twin controller may be saved as a device of its own
+        udid = this.getTwinControllers().merge(udid, deviceSettings as TwinDeviceSettings)
+        adapter = this.adapters[udid]
+        this.observeAdapter(adapter)
+
         this.initCapabilties()
         // initCapabilties() doesn't create the Controller slot: a controller needs it to exist
         // before it can be listed or fill it
@@ -443,6 +462,111 @@ export class DeviceConfigurationService  extends IncyclistService{
         this.emitCapabiltyChanged()
         return result
 
+    }
+
+    protected getTwinControllers():TwinControllers {
+        this.twinControllers ??= new TwinControllers({
+            getDevices: ()=> this.settings.devices ?? [],
+            getCapabilities: ()=> this.settings.capabilities ?? [],
+            getAdapter: udid => this.adapters[udid],
+            createAdapter: settings => this.getAdapterFromSetting(settings),
+            forgetAdapter: adapter => this.forgetAdapter(adapter),
+            discardAdapter: adapter => this.discardAdapter(adapter),
+            removeDevice: udid => this.deleteFromDeviceList(udid),
+            changed: udid => this.onTwinChanged(udid),
+            refresh: udid => this.refreshController(udid),
+            addDevice: settings => { this.add(settings) },
+            log: event => this.logEvent(event)
+        })
+        return this.twinControllers
+    }
+
+    // Controllers with two halves which have been saved by earlier versions are migrated as their halves are found,
+    // which does not require a device search
+    protected initTwinControllers():void {
+        try {
+            this.getTwinControllers().updateHints()
+
+            const access = this.getDeviceAccess()
+            access.off?.('device-announced', this.onDeviceAnnouncedHandler)
+            access.on?.('device-announced', this.onDeviceAnnouncedHandler)
+            // devices which have been announced before the configuration was ready
+            access.getAnnouncedDevices?.().forEach( settings => { this.onDeviceAnnounced(settings as IncyclistDeviceSettings) })
+        }
+        catch(err) {
+            this.logError(err,'initTwinControllers')
+        }
+    }
+
+    protected onDeviceAnnounced(deviceSettings:IncyclistDeviceSettings):void {
+        const settings = deviceSettings as TwinDeviceSettings
+        if (!this.isInitialized() || !settings?.side)
+            return
+
+        try {
+            this.getTwinControllers().migrate(settings, this.getUdid(deviceSettings))
+        }
+        catch(err) {
+            this.logError(err,'onDeviceAnnounced')
+        }
+    }
+
+    // a connected half has reported its side. Without a side it is not a half of a controller
+    protected onTwinSide(settings:TwinDeviceSettings):void {
+        if (!this.isInitialized())
+            return
+
+        if (settings?.side)
+            this.onDeviceAnnounced(settings as IncyclistDeviceSettings)
+        else if (settings?.address)
+            this.getTwinControllers().exclude(settings.address)
+    }
+
+    protected observeAdapter(adapter?:IncyclistDeviceAdapter):void {
+        const emitter = adapter as unknown as { on?:(event:string, handler:(settings:TwinDeviceSettings)=>void)=>void }
+        if (!emitter?.on || this.observedAdapters.has(adapter))
+            return
+
+        this.observedAdapters.add(adapter)
+        emitter.on('twin-side', this.onTwinSideHandler)
+    }
+
+    protected onTwinChanged(udid:string):void {
+        this.updateUserSettings()
+        this.emitCapabiltyChanged()
+        this.refreshController(udid)
+    }
+
+    // a controller which is in use connects the halves it has got meanwhile
+    protected refreshController(udid:string):void {
+        // older versions of the devices library connect one half only
+        const twin = this.adapters[udid] as unknown as { usePreferredHalf?:()=>Promise<void> }
+        if (!twin?.usePreferredHalf)
+            return
+
+        Promise.resolve(this.discarding)
+            .then( ()=> twin.usePreferredHalf())
+            .catch( err=> { this.logError(err,'refreshController') })
+    }
+
+    protected discardAdapter(adapter:IncyclistDeviceAdapter):void {
+        this.forgetAdapter(adapter)
+
+        const used = adapter as unknown as { isStarted?:()=>boolean, isConnected?:()=>boolean, release?:()=>Promise<void> }
+        // releasing an adapter which has never been used would close the connections of others
+        if (!used.isStarted?.() && !used.isConnected?.())
+            return
+
+        const released = adapter.stop()
+            .then( ()=> used.release?.())
+            .catch( err=> { this.logError(err,'discardAdapter') })
+        this.discarding = Promise.all([this.discarding, released])
+    }
+
+    protected forgetAdapter(adapter:IncyclistDeviceAdapter):void {
+        // older versions of the devices library cannot forget an adapter
+        const factory = AdapterFactory as unknown as { remove?:(adapter:IncyclistDeviceAdapter)=>void }
+        factory.remove?.(adapter)
     }
 
     // lists the device for this capability (if it supports it) and fills the slot if it's empty and not disabled
@@ -526,6 +650,7 @@ export class DeviceConfigurationService  extends IncyclistService{
         }
         else {
             this.logEvent({message:'delete device',udid, capability, forceSingle})
+            this.twinControllers?.remove(udid)
 
             capabilities.forEach( c=> {
                 const included =  c.devices.includes(udid)
@@ -539,6 +664,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             this.updateUserSettings()
         }
         this.emitDeviceDeleted(deviceSettings)
+        this.twinControllers?.updateHints()
 
     }
 
@@ -1595,6 +1721,9 @@ export class DeviceConfigurationService  extends IncyclistService{
 
     reset() {
         super.reset()
+        this.getDeviceAccess().off?.('device-announced', this.onDeviceAnnouncedHandler)
+        this.twinControllers?.reset()
+        this.twinControllers = undefined
         this.settings = undefined
         this.exclusions = []
         this.exclusionLeakLogged = false
@@ -1628,6 +1757,11 @@ export class DeviceConfigurationService  extends IncyclistService{
     @Injectable
     protected getAppState() {
         return useAppState()
+    }
+
+    @Injectable
+    protected getDeviceAccess() {
+        return useDeviceAccess()
     }
 
 }
