@@ -491,7 +491,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             access.off?.('device-announced', this.onDeviceAnnouncedHandler)
             access.on?.('device-announced', this.onDeviceAnnouncedHandler)
             // devices which have been announced before the configuration was ready
-            access.getAnnouncedDevices?.().forEach( this.onDeviceAnnouncedHandler)
+            access.getAnnouncedDevices?.().forEach( settings => { this.onDeviceAnnounced(settings as IncyclistDeviceSettings) })
         }
         catch(err) {
             this.logError(err,'initTwinControllers')

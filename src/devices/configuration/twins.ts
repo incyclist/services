@@ -379,7 +379,7 @@ export class TwinControllers {
             return false
 
         const saved = entry.settings as TwinDeviceSettings
-        const unchanged = saved.address===settings.address && saved.side===settings.side && !saved.halves===!halves
+        const unchanged = saved.address===settings.address && saved.side===settings.side && Boolean(saved.halves)===Boolean(halves)
         entry.settings = settings
         if (halves && !saved.halves) {
             // a stored name would hide the one which tells the halves that are covered

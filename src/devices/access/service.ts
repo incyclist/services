@@ -640,8 +640,11 @@ export class DeviceAccessService  extends IncyclistService{
                 }
     
                 onDataHandlers[i.getName()] = onData
-                onDeviceHandlers[i.getName()] = onDevice
-                i.on('device',onDevice)
+                const deviceListener = (deviceSettings:DeviceSettings) => { 
+                    onDevice(deviceSettings).catch( err=> { this.logError(err,'onDevice') })
+                }
+                onDeviceHandlers[i.getName()] = deviceListener
+                i.on('device',deviceListener)
                 i.on('data',onDataHandlers[i.getName()])
 
                 const ifaceName = i.getName()
