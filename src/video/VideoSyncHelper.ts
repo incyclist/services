@@ -12,6 +12,12 @@ const MAX_DELTA = 200;
 const MAX_RATE_UPDATE = 500
 const MAX_FWD_FREQ = 60*1000    // once per minute
 
+// Some players (e.g. AVPlayer on iOS) can not follow frequent playback rate changes: every change disturbs
+// the playback, so the video falls behind further, which triggers even more changes.
+const MIN_RATE_UPDATE_INTERVAL = 500    // max. 2 rate changes per second
+const MIN_RATE_CHANGE = 0.05            // ignore changes below 5% of the current rate
+const MAX_RATE_BOOST = 1                // catching up never requests more than "speed needed to keep pace" + 1
+
 const n = (v,i) => Number.isNaN(v)||v===undefined ? '-' : Number(v.toFixed(i))
 const f = (v) => n(v,0)
 
@@ -48,6 +54,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected endTime: number
 
     protected prevDelta: number
+    protected tsLastRateUpdate: number
     
 
 
@@ -437,10 +444,9 @@ export class VideoSyncHelper extends IncyclistService{
             }
 
             
-            if (!this.rlvStatus.timeRequested && Date.now()-(this.rlvStatus.tsLastTimeRequest??0)>MAX_FWD_FREQ) {
+            if (!this.rlvStatus.timeRequested) {
 
-                if ( Math.abs(delta)>MAX_DELTA ) {
-
+                if ( Math.abs(delta)>MAX_DELTA && this.canRequestForward() ) {
 
                     const newTime = this.getVideoTimeByPosition(actDistance) 
                     if (newTime-this.rlvStatus.time>1) {
@@ -473,24 +479,9 @@ export class VideoSyncHelper extends IncyclistService{
                         return
                     }
 
-
-                    const tTarget = 5 // aim is to reach delta=0 in 5 seconds
-                    const maxCorrection = Math.max(20,this.rlvStatus.time<100 ? 15 : (this.bufferedTime??0)/2.5*15) // max correction in m withing tTarget
-                    const correction = Math.sign(delta)*Math.min(Math.abs(delta),maxCorrection)
-
-                    if (this.rlvStatus.speed) {
-                        const rate=(this.activityStatus.speed-correction/tTarget*3.6)/this.rlvStatus.speed
-                        this.updateRate(rate)
-                    }
-                    else {
-                        this.updateRate(1)
-                    }
-                    
-                    
-                    
+                    this.updateRate(this.getCorrectedRate(delta))
                 }
 
-                 
             }
         
 
@@ -504,6 +495,55 @@ export class VideoSyncHelper extends IncyclistService{
         }
 
 
+    }
+
+    protected canRequestForward():boolean {
+        return Date.now()-(this.rlvStatus.tsLastTimeRequest??0)>MAX_FWD_FREQ
+    }
+
+    /**
+     * Calculates the playback rate that closes the given delta (in m) within ~5 seconds
+     * The rate is limited, so that catching up does not require excessive playback rates
+     * (large gaps are closed by forwarding the video instead)
+     */
+    protected getCorrectedRate(delta:number):number {
+        const tTarget = 5 // aim is to reach delta=0 in 5 seconds
+        const maxCorrection = Math.max(20,this.rlvStatus.time<100 ? 15 : (this.bufferedTime??0)/2.5*15) // max correction in m withing tTarget
+        const correction = Math.sign(delta)*Math.min(Math.abs(delta),maxCorrection)
+
+        if (!this.rlvStatus.speed) 
+            return 1
+
+        const rate=(this.activityStatus.speed-correction/tTarget*3.6)/this.rlvStatus.speed
+        const keepPaceRate = this.activityStatus.speed/this.rlvStatus.speed
+        return Math.min(rate, keepPaceRate+MAX_RATE_BOOST)
+    }
+
+    /**
+     * Decides if a rate change should be skipped, as the player is still busy with the previous one 
+     * or as the change is too small to be worth disturbing the playback
+     */
+    protected isRateChangeTooFrequent(rate:number):boolean {
+        const current = this.rlvStatus.rate
+        if (this.isPaused || this.isStopped || !current || rate===0)
+            return false
+
+        if (Date.now()-(this.tsLastRateUpdate??0)<MIN_RATE_UPDATE_INTERVAL)
+            return true
+
+        return Math.abs(rate-current) < MIN_RATE_CHANGE*current
+    }
+
+    /**
+     * limits the requested rate to the maximum that the player has been able to handle so far
+     */
+    protected limitRate(requested:number):number {
+        if (this.tsLastIssue===undefined) {
+            return Math.max(0, Math.min(requested, this.maxRate))
+        }
+
+        const maxTarget = this.bufferedTime>1 ? (this.maxSuccessRate+this.maxRate)/2 : this.maxSuccessRate
+        return Math.max(0, Math.min(requested, maxTarget))
     }
 
     updateRate(requested:number) {
@@ -520,14 +560,7 @@ export class VideoSyncHelper extends IncyclistService{
             return;
         }
 
-        let rate 
-        if (this.tsLastIssue!==undefined) {
-            const maxTarget = this.bufferedTime>1 ? (this.maxSuccessRate+this.maxRate)/2 : this.maxSuccessRate
-            rate = Math.max(0, Math.min(requested, maxTarget))
-        }
-        else {
-            rate = Math.max(0, Math.min(requested, this.maxRate))
-        }
+        const rate = this.limitRate(requested)
 
         if (rate===this.rlvStatus.rate)
             return;
@@ -535,6 +568,10 @@ export class VideoSyncHelper extends IncyclistService{
         if (!!this.rlvStatus.rateRequested && rate===this.rlvStatus.rateRequested)
             return
 
+        if (this.isRateChangeTooFrequent(rate))
+            return
+
+        this.tsLastRateUpdate = Date.now()
         this.logEvent({message:'video rate update requested', rate:Math.round(rate*100)/100})
         
 
@@ -559,7 +596,9 @@ export class VideoSyncHelper extends IncyclistService{
 
 
         this.rlvStatus.timeRequested = time
+        this.rlvStatus.tsLastTimeRequest = Date.now()
         this.rlvStatus.ts = Date.now()
+        delete this.tsLastRateUpdate
         delete this.rlvStatus.rateRequested
         delete this.rlvStatus.tsLastRateRequest
         delete this.tsLastIssue
@@ -740,6 +779,7 @@ export class VideoSyncHelper extends IncyclistService{
             this.cntWaitingEvents = 0;
             this.maxDelta = 0;
             delete this.tsStart;
+            delete this.tsLastRateUpdate;
             this.cpuTime = 0;
             this.id = generateUUID()
 
