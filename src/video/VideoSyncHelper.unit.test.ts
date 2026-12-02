@@ -106,4 +106,98 @@ describe('VideoSyncHelper',()=>{
       })
 
     })
+
+    describe('rate changes',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = (rlvStatus:Record<string,any>={}, activityStatus:Record<string,any>={}) => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true, observer:{emit:jest.fn()} as any})
+            sh.logEvent = jest.fn()
+            sh.send = jest.fn()
+            sh.isPaused = false
+            sh.rlvStatus = { ...sh.rlvStatus, rate:1, speed:30, time:500, ...rlvStatus}
+            sh.activityStatus = { ...sh.activityStatus, speed:30, ...activityStatus}
+            return sh
+        }
+
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('first change is sent', () => {
+            const sh = setup()
+            sh.updateRate(1.5)
+            expect(sh.send).toHaveBeenCalledWith('rate-update',1.5)
+        })
+
+        test('changes within 500ms are skipped', () => {
+            jest.useFakeTimers()
+            const sh = setup()
+            sh.updateRate(1.5)
+            jest.advanceTimersByTime(300)
+            sh.rlvStatus.rate = 1.5
+            sh.updateRate(2)
+            expect(sh.send).toHaveBeenCalledTimes(1)
+
+            jest.advanceTimersByTime(300)
+            sh.updateRate(2)
+            expect(sh.send).toHaveBeenCalledTimes(2)
+        })
+
+        test('changes below 5% are skipped', () => {
+            jest.useFakeTimers()
+            const sh = setup()
+            sh.updateRate(1.03)
+            expect(sh.send).not.toHaveBeenCalled()
+            sh.updateRate(1.06)
+            expect(sh.send).toHaveBeenCalledWith('rate-update',1.06)
+        })
+
+        test('pausing is never throttled', () => {
+            const sh = setup()
+            sh.updateRate(1.5)
+            sh.rlvStatus.rate = 1.5
+            sh.updateRate(0)
+            expect(sh.send).toHaveBeenLastCalledWith('rate-update',0)
+        })
+
+        test('a forward request resets the throttle', () => {
+            const sh = setup()
+            sh.updateRate(1.5)
+            sh.rlvStatus.rate = 1.5
+            sh.updateTime(600)
+            sh.updateRate(2)
+            expect(sh.send).toHaveBeenLastCalledWith('rate-update',2)
+        })
+
+        test('catch-up rate is limited', () => {
+            const sh = setup({speed:10}, {speed:10})
+            sh.bufferedTime = 7000
+            // 100m behind: unlimited this would ask for (10+72)/10 = 8.2
+            expect(sh.getCorrectedRate(-100)).toBeCloseTo(2,5)
+        })
+
+        test('slowing down is not limited by the boost', () => {
+            const sh = setup({speed:10}, {speed:10})
+            sh.bufferedTime = 7000
+            expect(sh.getCorrectedRate(5)).toBeCloseTo((10-5/5*3.6)/10,5)
+        })
+    })
+
+    describe('forward requests',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        test('are limited to once per minute, rate correction continues', () => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true})
+            sh.logEvent = jest.fn()
+            sh.updateRate = jest.fn()
+            sh.send = jest.fn()
+            sh.isPaused = false
+            sh.rlvStatus = { ...sh.rlvStatus, routeDistance:100, speed:30, rate:1, time:50, ts:Date.now(), tsLastTimeRequest:Date.now()-1000}
+            sh.activityStatus = { ...sh.activityStatus, routeDistance:400, speed:30, ts:Date.now()}
+
+            sh.onUpdate(['activity:distance'])
+
+            expect(sh.rlvStatus.timeRequested).toBeUndefined()
+            expect(sh.updateRate).toHaveBeenCalled()
+        })
+    })
 })
