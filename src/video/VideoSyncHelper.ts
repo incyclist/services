@@ -534,6 +534,18 @@ export class VideoSyncHelper extends IncyclistService{
         return Math.abs(rate-current) < MIN_RATE_CHANGE*current
     }
 
+    /**
+     * limits the requested rate to the maximum that the player has been able to handle so far
+     */
+    protected limitRate(requested:number):number {
+        if (this.tsLastIssue===undefined) {
+            return Math.max(0, Math.min(requested, this.maxRate))
+        }
+
+        const maxTarget = this.bufferedTime>1 ? (this.maxSuccessRate+this.maxRate)/2 : this.maxSuccessRate
+        return Math.max(0, Math.min(requested, maxTarget))
+    }
+
     updateRate(requested:number) {
 
         if (requested===undefined)
@@ -548,14 +560,7 @@ export class VideoSyncHelper extends IncyclistService{
             return;
         }
 
-        let rate 
-        if (this.tsLastIssue!==undefined) {
-            const maxTarget = this.bufferedTime>1 ? (this.maxSuccessRate+this.maxRate)/2 : this.maxSuccessRate
-            rate = Math.max(0, Math.min(requested, maxTarget))
-        }
-        else {
-            rate = Math.max(0, Math.min(requested, this.maxRate))
-        }
+        const rate = this.limitRate(requested)
 
         if (rate===this.rlvStatus.rate)
             return;
