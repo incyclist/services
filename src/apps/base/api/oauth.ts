@@ -5,8 +5,8 @@ import { valid } from '../../../utils/valid'
 import { getErrorDetail } from '../utils'
 import { AppApiBase } from './base'
 import { IExternalAppApi, OAuthApiProps, OAuthAppConfig, OAuthRefreshTokenResponse } from './types'
+import { getDomainUrl } from '../../../utils/domain'
 
-const AUTH_SERVER_URL = 'https://auth.incyclist.com'
 
 /**
  * Shared logic of the API clients of apps that are accessed with short-lived access tokens.
@@ -257,7 +257,7 @@ export abstract class OAuthAppApiBase<
     protected getAuthServerUrl(): string {
         return this.getSetting<string>(this.props.authUrlSetting, null)
             ?? this.getSetting<string>('oauthUrl', null)
-            ?? AUTH_SERVER_URL
+            ?? getDomainUrl('auth', this.getSetting<string>('DOMAIN', null))
     }
 
     protected getBaseUrl(): string {
