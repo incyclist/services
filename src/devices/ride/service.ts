@@ -13,7 +13,7 @@ import { Route } from "../../routes/base/model/route";
 import { useGoogleMaps } from "../../apps";
 import { RouteApiDetail } from "../../routes/base/api/types";
 import { DaumEppProgramEntry, RoutePoint } from "../../routes/base/types";
-import { getPairingStartTimeout, DEVICE_RETRY_STOP_TIMEOUT_MS } from "./timeouts";
+import { getPairingStartTimeout, DEVICE_RETRY_STOP_TIMEOUT_MS, TRAINER_RESET_TIMEOUT_MS } from "./timeouts";
 
 
 const NO_DATA_THRESHOLD = 10000
@@ -1651,6 +1651,10 @@ export class DeviceRideService  extends IncyclistService{
         if (!udid)
             this.resumeScanAfterRide('stop')
 
+        // before the adapters stop: a stopped adapter drops every further update
+        if (!udid)
+            await this.releaseTrainer()
+
         const adapters = this.rideAdapters
 
         this.emit('stop-ride')
@@ -1721,7 +1725,39 @@ export class DeviceRideService  extends IncyclistService{
             }
     }
 
+    /**
+     * Pauses the devices of the ride when it ends.
+     *
+     * The trainer is set back to a flat road first (see {@link releaseTrainer}), so the devices are
+     * paused once that has been confirmed, or after {@link TRAINER_RESET_TIMEOUT_MS} at the latest.
+     */
     pause():void {
+        this.releaseTrainer()
+            .finally( ()=> { this.pauseAdapters() })
+            .catch( err=> { this.logError(err,'pause') })
+    }
+
+    /**
+     * Sets the trainer back to a flat road (see {@link resetLimits}), waiting at most
+     * {@link TRAINER_RESET_TIMEOUT_MS} for it.
+     *
+     * Needed before the ride's adapters are paused or stopped: a paused or stopped adapter drops
+     * every further update (BLE adapters even a `forced` one), so the trainer would otherwise keep
+     * the last gradient of the ride. On a descent, a trainer with a motor (e.g. Tacx Neo) then keeps
+     * driving the flywheel after the ride has ended, until it is switched off.
+     */
+    protected async releaseTrainer():Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout = new Promise<void>( resolve => { timer = setTimeout(resolve, TRAINER_RESET_TIMEOUT_MS) })
+        try {
+            await Promise.race([ this.resetLimits(), timeout ])
+        }
+        finally {
+            clearTimeout(timer)
+        }
+    }
+
+    protected pauseAdapters():void {
         const adapters = this.getRideAdapters();
 
         adapters?.forEach(ai=> {

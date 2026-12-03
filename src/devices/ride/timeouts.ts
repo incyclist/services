@@ -15,3 +15,6 @@ export const getPairingStartTimeout = (adapter:IncyclistDeviceAdapter):number =>
 
 /** The time a running start of a device is given to stop, before it is restarted by a per-device retry */
 export const DEVICE_RETRY_STOP_TIMEOUT_MS = 5*1000
+
+/** The time the trainer is given to confirm the reset to a flat road at the end of a ride, before its devices are paused or stopped anyway */
+export const TRAINER_RESET_TIMEOUT_MS = 2*1000
