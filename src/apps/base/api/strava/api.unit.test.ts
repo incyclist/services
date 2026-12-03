@@ -139,6 +139,15 @@ describe ('Strava API',()=> {
             expect(tokenUpdated).toHaveBeenCalledWith(api.config)
         })
 
+        test('uses the auth server of a custom domain',async ()=>{
+            settings.get = jest.fn( (key,def) => key==='DOMAIN' ? 'example.org' : def)
+            restClient.request.mockResolvedValue( {data:{access_token:'a',refresh_token:'b',expires_at:1700000000,expires_in:1}})
+
+            await api.refreshToken()
+
+            expect(restClient.request.mock.calls[0][0].url).toBe('https://auth.example.org/strava/refresh')
+        })
+
         test('respects a STRAVA_AUTH_SERVER_URL settings override',async ()=>{
             settings.get = jest.fn( (key,def) => key==='STRAVA_AUTH_SERVER_URL' ? 'https://auth.staging.incyclist.com' : def)
             restClient.request.mockResolvedValue( {data:{access_token:'a',refresh_token:'b',expires_at:1700000000,expires_in:1}})

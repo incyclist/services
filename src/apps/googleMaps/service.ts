@@ -3,8 +3,8 @@ import { Injectable } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { useUserSettings } from "../../settings";
+import { getDomainUrl } from '../../utils/domain'
 
-const MAPS_API_URL = 'https://updates.incyclist.com/api/v1/maps'// 'https://maps.googleapis.com/maps/api/js'
 
 
 @Singleton
@@ -115,8 +115,8 @@ export class GoogleMapsService extends IncyclistService {
 
     getMapsDownloadUrl () {
         const settings = this.getUserSettings()
-        const url = settings.getValue('MAPS_API_URL',MAPS_API_URL)
-        return url
+        const defaultUrl = `${getDomainUrl('updates', settings.getValue('DOMAIN',null))}/api/v1/maps`
+        return settings.getValue('MAPS_API_URL',defaultUrl)
     }
 
     reload() {

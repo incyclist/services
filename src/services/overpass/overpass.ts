@@ -7,6 +7,7 @@ import { getBindings, IncyclistRestApiClient } from '../../api';
 import { UserSettingsService, useUserSettings } from '../../settings';
 import { AxiosInstance, AxiosResponse } from 'axios';
 import type { IFetchBinding } from '../../api/fetch/types';
+import { getDomainUrl } from '../../utils/domain';
 
 const OVERPASS_URL_PRIMARY = 'https://overpass-api.de/api/interpreter';
 //const OVERPASS_URL_ALT1 = 'https://overpass.private.coffee';
@@ -18,7 +19,7 @@ export const OVERPASS_URL_DEFAULT = OVERPASS_URL_PRIMARY;
 // The self-hosted cluster proxy, tried before the public mirrors. Overridable via the
 // `OVERPASS_API` user setting (a test instance, never an off switch - there is no empty-string
 // escape hatch, see query()).
-const OVERPASS_SELF_HOSTED_URL_DEFAULT = 'https://overpass.incyclist.com/api/v1/interpreter';
+const OVERPASS_SELF_HOSTED_PATH = '/api/v1/interpreter';
 
 // Upper bound on the self-hosted attempt, independent of the caller's overall timeout - leaves
 // enough of the caller's budget for the public-mirror fallback (see query()).
@@ -279,10 +280,12 @@ export class OverpassApi extends AppApiBase {
     // off switch (see query()'s doc comment).
     protected getSelfHostedUrl():string {
         try {
-            return this.getUserSettings().get('OVERPASS_API', OVERPASS_SELF_HOSTED_URL_DEFAULT)
+            const settings = this.getUserSettings()
+            const defaultUrl = getDomainUrl('overpass', settings.get('DOMAIN', null)) + OVERPASS_SELF_HOSTED_PATH
+            return settings.get('OVERPASS_API', defaultUrl)
         }
         catch {
-            return OVERPASS_SELF_HOSTED_URL_DEFAULT
+            return getDomainUrl('overpass') + OVERPASS_SELF_HOSTED_PATH
         }
     }
 

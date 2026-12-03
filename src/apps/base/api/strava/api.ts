@@ -7,10 +7,10 @@ import { AxiosInstance, AxiosResponse } from "axios"
 import { sleep } from "../../../../utils/sleep"
 import { StringToStravaRouteType } from "./consts"
 import { IExternalAppApi } from "../types"
+import { getDomainUrl } from '../../../../utils/domain'
 
 const API_BASE_URL = 'https://www.strava.com/api/v3'
 const OAUTH_URL = 'https://www.strava.com/oauth'
-const AUTH_SERVER_URL = 'https://auth.incyclist.com'
 
 /**
  * Represents a client implementation of a subset of the Strava v3 API
@@ -429,10 +429,13 @@ export class StravaApi extends AppApiBase implements IExternalAppApi{
 
     protected getAuthServerUrl() {
         try {
-            return this.getUserSettings().get('STRAVA_AUTH_SERVER_URL',AUTH_SERVER_URL)
+            const settings = this.getUserSettings()
+            return settings.get('STRAVA_AUTH_SERVER_URL',null)
+                ?? settings.get('oauthUrl',null)
+                ?? getDomainUrl('auth', settings.get('DOMAIN',null))
         }
         catch {
-            return AUTH_SERVER_URL
+            return getDomainUrl('auth')
         }
     }
 
