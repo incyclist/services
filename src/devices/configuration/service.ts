@@ -18,7 +18,7 @@ interface DeviceAdapterList {[index: string]: IncyclistDeviceAdapter}
 
 
 // the roles a device which only controls the app can not fill
-const SENSOR_ROLES:ExtendedIncyclistCapability[] = [IncyclistCapability.Control, IncyclistCapability.Power, IncyclistCapability.Speed, IncyclistCapability.Cadence]
+const SENSOR_ROLES = new Set<ExtendedIncyclistCapability>([IncyclistCapability.Control, IncyclistCapability.Power, IncyclistCapability.Speed, IncyclistCapability.Cadence])
 
 interface CapabilityListDetails { 
     adapters:IncyclistDeviceAdapter[], 
@@ -512,7 +512,7 @@ export class DeviceConfigurationService  extends IncyclistService{
         if (!this.isControllerOnly(this.adapters[udid]))
             return false
 
-        const records = this.settings.capabilities.filter( c => SENSOR_ROLES.includes(c.capability) && c.devices?.includes(udid))
+        const records = this.settings.capabilities.filter( c => SENSOR_ROLES.has(c.capability) && c.devices?.includes(udid))
         records.forEach( record => {
             this.logEvent({message:'controller removed from capability', udid, capability:record.capability})
             this.removeFromRecord(record, udid)
