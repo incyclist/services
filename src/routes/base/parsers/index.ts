@@ -13,6 +13,7 @@ import { TacxParser } from './tacx/TacxParser'
 
 import type { ParseResult } from './types'
 import { fixIncorrectFileInfo } from './utils'
+import { RouteImportError } from '../../library/errors'
 
 export const useParsers = () => {
 
@@ -30,9 +31,31 @@ export const useParsers = () => {
 
 
 export class RouteParser {
+    /** Why none of the parsers of the file's extension accepted it */
+    protected static buildError(results: Array<PromiseSettledResult<unknown>>): Error {
+        const failed = results.find( r=> r.status==='rejected')
+        // every parser could read the file, none of them knows its content
+        if (!failed)
+            return new RouteImportError('Not a route file', 'UNSUPPORTED')
+
+        const {reason} = failed
+        const text:string = reason.message??reason?.toString()
+
+        // the XML parser's wording for a file that does not even start like XML
+        if (text?.includes('Non-whitespace before first tag'))
+            return new RouteImportError('Not a valid route file', 'PARSE_FAILED')
+
+        return new Error('Could not parse file: \n '+ text?.replace('Error:',''))
+    }
+
     static async parse (info:FileInfo) : Promise<ParseResult<RouteApiDetail>> {
 
         fixIncorrectFileInfo(info)
+
+        // macOS writes a hidden "._<name>" file next to a file on drives that cannot hold its metadata
+        if (info.base?.startsWith('._'))
+            throw new RouteImportError('macOS metadata file, not a route', 'UNSUPPORTED')
+
         const parsers = useParsers();
         
         const formatParsers = parsers.suppertsExtension(info.ext)
@@ -55,14 +78,7 @@ export class RouteParser {
             return res
         }
         
-        if (formatParsers.length===0)            
-            throw new Error('no matching parser found')
-        else  {
-            const result = res[0] as  PromiseRejectedResult
-            const reason = result.reason.message??result.reason?.toString()
-
-            throw new Error('Could not parse file: \n '+ reason?.replace('Error:',''))
-        }
+        throw RouteParser.buildError(res)
         
         
     }

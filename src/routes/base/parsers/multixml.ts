@@ -5,6 +5,7 @@ import { XMLParser } from "./xml";
 
 import type  { ParseResult, Parser } from "./types";
 import { getUtf8Data } from "./utils";
+import { RouteImportError } from "../../library/errors";
 
 /**
  * Parser for handling multiple XML file formats. Delegates to the appropriate specialized XML parser
@@ -36,6 +37,10 @@ export class MultipleXMLParser implements Parser<XmlJSON,RouteApiDetail> {
     async import(file:FileInfo, data?: XmlJSON): Promise<ParseResult<RouteApiDetail>> {
         const xmlJson = await this.getData(file,data)
         const parser = this.parsers.find( p=> p.supportsContent(xmlJson))
+        if (!parser) {
+            const isGpx = xmlJson.raw?.['gpx']!==undefined
+            throw new RouteImportError(isGpx ? 'This is a GPX file. Rename it to .gpx' : 'Not a route file', 'UNSUPPORTED')
+        }
         return await parser.import(file,xmlJson)
 
     }
