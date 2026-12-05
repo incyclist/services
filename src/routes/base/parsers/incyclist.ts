@@ -146,6 +146,11 @@ export class IncyclistXMLParser extends XMLParser{
 
     }
 
+    /** A cut that cannot be applied is left out: the route is still usable, the video may drift there */
+    protected logSkippedCut(route:RouteApiDetail, reason:string, time?:string):void {
+        this.logger.logEvent({message:'route cut skipped', route:route.title, reason, cutTime:time})
+    }
+
     /**
      * Processes route cuts (segments to remove from video playback).
      * Adjusts route distances and video mappings to account for cut sections.
@@ -156,6 +161,10 @@ export class IncyclistXMLParser extends XMLParser{
         const cuts = data['cuts']
         cuts?.forEach( cut => {
             const timeStr = cut['time']
+            if (!timeStr) {
+                this.logSkippedCut(route, 'cut without time')
+                return
+            }
             const time = parseTime(timeStr)
             const cutInfo:CutInfo = {time, startFrame:cut['start-frame'], endFrame:cut['end-frame']}
 
@@ -165,6 +174,11 @@ export class IncyclistXMLParser extends XMLParser{
                 return;
 
             const mappingAtCutIdx = mappings.findIndex( p => p.time===cutInfo.time)
+            // a cut is corrected using the mapping at its time and the one before it
+            if (mappingAtCutIdx<1) {
+                this.logSkippedCut(route, mappingAtCutIdx<0 ? 'no video mapping at cut time' : 'no video mapping before cut', timeStr)
+                return
+            }
             const mappingAtCut = mappings[mappingAtCutIdx]
             const mappingBeforeCut = mappings[mappingAtCutIdx-1]
 
@@ -176,6 +190,10 @@ export class IncyclistXMLParser extends XMLParser{
 
             const pointAtCut = points[distanceToCut[0].index]
             const pointBeforeCut = points[distanceToCut[0].index-1]
+            if (!pointBeforeCut) {
+                this.logSkippedCut(route, 'no route point before cut', timeStr)
+                return
+            }
 
             const v = mappingAtCut.videoSpeed/3.6
             const t = mappingAtCut.time-mappingBeforeCut.time
