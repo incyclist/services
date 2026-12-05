@@ -988,7 +988,7 @@ export class RouteLibraryScannerService extends IncyclistService {
             importProps.parseState = 'parsed'
 
             const parsed = this.buildParseFailure(target, err, scope, result)
-            this.logParseFailure(file.base, err)
+            this.logParseFailure(file.base, err, parsed.parseErrorCode)
             observer.emit('parse-result', parsed)
         }
     }
@@ -1009,11 +1009,12 @@ export class RouteLibraryScannerService extends IncyclistService {
         }
     }
 
-    private logParseFailure(fileName: string, err: any): void {
+    private logParseFailure(fileName: string, err: any, errorCode?: string): void {
         if (err instanceof DuplicateRouteError)
             this.logEvent({message:'route is a duplicate in this import', file:fileName, duplicateOf:err.duplicateOf})
         else
-            this.logEvent({message:'could not parse route file', file:fileName, reason:err?.message, stack:err?.stack})
+            // errorCode, not code: other events log a numeric `code`, and the log index has one type per field
+            this.logEvent({message:'could not parse route file', file:fileName, errorCode, reason:err?.message, stack:err?.stack})
     }
 
     /**
@@ -1158,6 +1159,8 @@ export class RouteLibraryScannerService extends IncyclistService {
             }
         }
         const skipped = routes.length - target.length
+        this.logEvent({message:'import route library: ingest completed', folder:routes[0]?.folderName,
+            ingestSummary: { cntImported:importedRoutes.length, cntSkipped:skipped, cntError:errors } })
         observer.emit('ingest-complete', { imported:importedRoutes.length, skipped, errors, failedRoutes,importedRoutes })
     }
 

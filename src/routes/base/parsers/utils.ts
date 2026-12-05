@@ -350,6 +350,27 @@ export const parseInformations =( informations?:Array<JSONObject>):Array<RouteIn
 
 }
 
+/**
+ * Replaces the extension at the end of a file name, path or URL, keeping upper case.
+ *
+ * The name in front of it is not touched: a path or URL may spell it differently than the
+ * decoded file name does (an Android `content://` uri percent-encodes it).
+ *
+ * @param path file name, path or URL
+ * @param from extension to be replaced, without the dot, matched ignoring upper/lower case
+ * @param to the new extension, without the dot
+ * @returns the changed value - unchanged if it does not end with `from`
+ */
+export const replaceExtension = (path:string|undefined, from:string, to:string):string|undefined => {
+    const suffix = `.${from.toLowerCase()}`
+    if (!path?.toLowerCase().endsWith(suffix))
+        return path
+
+    const current = path.slice(-from.length)
+    const extension = current===current.toUpperCase() ? to.toUpperCase() : to
+    return `${path.slice(0, -from.length)}${extension}`
+}
+
 export const fixIncorrectFileInfo = (file:Partial<FileInfo>) => {
     if (!file.base) {
         file.base = file.name
