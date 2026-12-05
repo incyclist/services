@@ -461,7 +461,7 @@ export class DeviceConfigurationService  extends IncyclistService{
         this.settings.capabilities.forEach( c=> {
             this.addToCapabilityRecord(c, udid, adapter, result)
         })
-        this.removeControllerRoles(udid)
+        this.removeRolesIfControllerOnly(udid)
 
         this.updateUserSettings()
         this.emitCapabiltyChanged()
@@ -501,14 +501,14 @@ export class DeviceConfigurationService  extends IncyclistService{
     protected removeStaleControllerRoles():void {
         let removed = false
         this.settings.devices.forEach( d => {
-            removed = this.removeControllerRoles(d?.udid) || removed
+            removed = this.removeRolesIfControllerOnly(d?.udid) || removed
         })
         if (removed)
             this.updateUserSettings()
     }
 
     /** @returns whether the device has been removed from any role */
-    protected removeControllerRoles(udid:string):boolean {
+    protected removeRolesIfControllerOnly(udid:string):boolean {
         if (!this.isControllerOnly(this.adapters[udid]))
             return false
 
