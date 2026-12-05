@@ -10,7 +10,7 @@ import { RLVFileReader } from "./rlv";
 import { TacxFileReader } from "./TacxReader";
 
 import type { Parser, ParseResult } from "../types";
-import { buildVideoUrl, fixIncorrectFileInfo } from "../utils";
+import { buildVideoUrl, fixIncorrectFileInfo, replaceExtension } from "../utils";
 import { EventLogger } from "gd-eventlog";
 import { Injectable } from "../../../../base/decorators";
 
@@ -147,25 +147,11 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
         fixIncorrectFileInfo(file)
 
-        const from = file.base
-
         if (file.ext === 'rlv') {
-            const to = from.replace('.rlv', '.pgmf')
-            const pgmfFile = clone(file)
-            pgmfFile.ext = 'pgmf'
-            pgmfFile.base = to
-            pgmfFile.filename = pgmfFile.filename?.replace(from,to)
-            pgmfFile.url = pgmfFile.url?.replace(from,to)
-            return { rlvFile: file, pgmfFile }
+            return { rlvFile: file, pgmfFile: this.buildCompanionFile(file, 'rlv', 'pgmf') }
         }
         else if (file.ext === 'pgmf') {
-            const to = from.replace('.pgmf','.rlv' )
-            const rlvFile = clone(file)
-            rlvFile.ext = 'rlv'
-            rlvFile.base = to
-            rlvFile.filename = rlvFile.filename?.replace(from,to)
-            rlvFile.url = rlvFile.url?.replace(from,to)
-            return { rlvFile, pgmfFile: file }
+            return { rlvFile: this.buildCompanionFile(file, 'pgmf', 'rlv'), pgmfFile: file }
         }
         else {
             throw new Error(`Unsupported file type ${file.ext}`)
@@ -174,6 +160,16 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
     
 
+
+    /** The other file of the RLV/PGMF pair: same location and name, different extension */
+    protected buildCompanionFile(file: FileInfo, from: string, to: string): FileInfo {
+        const companion = clone(file)
+        companion.ext = to
+        companion.base = replaceExtension(file.base, from, to)
+        companion.filename = replaceExtension(file.filename, from, to)
+        companion.url = replaceExtension(file.url, from, to)
+        return companion
+    }
 
     protected async parseRlv(context: TacxParserContext): Promise<void> {
         const data = await this.getData(context.rlvFile)
@@ -304,6 +300,15 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
         return points
     }
 
+    /** The video is next to the PGMF file: replaces the file name at the end of its uri */
+    protected buildMobileVideoUrl(pgmfFile: FileInfo, videoName: string): string {
+        const { filename, base } = pgmfFile
+        // the name is percent-encoded in Android content uris, but not in file uris
+        const encode = (name: string) => filename.startsWith('content://') ? encodeURIComponent(name) : name
+
+        return `${filename.slice(0, -encode(base).length)}${encode(videoName)}`
+    }
+
     protected async buildVideoFileInfo(context: TacxParserContext, data: RouteInfo ):Promise<void> {
         const fileName = context.rlvData.rlvInfo.videoFile
         if (!fileName) 
@@ -316,7 +321,7 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
         if (this.isMobile()) {
             fixIncorrectFileInfo(file);
-            data.videoUrl = context.pgmfFile.filename.replace(context.pgmfFile.base, file.base )
+            data.videoUrl = this.buildMobileVideoUrl(context.pgmfFile, file.base)
             return;
         }
 
