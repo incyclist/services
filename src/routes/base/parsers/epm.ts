@@ -2,7 +2,7 @@ import { FileInfo, getBindings } from '../../../api';
 import { RouteApiDetail } from '../api/types';
 import { DaumEpp, DaumEppProgramEntry, RouteInfo, RoutePoint} from '../types';
 import { JSONObject } from '../../../utils/xml';
-import { BinaryReader, fixIncorrectFileInfo } from './utils';
+import { BinaryReader, fixIncorrectFileInfo, replaceExtension } from './utils';
 import { XMLParser, XmlParserContext } from './xml';
 import { getFileName } from '../../../utils';
 import { AppChannel } from '../../../api/appInfo';
@@ -93,14 +93,12 @@ export class EPMParser extends XMLParser{
         const file:FileInfo = {...fileInfo,ext:'epp',encoding:'binary'}
 
         let base = fileInfo.base
-        if (!base.includes('.epm')) {
+        if (!base.toLowerCase().endsWith('.epm')) {
             base = base + '.epm'
         }
-        file.base = base.replace('.epm','.epp')
-        if (file.filename)
-            file.filename = fileInfo.filename.replace(base,file.base)
-        if (file.url)
-            file.url = fileInfo.url.replace(base,file.base)
+        file.base = replaceExtension(base,'epm','epp')
+        file.filename = replaceExtension(fileInfo.filename,'epm','epp')
+        file.url = replaceExtension(fileInfo.url,'epm','epp')
 
         const onError = ()=> {
 
