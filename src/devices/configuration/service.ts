@@ -17,6 +17,9 @@ import { useDeviceAccess } from "../access/service";
 interface DeviceAdapterList {[index: string]: IncyclistDeviceAdapter}
 
 
+// the roles a device which only controls the app can not fill
+const SENSOR_ROLES = new Set<ExtendedIncyclistCapability>([IncyclistCapability.Control, IncyclistCapability.Power, IncyclistCapability.Speed, IncyclistCapability.Cadence])
+
 interface CapabilityListDetails { 
     adapters:IncyclistDeviceAdapter[], 
     selectedIdx?: number,
@@ -138,6 +141,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             this.initWifiInterface()
     
             this.verifyCapabilitySettings()
+            this.removeStaleControllerRoles()
             this.removeLegacySettings().catch( err=>{ this.logError(err,'init()') })
             this.initTwinControllers()
 
@@ -414,7 +418,7 @@ export class DeviceConfigurationService  extends IncyclistService{
 
 
         if (deviceAlreadyExists && this.adapters[udid])  {
-            adapter = this.adapters[udid]
+            adapter = this.replaceByController(udid, deviceSettings) ?? this.adapters[udid]
             updateWifiSettings(udid)
         }
         else {
@@ -457,11 +461,99 @@ export class DeviceConfigurationService  extends IncyclistService{
         this.settings.capabilities.forEach( c=> {
             this.addToCapabilityRecord(c, udid, adapter, result)
         })
+        this.removeRolesIfControllerOnly(udid)
 
         this.updateUserSettings()
         this.emitCapabiltyChanged()
         return result
 
+    }
+
+    // a wifi device which has changed its protocol to one of a controller needs an adapter of its own,
+    // as the existing one keeps reporting the capabilities of the previous protocol
+    protected replaceByController(udid:string, deviceSettings:IncyclistDeviceSettings):IncyclistDeviceAdapter|undefined {
+        const current = this.adapters[udid]
+        const previous = current.settings as BleDeviceSettings
+        const {interface:ifName, protocol} = deviceSettings as BleDeviceSettings
+        if (ifName!=='wifi' || !protocol || protocol===previous?.protocol || this.isControllerOnly(current))
+            return
+
+        const adapter = this.getAdapterFromSetting({...previous, ...deviceSettings})
+        if (!adapter)
+            return
+        if (!this.isControllerOnly(adapter)) {
+            this.forgetAdapter(adapter)
+            return
+        }
+
+        this.logEvent({message:'device changed to controller', udid, protocol, previous:previous?.protocol})
+        this.discardAdapter(current)
+        this.adapters[udid] = adapter
+        return adapter
+    }
+
+    protected isControllerOnly(adapter?:IncyclistDeviceAdapter):boolean {
+        const capabilities = adapter?.getCapabilities?.()
+        return !!capabilities?.length && capabilities.every( c => c===IncyclistCapability.AppControl)
+    }
+
+    // repairs configurations in which a controller has kept the roles of an earlier protocol
+    protected removeStaleControllerRoles():void {
+        let removed = false
+        this.settings.devices.forEach( d => {
+            removed = this.removeRolesIfControllerOnly(d?.udid) || removed
+        })
+        if (removed)
+            this.updateUserSettings()
+    }
+
+    /** @returns whether the device has been removed from any role */
+    protected removeRolesIfControllerOnly(udid:string):boolean {
+        if (!this.isControllerOnly(this.adapters[udid]))
+            return false
+
+        const records = this.settings.capabilities.filter( c => SENSOR_ROLES.has(c.capability) && c.devices?.includes(udid))
+        records.forEach( record => {
+            this.logEvent({message:'controller removed from capability', udid, capability:record.capability})
+            this.removeFromRecord(record, udid)
+        })
+        return records.length>0
+    }
+
+    // removes a device from a capability. If it was selected, its neighbour takes over, provided it is suitable
+    protected removeFromRecord(record:CapabilitySetting, udid:string):void {
+        const idx = record.devices.indexOf(udid)
+
+        if (record.selected===udid) {
+            record.selected=undefined
+            if (record.capability!=='bike')
+                this.removeExclusions({capability:record.capability as IncyclistCapability}) // the persisted selection is about to change
+
+            // the previous entry if the selected one was the last, otherwise the next one
+            const neighbour = idx>0 && idx===record.devices.length-1 ? record.devices[idx-1] : record.devices[idx+1]
+            if (idx>=0 && this.canProvide(neighbour, record.capability))
+                record.selected = neighbour
+        }
+
+        if (idx!==-1)
+            record.devices.splice(idx,1)
+    }
+
+    protected canProvide(udid:string|undefined, capability:ExtendedIncyclistCapability):boolean {
+        const settings = this.settings.devices.find( d => d.udid===udid)?.settings
+        if (!settings)
+            return false
+        if (capability==='bike')
+            return true
+
+        try {
+            const adapter = this.adapters[udid] ?? this.getAdapterFromSetting(settings)
+            return adapter?.hasCapability(capability as IncyclistCapability)===true
+        }
+        catch(err) {
+            this.logError(err,'canProvide',{udid, capability})
+            return false
+        }
     }
 
     protected getTwinControllers():TwinControllers {
@@ -612,30 +704,14 @@ export class DeviceConfigurationService  extends IncyclistService{
             const record = capabilities.find( c => c.capability===capability)
 
             if (record) {
-                const deviceIdx = record.devices.findIndex(d=>d===udid)
-
-                if (record.selected===udid) {
-                    record.selected=undefined
-                    if (capability!=='bike')
-                        this.removeExclusions({capability:capability as IncyclistCapability}) // the persisted selection is about to change
-
-                    const items = record.devices.length
-                    if (deviceIdx===items-1 && items>1) { // selected was last entry in the list -> try to select previous record
-                        record.selected = record.devices[deviceIdx-1]
-                    }
-                    else if (deviceIdx>=0) {
-                        record.selected = record.devices[deviceIdx+1]
-                    }
-                }                
-                
-                if (deviceIdx!==-1) {
+                const listed = record.devices.includes(udid)
+                if (listed)
                     this.logEvent({message:'delete device',udid, capability, forceSingle})
 
-                    record.devices.splice(deviceIdx,1)               
-                    if (forceSingle) {
-                        this.emitCapabiltyChanged(capability)            
-                        this.updateUserSettings()
-                    }
+                this.removeFromRecord(record, udid)
+                if (listed && forceSingle) {
+                    this.emitCapabiltyChanged(capability)
+                    this.updateUserSettings()
                 }
             }
 
