@@ -973,6 +973,17 @@ describe('RouteLibraryScannerService', () => {
             expect(service.getDisplayProps().routes[0].errorCode).toBe('NO_VIDEO')
         })
 
+        test('logs a parse failure with its error code', async () => {
+            jest.spyOn(RouteParser, 'parse').mockRejectedValue(new Error('cannot parse <Track>'))
+            const logEventSpy = jest.spyOn(service, 'logEvent')
+
+            await runParse(makeScanned())
+
+            expect(logEventSpy).toHaveBeenCalledWith(
+                expect.objectContaining({ message: 'could not parse route file', errorCode: 'PARSE_FAILED' })
+            )
+        })
+
         test('an XML parse failure maps to PARSE_FAILED', async () => {
             jest.spyOn(RouteParser, 'parse').mockRejectedValue(new Error('cannot parse <Track>'))
 
@@ -1234,6 +1245,27 @@ describe('RouteLibraryScannerService', () => {
             expect(result.imported).toBe(1)
             expect(result.errors).toBe(1)
             expect(result.failedRoutes).toHaveLength(1)
+        })
+
+        test('logs a summary of what was imported', async () => {
+            dbMock.save = jest.fn()
+                .mockRejectedValueOnce(new Error('db save error'))
+                .mockResolvedValue(undefined)
+            const logEventSpy = jest.spyOn(service, 'logEvent')
+
+            observer = service.ingest([
+                makeRoute({}, { id: 'r1', title: 'r1' }),
+                makeRoute({}, { id: 'r2', title: 'r2' }),
+                makeRoute({ parseError: 'xyz' }),
+            ])
+            await new Promise(resolve => observer.once('ingest-complete', resolve))
+
+            expect(logEventSpy).toHaveBeenCalledWith(expect.objectContaining({
+                message: 'import route library: ingest completed',
+                folder: 'folder',
+                ingestSummary: { cntImported: 1, cntSkipped: 1, cntError: 1 }
+            }))
+            logEventSpy.mockRestore()
         })
 
         describe('preview adoption', () => {
