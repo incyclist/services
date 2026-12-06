@@ -1742,7 +1742,7 @@ export class DeviceRideService  extends IncyclistService{
      * pause devices that are used again.
      */
     pause():void {
-        if (this.pendingPause)
+        if (this.pendingPause!==undefined)
             return
 
         // the devices of the ride that ends: getRideAdapters() would rebuild them once stop() has removed them
