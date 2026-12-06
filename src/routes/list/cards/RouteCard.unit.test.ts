@@ -612,6 +612,28 @@ describe('RouteCard preview handling', () => {
         });
     });
 
+    describe('delete of a downloaded route in myRoutes', () => {
+
+        afterEach(() => { jest.restoreAllMocks(); });
+
+        test('removes the downloaded video file and resets the download', async () => {
+            const url = 'file:///data/user/0/videos/a.mp4';
+            const card = createCard({ id: '1', hasVideo: true, videoUrl: url, isDownloaded: true } as RouteInfo) as any;
+            const unlink = jest.fn().mockResolvedValue(undefined);
+            getBindings().fs = { unlink, existsFile: jest.fn().mockResolvedValue(true) } as any;
+            card.list = { getId: () => 'myRoutes' };
+            card.deleteFromUIList = jest.fn();
+            card.resetDownload = jest.fn().mockResolvedValue(undefined);
+            jest.spyOn(RouteListModule, 'getRouteList').mockReturnValue({ addCardAgain: jest.fn(), unselectCard: jest.fn() } as any);
+
+            const result = await card.delete().wait();
+
+            expect(result).toBe(true);
+            expect(unlink).toHaveBeenCalledWith('/data/user/0/videos/a.mp4');
+            expect(card.resetDownload).toHaveBeenCalled();
+        });
+    });
+
     describe('emitUpdate', () => {
 
         test('pushes the card\'s own display properties to its observer', () => {

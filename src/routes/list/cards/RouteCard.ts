@@ -872,8 +872,9 @@ export class RouteCard extends BaseCard implements Card<Route> {
                 const route:RouteInfo = this.getRouteDescription()
 
                 if (route.isDownloaded) {
-                    await this.resetDownload()
-                    
+                    // removes the downloaded video file and resets the download
+                    await this.deleteDownload()
+
                     this.deleteFromUIList()
                     this.enableDelete(false)
                     getRouteList().addCardAgain(this)
