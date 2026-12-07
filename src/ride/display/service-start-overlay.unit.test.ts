@@ -195,6 +195,33 @@ describe('RideDisplayService - start overlay', () => {
         })
     })
 
+    describe('simulated ride', () => {
+        beforeEach(() => { devices.enforceSimulator = jest.fn() })
+
+        test('starts as soon as the control device is started, without waiting for sensors', () => {
+            service.start(true)
+            requestStart(trainer, hrm, cadence)
+            deviceError('C')
+            expect(service.state).toBe('Starting')
+
+            deviceOK('T')
+
+            expect(service.state).toBe('Started')
+            expect(logged('Start success')).toHaveLength(1)
+        })
+
+        test('a sensor that reports after the ride has started does not change the ride', () => {
+            service.start(true)
+            requestStart(trainer, hrm)
+            deviceOK('T')
+
+            deviceOK('H')
+
+            expect(service.state).toBe('Started')
+            expect(logged('Start success')).toHaveLength(1)
+        })
+    })
+
     describe('phases', () => {
         test('starts in the devices phase', () => {
             service.start()

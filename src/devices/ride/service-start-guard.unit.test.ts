@@ -70,6 +70,49 @@ describe('DeviceRideService - device start robustness',()=>{
         })
     })
 
+    describe('start while another device is still connecting',()=>{
+
+        const startRide = (simulated:boolean, retry=false) => {
+            const trainer = createInfo('1','2606')
+            const ride = createInfo('2','2607')
+            ;(trainer.adapter.start as jest.Mock).mockImplementation( ()=>new Promise<boolean>( ()=>{ /* never settles */ }))
+            const s = service as any
+            s.lazyInit = jest.fn()
+            s.initCyclingMode = jest.fn()
+            s.initForStart = jest.fn()
+            s.storeOriginalCyclingMode = jest.fn()
+            s.registerOnDataHandler = jest.fn()
+            s.startHealthCheck = jest.fn()
+            s.getRideAdapters = jest.fn().mockReturnValue([ride])
+            s.simulatorEnforced = simulated
+
+            void service.startAdapters([trainer],'pair')
+            void (retry ? service.startRetry({}) : service.start({}))
+            return ride
+        }
+
+        beforeEach( ()=>{ jest.useFakeTimers() })
+        afterEach( ()=>{ jest.useRealTimers() })
+
+        test.each([['start',false],['retry',true]])('a simulated ride does not wait (%s)', async (_name, retry)=>{
+            const ride = startRide(true, retry)
+
+            await jest.advanceTimersByTimeAsync(0)
+
+            expect(ride.adapter.start).toHaveBeenCalled()
+        })
+
+        test.each([['start',false],['retry',true]])('any other ride waits up to 3s (%s)', async (_name, retry)=>{
+            const ride = startRide(false, retry)
+
+            await jest.advanceTimersByTimeAsync(2999)
+            expect(ride.adapter.start).not.toHaveBeenCalled()
+
+            await jest.advanceTimersByTimeAsync(1)
+            expect(ride.adapter.start).toHaveBeenCalled()
+        })
+    })
+
     describe('dropPendingStart',()=>{
 
         const never = ()=>new Promise<boolean>( ()=>{ /* never settles */ })

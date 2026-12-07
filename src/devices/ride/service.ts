@@ -1364,16 +1364,21 @@ export class DeviceRideService  extends IncyclistService{
         this.cleanInternalCache()
 
         const adapters = this.getRideAdapters()
-        this.logEvent({message:'sending start request', retry:false,deviceInfo:adapters?.map( this.getAdapterStateInfo.bind(this) )})
+        this.logEvent({message:'sending start request', retry:false, simulated:this.simulatorEnforced===true, deviceInfo:adapters?.map( this.getAdapterStateInfo.bind(this) )})
         this.emit('start-request', adapters?.map( this.getAdapterStateInfo.bind(this) ))
 
-        const goodToGo = await this.waitForPreviousStartToFinish()
+        const goodToGo = await this.canStartNow()
         if (!goodToGo) 
             return;
 
         this.storeOriginalCyclingMode()
         
         return this.startAdapters( adapters,'start',props)
+    }
+
+    // a simulated ride doesn't wait for real devices that are still connecting in the background
+    protected async canStartNow():Promise<boolean> {
+        return this.simulatorEnforced || this.waitForPreviousStartToFinish()
     }
 
     getSport():Sport {
@@ -1400,13 +1405,13 @@ export class DeviceRideService  extends IncyclistService{
 
         // notify the start of all adapters
         const selected = this.getRideAdapters()
-        this.logEvent({message:'sending start request', retry:true, deviceInfo:selected?.map( this.getAdapterStateInfo.bind(this) )})
+        this.logEvent({message:'sending start request', retry:true, simulated:this.simulatorEnforced===true, deviceInfo:selected?.map( this.getAdapterStateInfo.bind(this) )})
         this.emit('start-request', selected?.map( this.getAdapterStateInfo.bind(this) ))
 
         // only try to start the adapters that are not already started
         const adapters = selected.filter( ai=> !ai.adapter.isStarted())
 
-        const goodToGo = await this.waitForPreviousStartToFinish()
+        const goodToGo = await this.canStartNow()
         if (!goodToGo) 
             return;
 
