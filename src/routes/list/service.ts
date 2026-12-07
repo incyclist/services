@@ -426,11 +426,12 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             routes = this.applyRouteTypeFilter(filters, routes);
             routes = this.applySourceFilter(filters,routes) as SummaryCardDisplayProps[]
 
-            const routeIdSet = new Set(routes.map(r => r.id))
-            const cards = allCards.filter(c => routeIdSet.has(c.getId()))
+            // cards (tile view) must have the same order as routes (list view)
+            const cardsById = new Map(allCards.map(c => [c.getId(), c]))
+            const cards = routes.map(r => cardsById.get(r.id))
 
             return {routes,cards,filters,observer:this.observer,units}
-    
+
         }
         catch(err) {
             this.logError(err,'search')

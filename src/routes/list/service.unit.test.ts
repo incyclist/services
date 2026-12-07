@@ -982,6 +982,16 @@ describe('RouteListService',()=>{
             expect(elevations).toEqual([...elevations].sort((a,b)=> a-b))
         })
 
+        test.each([
+            ['without filters', undefined],
+            ['with filters', {}],
+        ])('cards have the same order as routes %s',(_,filters)=>{
+            service.setSortOrder('distance')
+            const {routes,cards} = service.searchRepo(filters)
+
+            expect(cards.map(c=>c.getId())).toEqual(routes.map(r=>r.id))
+        })
+
         test('typing in the search box does not change the sort order - only which routes survive',()=>{
             service.setSortOrder('distance')
             const all = service.searchRepo().routes.map(r=>r.id)
