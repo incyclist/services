@@ -4,6 +4,7 @@ import { IncyclistRestApiClient } from "../api";
 import { useUserSettings } from "../settings";
 import { IncyclistService } from "../base/service";
 import { Injectable } from "../base/decorators";
+import type { OSInfo } from "../api/appInfo";
 
 const UPDATE_SERVER_URL = 'UPDATE_SERVER_URL'
 const DEFAULT_DOMAIN = 'incyclist.com'
@@ -28,11 +29,11 @@ export class IncyclistUpdatesApi extends IncyclistService{
         super('UpdatesApi')        
     }
 
-    async getLatestAppVersion(platform:string):Promise<VersionInfo> {
+    async getLatestAppVersion(platform:string, os?:Partial<OSInfo>):Promise<VersionInfo> {
         this.logEvent( {message:'getLatestAppVersion'})
         try {
             if (platform==='darwin') {
-                return await this.getLatestMacAppVersion()
+                return await this.getLatestMacAppVersion(os)
             }
             if (platform==='linux') {
                 return await this.getLatestLinuxAppVersion()
@@ -88,9 +89,19 @@ export class IncyclistUpdatesApi extends IncyclistService{
     }
 
 
-    protected async getLatestMacAppVersion():Promise<VersionInfo>{
+    // macOS 11 (Darwin 20) cannot run the current app and has its own builds, per architecture
+    protected getMacDownloadDir(os?:Partial<OSInfo>):string {
+        if (os?.release?.startsWith('20.')) {
+            const arch = os.arch==='arm64' ? 'arm64' : 'x64'
+            return `/download/app/macos11/darwin/${arch}`
+        }
+        return '/download/app/latest/mac'
+    }
+
+    protected async getLatestMacAppVersion(os?:Partial<OSInfo>):Promise<VersionInfo>{
         try {
-            const res = await this._get('/download/app/latest/mac/latest-mac' )
+            const dir = this.getMacDownloadDir(os)
+            const res = await this._get(`${dir}/latest-mac` )
             const domain = this.getSetting('DOMAIN',DEFAULT_DOMAIN)
 
             // istanbul ignore next
@@ -99,7 +110,7 @@ export class IncyclistUpdatesApi extends IncyclistService{
 
             const version = res.data?.version
             const path = res.data?.path
-            const downloadUrl = `${this.getBaseUrl()}/download/app/latest/mac/${path}`
+            const downloadUrl = `${this.getBaseUrl()}${dir}/${path}`
             const url = `https://${domain}`
 
             return {version,path,url,downloadUrl}

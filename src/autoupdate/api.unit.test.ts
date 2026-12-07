@@ -37,6 +37,26 @@ describe( 'IncyclistUpdatesApi',()=>{
                 url: 'https://incyclist.com'
             })
         })
+        test.each([
+            ['x64','x64'],
+            ['arm64','arm64'],
+        ])('mac - macOS 11 on %s gets the legacy build',async (arch,dir)=>{
+            mockServerResult = {version:'1.0.0', path:'incyclist.dmg'}
+
+            const res = await api.getLatestAppVersion('darwin',{release:'20.6.0',arch})
+
+            expect(a._get).toHaveBeenCalledWith(`/download/app/macos11/darwin/${dir}/latest-mac`)
+            expect(res?.downloadUrl).toBe(`https://incyclist.com/download/app/macos11/darwin/${dir}/incyclist.dmg`)
+        })
+
+        test.each(['19.6.0','21.6.0','25.0.0'])('mac - Darwin %s gets the regular build',async (release)=>{
+            mockServerResult = {version:'1.0.0', path:'incyclist.dmg'}
+
+            await api.getLatestAppVersion('darwin',{release,arch:'x64'})
+
+            expect(a._get).toHaveBeenCalledWith('/download/app/latest/mac/latest-mac')
+        })
+
         test('mac - error response',async ()=>{
             mockServerError = new Error('some error')
 

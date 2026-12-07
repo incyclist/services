@@ -17,7 +17,7 @@ export const checkForAppUpdates = async () => {
         return null
     
     const api = new IncyclistUpdatesApi()
-    const latest = await api.getLatestAppVersion(os.platform)
+    const latest = await api.getLatestAppVersion(os.platform, os)
 
     if (!latest?.version) 
         return null;
