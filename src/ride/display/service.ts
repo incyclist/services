@@ -1799,6 +1799,10 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
         return !mandatory?.length || mandatory.filter(d=>d.status==='Started').length == mandatory.length
     }
     protected isSensorsReadyToStart() {
+        // a simulated ride doesn't wait for sensors: those that connect later deliver their data during the ride
+        if (this.simulated)
+            return true
+
         const devices = this.deviceInfo??[]
 
         const mandatory = devices?.filter( d=>!d.isControl && !this.ignoredDevices.has(d.udid))??[]
