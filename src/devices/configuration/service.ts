@@ -224,7 +224,6 @@ export class DeviceConfigurationService  extends IncyclistService{
     }
 
     protected initFeatureToggles() {
-        this.setDevicesFeature('VirtualShifting', true)
         this.setDevicesFeature('KettlerRacerBluetooth', this.hasFeature('KETTLER_V2'))
         // virtual shifting on trainers that offer the Zwift protocol under the FC82 service
         this.setDevicesFeature('VirtualShiftingFC82', this.hasFeature('VIRTUAL_SHIFTING_FC82'))
