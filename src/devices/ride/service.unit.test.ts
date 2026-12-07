@@ -694,4 +694,173 @@ describe('DeviceRideService',()=>{
         })
     })
 
+    // A paused or stopped adapter drops every further update, so the trainer has to be set back to a
+    // flat road before: otherwise a trainer with a motor (e.g. Tacx Neo) keeps driving the flywheel
+    // after a ride that ended on a descent.
+    describe('trainer reset at the end of a ride',()=>{
+        type ServiceInternals = { rideAdapters?: AdapterRideInfo[] }
+
+        let service: DeviceRideService
+        let trainer: Record<string, jest.Mock>
+
+        const createTrainer = () => ({
+            getName: jest.fn().mockReturnValue('Tacx Neo 2T'),
+            getUniqueName: jest.fn().mockReturnValue('Tacx Neo 2T'),
+            getInterface: jest.fn().mockReturnValue('ble'),
+            isControllable: jest.fn().mockReturnValue(true),
+            isStarted: jest.fn().mockReturnValue(true),
+            isStopped: jest.fn().mockReturnValue(false),
+            isPaused: jest.fn().mockReturnValue(false),
+            sendUpdate: jest.fn().mockResolvedValue(undefined),
+            pause: jest.fn(),
+            stop: jest.fn().mockResolvedValue(true),
+            on: jest.fn(),
+            off: jest.fn(),
+        })
+
+        const sentSlopes = () => trainer.sendUpdate.mock.calls.map( c => c[0]?.slope )
+
+        beforeEach( ()=>{
+            service = new DeviceRideService()
+            service.resumeLogging = jest.fn()
+            service.getCyclingMode = jest.fn().mockReturnValue({ getBikeInitRequest: () => ({}) })
+            trainer = createTrainer()
+            ;(service as unknown as ServiceInternals).rideAdapters = [
+                { udid: '1', adapter: trainer, capabilities: [IncyclistCapability.Control] } as unknown as AdapterRideInfo
+            ]
+        })
+
+        afterEach( ()=>{
+            service.reset()
+            jest.useRealTimers()
+            jest.clearAllMocks()
+        })
+
+        describe('stop',()=>{
+            test('sets the trainer to a flat road before stopping it',async ()=>{
+                await service.stop()
+
+                expect(sentSlopes()).toEqual([0])
+                expect(trainer.sendUpdate.mock.invocationCallOrder[0]).toBeLessThan(trainer.stop.mock.invocationCallOrder[0])
+            })
+
+            test('stopping a single device leaves the trainer as it is',async ()=>{
+                await service.stop('1')
+
+                expect(trainer.sendUpdate).not.toHaveBeenCalled()
+                expect(trainer.stop).toHaveBeenCalled()
+            })
+        })
+
+        describe('pause',()=>{
+            test('sets the trainer to a flat road before pausing it',async ()=>{
+                jest.useFakeTimers()
+
+                service.pause()
+                await jest.advanceTimersByTimeAsync(0)
+
+                expect(sentSlopes()).toEqual([0])
+                expect(trainer.pause).toHaveBeenCalledTimes(1)
+                expect(trainer.sendUpdate.mock.invocationCallOrder[0]).toBeLessThan(trainer.pause.mock.invocationCallOrder[0])
+            })
+
+            test('still pauses the trainer if it does not confirm the reset',async ()=>{
+                jest.useFakeTimers()
+                trainer.sendUpdate.mockReturnValue(new Promise(() => { /* never confirmed */ }))
+
+                service.pause()
+                await jest.advanceTimersByTimeAsync(1999)
+                expect(trainer.pause).not.toHaveBeenCalled()
+
+                await jest.advanceTimersByTimeAsync(1)
+                expect(trainer.pause).toHaveBeenCalledTimes(1)
+            })
+
+            test('a second pause while the first one waits for the trainer sends no second reset',async ()=>{
+                jest.useFakeTimers()
+
+                service.pause()
+                service.pause()
+                await jest.advanceTimersByTimeAsync(0)
+
+                expect(sentSlopes()).toEqual([0])
+                expect(trainer.pause).toHaveBeenCalledTimes(1)
+            })
+        })
+
+        // pause() waits for the trainer, so anything that follows it within TRAINER_RESET_TIMEOUT_MS
+        // must not be overtaken by the late pause of the devices
+        describe('pause followed by',()=>{
+            let confirmReset: () => void
+
+            beforeEach( ()=>{
+                jest.useFakeTimers()
+                trainer.sendUpdate.mockReturnValue(new Promise<void>( resolve => { confirmReset = resolve }))
+            })
+
+            test('stop: one reset, and the trainer is paused before it is stopped',async ()=>{
+                service.pause()
+                const stopped = service.stop()
+                await jest.advanceTimersByTimeAsync(100)
+                expect(trainer.stop).not.toHaveBeenCalled()
+
+                confirmReset()
+                await stopped
+
+                expect(sentSlopes()).toEqual([0])
+                expect(trainer.pause).toHaveBeenCalledTimes(1)
+                expect(trainer.pause.mock.invocationCallOrder[0]).toBeLessThan(trainer.stop.mock.invocationCallOrder[0])
+            })
+
+            test('stop, with a trainer that never confirms: stopped after the timeout, the ride\'s devices are not rebuilt',async ()=>{
+                const getConfiguredAdapters = jest.fn().mockReturnValue([])
+                ;(service as unknown as { getConfiguredAdapters: jest.Mock }).getConfiguredAdapters = getConfiguredAdapters
+
+                service.pause()
+                const stopped = service.stop()
+                await jest.advanceTimersByTimeAsync(2000)
+                await stopped
+
+                expect(sentSlopes()).toEqual([0])
+                expect(trainer.pause.mock.invocationCallOrder[0]).toBeLessThan(trainer.stop.mock.invocationCallOrder[0])
+                expect(getConfiguredAdapters).not.toHaveBeenCalled()
+                expect((service as unknown as ServiceInternals).rideAdapters).toBeUndefined()
+            })
+
+            test('resume: the devices are not paused afterwards',async ()=>{
+                trainer.resume = jest.fn()
+                ;(service as unknown as { startHealthCheck: jest.Mock }).startHealthCheck = jest.fn()
+
+                service.pause()
+                await jest.advanceTimersByTimeAsync(100)
+                service.resume()
+                confirmReset()
+                await jest.advanceTimersByTimeAsync(2000)
+
+                expect(trainer.resume).toHaveBeenCalled()
+                expect(trainer.pause).not.toHaveBeenCalled()
+            })
+
+            test('the start of a new ride: its devices are not paused',async ()=>{
+                const s = service as unknown as Record<string, jest.Mock>
+                s.lazyInit = jest.fn().mockResolvedValue(undefined)
+                s.waitForPreviousStartToFinish = jest.fn().mockResolvedValue(true)
+                s.storeOriginalCyclingMode = jest.fn()
+                s.startAdapters = jest.fn().mockResolvedValue(true)
+                s.getConfiguredAdapters = jest.fn().mockReturnValue([
+                    { udid: '1', adapter: trainer, capabilities: [IncyclistCapability.Control] }
+                ])
+
+                service.pause()
+                await jest.advanceTimersByTimeAsync(100)
+                await service.start({} as RideServiceDeviceProperties)
+                confirmReset()
+                await jest.advanceTimersByTimeAsync(2000)
+
+                expect(s.startAdapters).toHaveBeenCalled()
+                expect(trainer.pause).not.toHaveBeenCalled()
+            })
+        })
+    })
+
 })

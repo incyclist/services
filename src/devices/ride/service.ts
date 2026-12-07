@@ -13,7 +13,7 @@ import { Route } from "../../routes/base/model/route";
 import { useGoogleMaps } from "../../apps";
 import { RouteApiDetail } from "../../routes/base/api/types";
 import { DaumEppProgramEntry, RoutePoint } from "../../routes/base/types";
-import { getPairingStartTimeout, DEVICE_RETRY_STOP_TIMEOUT_MS } from "./timeouts";
+import { getPairingStartTimeout, DEVICE_RETRY_STOP_TIMEOUT_MS, TRAINER_RESET_TIMEOUT_MS } from "./timeouts";
 
 
 const NO_DATA_THRESHOLD = 10000
@@ -65,6 +65,8 @@ export class DeviceRideService  extends IncyclistService{
     protected data:DeviceData  ={}
     protected simulatorEnforced:boolean
     protected promiseSendUpdate: Promise<UpdateRequest|void>[]
+    // a pause() that is still waiting for the trainer to confirm the reset to a flat road
+    protected pendingPause?: Promise<void>
     protected originalMode: CyclingMode
     protected deviceDataHandler = this.onData.bind(this)
     protected deviceKeyHandler = this.onKeyPressed.bind(this)
@@ -1352,6 +1354,8 @@ export class DeviceRideService  extends IncyclistService{
     }
 
     async start( props:RideServiceDeviceProperties  ):Promise<boolean> {
+        // the devices of the new ride must not be paused by the end of the previous ride
+        this.cancelPendingPause()
         await this.lazyInit();
 
         // a ride that ended without stop() would leave the scan suspended: report and repair
@@ -1401,6 +1405,7 @@ export class DeviceRideService  extends IncyclistService{
     }
 
     async startRetry( props:RideServiceDeviceProperties  ):Promise<boolean> {
+        this.cancelPendingPause()
         await this.lazyInit();
 
         // notify the start of all adapters
@@ -1656,6 +1661,11 @@ export class DeviceRideService  extends IncyclistService{
         if (!udid)
             this.resumeScanAfterRide('stop')
 
+        // before the adapters stop: a stopped adapter drops every further update.
+        // A pause that is still waiting for the trainer is finished first instead of sending a second reset
+        if (!udid)
+            await (this.pendingPause ?? this.releaseTrainer())
+
         const adapters = this.rideAdapters
 
         this.emit('stop-ride')
@@ -1726,9 +1736,60 @@ export class DeviceRideService  extends IncyclistService{
             }
     }
 
+    /**
+     * Pauses the devices of the ride when it ends.
+     *
+     * The trainer is set back to a flat road first (see {@link releaseTrainer}), so the devices are
+     * paused once that has been confirmed, or after {@link TRAINER_RESET_TIMEOUT_MS} at the latest.
+     *
+     * While that is pending, a further pause() does nothing, {@link stop} waits for it, and
+     * {@link resume}, {@link start} and {@link startRetry} cancel it, so the late pause cannot
+     * pause devices that are used again.
+     */
     pause():void {
-        const adapters = this.getRideAdapters();
+        if (this.pendingPause!==undefined)
+            return
 
+        // the devices of the ride that ends: getRideAdapters() would rebuild them once stop() has removed them
+        const adapters = this.getRideAdapters()
+
+        const pending:Promise<void> = this.releaseTrainer()
+            .catch( err=> { this.logError(err,'pause') })
+            .then( ()=> {
+                if (this.pendingPause!==pending)
+                    return
+                delete this.pendingPause
+                this.pauseAdapters(adapters)
+            })
+            .catch( err=> { this.logError(err,'pause') })
+        this.pendingPause = pending
+    }
+
+    protected cancelPendingPause():void {
+        delete this.pendingPause
+    }
+
+    /**
+     * Sets the trainer back to a flat road (see {@link resetLimits}), waiting at most
+     * {@link TRAINER_RESET_TIMEOUT_MS} for it.
+     *
+     * Needed before the ride's adapters are paused or stopped: a paused or stopped adapter drops
+     * every further update (BLE adapters even a `forced` one), so the trainer would otherwise keep
+     * the last gradient of the ride. On a descent, a trainer with a motor (e.g. Tacx Neo) then keeps
+     * driving the flywheel after the ride has ended, until it is switched off.
+     */
+    protected async releaseTrainer():Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout = new Promise<void>( resolve => { timer = setTimeout(resolve, TRAINER_RESET_TIMEOUT_MS) })
+        try {
+            await Promise.race([ this.resetLimits(), timeout ])
+        }
+        finally {
+            clearTimeout(timer)
+        }
+    }
+
+    protected pauseAdapters(adapters:AdapterRideInfo[]):void {
         adapters?.forEach(ai=> {
             ai.tsLastData = Date.now()
             ai.adapter.pause()
@@ -1738,6 +1799,7 @@ export class DeviceRideService  extends IncyclistService{
     }
 
     resume():void {
+        this.cancelPendingPause()
         const adapters = this.getRideAdapters();
 
         adapters?.forEach(ai=> {
