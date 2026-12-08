@@ -18,3 +18,6 @@ export class DownloadObserver extends PromiseObserver<void> {
     }
 
 }
+
+/** logs whether the video file of a downloaded route has been deleted or kept */
+export type DeleteVideoLog = (event:{ message:string, route?:string, path:string, reason?:string }) => void

@@ -47,6 +47,7 @@ import { useRouteServerStatus } from "../servers/status";
 import { toSourceKey, toSourceLabel, validateRouteServerName, validateRouteServerUrl } from "../servers/validator";
 import { ROUTE_API as ROUTE_API_KEY, DEFAULT_DOMAIN } from "../base/api/consts";
 import type { RouteServerDownloadInfo, RouteServerNameResult, RouteServerProbeResult, RouteServerUrlResult } from "../servers/types";
+import { deleteDownloadedVideo } from "../download/delete";
 
 
 const SYNC_INTERVAL = 5* 60*1000
@@ -1452,11 +1453,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         }
 
         // route without a card (not shown in any list): remove it from the repository directly
-        if (route.description.isDownloaded) {
-            const path = this.getVideoFilePath(route)
-            if (path)
-                await this.getBindings()?.fs?.unlink(path)
-        }
+        if (route.description.isDownloaded)
+            await deleteDownloadedVideo(route.description, event => this.logEvent(event))
         await this.db.delete(route)
         this.forgetRoute(id)
     }

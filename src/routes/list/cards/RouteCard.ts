@@ -29,6 +29,7 @@ import { useAppState } from "../../../appstate";
 import { usePreviewStore } from "../../previews/store";
 import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
+import { deleteDownloadedVideo } from "../../download/delete";
 
 
 export const DEFAULT_TITLE = 'Import Route';
@@ -1102,19 +1103,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
 
     async deleteDownload() {
         try {
-            const descr = this.getRouteDescription()
-            const videoUrl = descr.videoUrl
-
-            const filePath = fileUrlToPath(videoUrl)
-            if (filePath) {
-                const fs = getBindings().fs
-                if (fs) {
-                    const exists = await this.fileExists(filePath)
-                    if (exists) {
-                        await fs.unlink(filePath)
-                    }
-                }
-            }
+            await deleteDownloadedVideo(this.getRouteDescription(), event => this.logger.logEvent(event))
 
             await this.resetDownload()
         }

@@ -6,6 +6,7 @@ import { Route } from "../../base/model/route";
 import { RouteInfo } from "../../base/types";
 import { usePreviewStore } from "../../previews/store";
 import { Observer } from "../../../base/types/observer";
+import { useUserSettings } from "../../../settings";
 
 describe('RouteCard.videoExists', () => {
 
@@ -589,8 +590,17 @@ describe('RouteCard preview handling', () => {
 
     describe('deleteDownload', () => {
 
-        const setup = (videoUrl: string) => {
-            const card = createCard({ id: '1', hasVideo: true, videoUrl, isDownloaded: true } as RouteInfo) as any;
+        let videoDir: string | null;
+
+        beforeEach(() => {
+            jest.spyOn(useUserSettings(), 'get').mockImplementation((key: string, def?: any) => key === 'videos.directory' ? videoDir : def);
+        });
+        afterEach(() => { jest.restoreAllMocks(); });
+
+        const setup = (videoUrl: string, dir: string | null, info: Partial<RouteInfo> = {}) => {
+            videoDir = dir;
+            const downloadUrl = `https://videos.example.com/${videoUrl.split(/[\\/]/).pop()}`;
+            const card = createCard({ id: '1', hasVideo: true, videoUrl, downloadUrl, isDownloaded: true, ...info } as RouteInfo) as any;
             const unlink = jest.fn().mockResolvedValue(undefined);
             getBindings().fs = { unlink, existsFile: jest.fn().mockResolvedValue(true) } as any;
             card.resetDownload = jest.fn().mockResolvedValue(undefined);
@@ -598,17 +608,56 @@ describe('RouteCard preview handling', () => {
         };
 
         test.each([
-            ['file:///data/user/0/videos/a.mp4', '/data/user/0/videos/a.mp4'],
-            ['video:///Users/me/Movies/a.mp4', '/Users/me/Movies/a.mp4'],
-            ['file:///data/My%20Videos/a.mp4', '/data/My Videos/a.mp4'],
-            ['file:///C:/Videos/a%20b.mp4', 'C:/Videos/a b.mp4'],
-        ])('POSIX and Windows files are deleted with the path the binding expects: %s', async (url, path) => {
-            const { card, unlink } = setup(url);
+            ['file:///data/user/0/videos/a.mp4', '/data/user/0/videos', '/data/user/0/videos/a.mp4'],
+            ['video:///Users/me/Movies/a.mp4', '/Users/me/Movies/', '/Users/me/Movies/a.mp4'],
+            ['file:///data/My%20Videos/a.mp4', '/data/My Videos', '/data/My Videos/a.mp4'],
+            ['file:///C:/Videos/a%20b.mp4', 'C:\\videos', 'C:/Videos/a b.mp4'],
+            ['video:///E:\\Videos\\a.mp4', 'E:\\Videos', 'E:\\Videos\\a.mp4'],
+        ])('POSIX and Windows files are deleted with the path the binding expects: %s', async (url, dir, path) => {
+            const { card, unlink } = setup(url, dir);
 
             await card.deleteDownload();
 
             expect(unlink).toHaveBeenCalledWith(path);
             expect(card.resetDownload).toHaveBeenCalled();
+        });
+
+        test.each([
+            ['a file outside of the download folder', 'file:///data/mine/a.mp4', '/data/videos', {}],
+            ['a file in a sub folder of the download folder', 'file:///data/videos/mine/a.mp4', '/data/videos', {}],
+            ['a file with another name than the download', 'file:///data/videos/mine.mp4', '/data/videos', { downloadUrl: 'https://videos.example.com/a.mp4' }],
+            ['a route without a download source', 'file:///data/videos/a.mp4', '/data/videos', { downloadUrl: undefined }],
+            ['no download folder', 'file:///data/videos/a.mp4', null, {}],
+        ])('keeps %s', async (_name, url, dir, info) => {
+            const { card, unlink } = setup(url, dir, info);
+
+            await card.deleteDownload();
+
+            expect(unlink).not.toHaveBeenCalled();
+            expect(card.resetDownload).toHaveBeenCalled();
+        });
+
+        test('keeps a video that the user selected for a downloaded route', async () => {
+            const { card, unlink } = setup('video:///data/videos/a.mp4', '/data/videos');
+            card.getData().details = { video: {} };
+            card.save = jest.fn().mockResolvedValue(undefined);
+
+            await card.onVideoSelected({ ext: 'mp4', url: 'file:///data/mine/holiday.mp4' });
+            await card.deleteDownload();
+
+            expect(unlink).not.toHaveBeenCalled();
+        });
+
+        test('uses the download folder of the app on mobile', async () => {
+            const { card, unlink } = setup('video:///app/videos/a.mp4', null);
+            getBindings().appInfo = { getChannel: () => 'mobile' } as any;
+            getBindings().downloadManager = { getVideoDir: () => '/app/videos' } as any;
+
+            await card.deleteDownload();
+
+            expect(unlink).toHaveBeenCalledWith('/app/videos/a.mp4');
+            delete getBindings().appInfo;
+            delete getBindings().downloadManager;
         });
     });
 
@@ -618,9 +667,10 @@ describe('RouteCard preview handling', () => {
 
         test('removes the downloaded video file and resets the download', async () => {
             const url = 'file:///data/user/0/videos/a.mp4';
-            const card = createCard({ id: '1', hasVideo: true, videoUrl: url, isDownloaded: true } as RouteInfo) as any;
+            const card = createCard({ id: '1', hasVideo: true, videoUrl: url, downloadUrl: 'https://videos.example.com/a.mp4', isDownloaded: true } as RouteInfo) as any;
             const unlink = jest.fn().mockResolvedValue(undefined);
             getBindings().fs = { unlink, existsFile: jest.fn().mockResolvedValue(true) } as any;
+            jest.spyOn(useUserSettings(), 'get').mockReturnValue('/data/user/0/videos');
             card.list = { getId: () => 'myRoutes' };
             card.deleteFromUIList = jest.fn();
             card.resetDownload = jest.fn().mockResolvedValue(undefined);

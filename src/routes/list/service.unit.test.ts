@@ -770,9 +770,10 @@ describe('RouteListService',()=>{
             })
 
             test('route without a card: removed from the repository and the downloaded file is deleted',async ()=>{
-                addRoute('a1',{isDownloaded:true,videoUrl:'video:///videos/a1.mp4'})
+                addRoute('a1',{isDownloaded:true,videoUrl:'video:///videos/a1.mp4',downloadUrl:'https://alpine.example.com/a1.mp4'})
                 const unlink = jest.fn().mockResolvedValue(undefined)
-                getBindings().fs = {...getBindings().fs, unlink} as unknown as IFileSystem
+                getBindings().fs = {...getBindings().fs, unlink, existsFile: jest.fn().mockResolvedValue(true)} as unknown as IFileSystem
+                jest.spyOn(useUserSettings(),'get').mockReturnValue('/videos')
                 service.findCard = jest.fn().mockReturnValue(undefined)
                 service.db = { delete: jest.fn().mockResolvedValue(undefined) }
                 service.emitLists = jest.fn()
@@ -783,6 +784,21 @@ describe('RouteListService',()=>{
                 expect(unlink).toHaveBeenCalledWith('/videos/a1.mp4')
                 expect(service.db.delete).toHaveBeenCalled()
                 expect(service.getExternalApiProviderRouteCount('Alpine Videos')).toBe(0)
+            })
+
+            test('route without a card: a file outside of the download folder is kept',async ()=>{
+                addRoute('a1',{isDownloaded:true,videoUrl:'video:///mine/a1.mp4',downloadUrl:'https://alpine.example.com/a1.mp4'})
+                const unlink = jest.fn().mockResolvedValue(undefined)
+                getBindings().fs = {...getBindings().fs, unlink, existsFile: jest.fn().mockResolvedValue(true)} as unknown as IFileSystem
+                jest.spyOn(useUserSettings(),'get').mockReturnValue('/videos')
+                service.findCard = jest.fn().mockReturnValue(undefined)
+                service.db = { delete: jest.fn().mockResolvedValue(undefined) }
+                service.emitLists = jest.fn()
+
+                const res = await service.deleteExternalApiProviderRoutes('Alpine Videos')
+
+                expect(res).toEqual({deleted:1,failed:0})
+                expect(unlink).not.toHaveBeenCalled()
             })
         })
 
