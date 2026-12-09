@@ -80,7 +80,7 @@ export const relocateDownloads = async (queue: Array<string>, onError: (err: Err
     while (queue.length > 0) {
         const id = queue.shift()
         try {
-            if (await useRouteList().getCard(id)?.relocateDownload(folder))
+            if (await useRouteList().getCard(id)?.relocateDownload(folder)) // NOSONAR - sequential on purpose: the queue can be re-ordered while it runs (prioritise)
                 recovered++
         }
         catch (err) {

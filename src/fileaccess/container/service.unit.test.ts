@@ -93,19 +93,6 @@ describe('ContainerPathService', () => {
         })
     })
 
-    describe('rebaseFileOnRead', () => {
-        test('returns a rebased copy', () => {
-            const info = { filename: `${OLD_ROOT}Documents/a.xml`, name: 'a.xml' }
-            const res = service.rebaseFileOnRead(info, 'getData')
-            expect(res.filename).toBe(`${ROOT}Documents/a.xml`)
-            expect(info.filename).toBe(`${OLD_ROOT}Documents/a.xml`)
-        })
-        test('returns the same object if nothing changed', () => {
-            const info = { filename: `${ROOT}Documents/a.xml` }
-            expect(service.rebaseFileOnRead(info, 'getData')).toBe(info)
-        })
-    })
-
     describe('whenRepaired', () => {
         test('resolves immediately without repair', async () => {
             await expect(service.whenRepaired()).resolves.toBeUndefined()

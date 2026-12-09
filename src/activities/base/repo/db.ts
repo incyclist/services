@@ -245,9 +245,9 @@ export class ActivitiesRepository {
         const names = await this.listActivities() ?? []
         // one record after the other on purpose: a large history must not be read into memory at once
         for (const name of names) {
-            const details = await this.loadDetailsByName(name)
+            const details = await this.loadDetailsByName(name) // NOSONAR - sequential on purpose: one record at a time, a long history must not be read into memory at once
             if (details && rebase(details)>0) {
-                await this.getRepo().write(name, details as unknown as JSONObject)
+                await this.getRepo().write(name, details as unknown as JSONObject) // NOSONAR - sequential on purpose: one record at a time, a long history must not be read into memory at once
                 changedNames.add(name)
             }
         }

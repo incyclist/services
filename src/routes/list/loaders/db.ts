@@ -182,9 +182,9 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
 
         let details = 0
         for (const descr of this.routeDescriptions) {
-            const record = await this.loadDetailRecord(descr,false)
+            const record = await this.loadDetailRecord(descr,false) // NOSONAR - sequential on purpose: one record at a time, not all details records in memory at once
             if (record && rebase(record)>0) {
-                await this.writeDetailsRecord(descr,record)
+                await this.writeDetailsRecord(descr,record) // NOSONAR - sequential on purpose: one record at a time, not all details records in memory at once
                 details++
             }
         }

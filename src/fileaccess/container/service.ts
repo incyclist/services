@@ -102,22 +102,6 @@ export class ContainerPathService extends IncyclistService {
         return rebased
     }
 
-    /**
-     * Applies {@link rebaseOnRead} to every string of a file description that is about to be opened
-     *
-     * @param info the file description, it is not changed
-     * @param fn name of the caller, for logging
-     * @returns a copy with rebased values, or the description itself if nothing had to be changed
-     */
-    rebaseFileOnRead<T extends object>(info: T, fn: string): T {
-        if (!info || !this.isActive())
-            return info
-
-        const copy = { ...info }
-        const changed = rebaseRecord(copy, value => this.rebaseOnRead(value, fn))
-        return changed > 0 ? copy : info
-    }
-
     /** true while the migration that was started at app start is running */
     isRepairing(): boolean {
         return this.repairing
@@ -207,7 +191,7 @@ export class ContainerPathService extends IncyclistService {
             ]
 
             for (const step of steps) {
-                const result = await step()
+                const result = await step() // NOSONAR - sequential on purpose: a failure of one step must not hide the others
                 Object.assign(counts, result.counts)
                 failed = failed || !!result.failed
             }

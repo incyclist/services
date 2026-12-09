@@ -13,7 +13,6 @@ import type { Parser, ParseResult } from "../types";
 import { buildVideoUrl, fixIncorrectFileInfo, replaceExtension } from "../utils";
 import { EventLogger } from "gd-eventlog";
 import { Injectable } from "../../../../base/decorators";
-import { useContainerPaths } from "../../../../fileaccess/container/service";
 
 /**
  * Context object used internally during Tacx file parsing.
@@ -85,7 +84,7 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
 
         try {
-            const res = await loader.open(useContainerPaths().rebaseFileOnRead(info,'getData'))
+            const res = await loader.open(info)
             if (res.error) {
                 this.logger.logEvent({message:'[Parser] getData error', error:res.error})
                 onError()
