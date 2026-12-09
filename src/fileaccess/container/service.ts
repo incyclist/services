@@ -4,6 +4,7 @@ import { IncyclistService } from '../../base/service'
 import { useUserSettings } from '../../settings'
 import type { ContainerMigration, ContainerMigrationCounts, StoreMigrationResult } from './types'
 import { getContainerUuid, rebaseContainerPath, rebaseRecord } from './utils'
+import { trimTrailingSlashes } from '../../utils/string'
 
 /** user setting that holds the container root of the last successful migration */
 const SETTINGS_KEY = 'system.containerRoot'
@@ -51,7 +52,7 @@ export class ContainerPathService extends IncyclistService {
             if (!appDir)
                 return undefined
 
-            const dir = appDir.replace(/\/+$/, '')
+            const dir = trimTrailingSlashes(appDir)
             const idx = dir.lastIndexOf('/')
             return idx > 0 ? dir.slice(0, idx + 1) : undefined
         }
@@ -127,7 +128,7 @@ export class ContainerPathService extends IncyclistService {
      * if no migration is running. Never rejects.
      */
     whenRepaired(): Promise<void> {
-        return this.repairing && this.repairDone ? this.repairDone : Promise.resolve()
+        return this.repairing && this.repairDone !== undefined ? this.repairDone : Promise.resolve()
     }
 
     /**

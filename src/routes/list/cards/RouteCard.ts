@@ -31,6 +31,7 @@ import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
 import { useContainerPaths } from "../../../fileaccess/container/service";
+import { trimTrailingSlashes } from "../../../utils/string";
 
 
 export const DEFAULT_TITLE = 'Import Route';
@@ -314,7 +315,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
         if (!name)
             return false
 
-        const path = `${folder.replace(/\/+$/,'')}/${name}`
+        const path = `${trimTrailingSlashes(folder)}/${name}`
         if (!(await fs.existsFile(path)))
             return false
 

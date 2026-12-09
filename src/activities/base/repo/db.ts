@@ -212,26 +212,38 @@ export class ActivitiesRepository {
     async rebaseStoredPaths(rebase:(record:unknown)=>number):Promise<number> {
         const changedNames = new Set<string>()
 
-        if (this.activities) {
-            let summariesChanged = false
-            for (const activity of this.activities) {
-                if (rebase(activity.summary)>0) {
-                    summariesChanged = true
-                    changedNames.add(activity.summary.name)
-                }
-                if (activity.details && rebase(activity.details)>0)
-                    changedNames.add(activity.summary.name)
-            }
-            if (summariesChanged)
-                await this.writeRepo()
-        }
-        else {
-            const dbData = await this.getRepo().read(DB_NAME) as unknown as ActivityDB
-            if (dbData && rebase(dbData)>0)
-                await this.getRepo().write(DB_NAME, dbData as unknown as JSONObject)
-        }
+        if (this.activities)
+            await this.rebaseLoadedActivities(rebase, changedNames)
+        else
+            await this.rebaseStoredSummaries(rebase)
 
+        await this.rebaseStoredDetails(rebase, changedNames)
+        return changedNames.size
+    }
+
+    protected async rebaseLoadedActivities(rebase:(record:unknown)=>number, changedNames:Set<string>):Promise<void> {
+        let summariesChanged = false
+        for (const activity of this.activities) {
+            if (rebase(activity.summary)>0) {
+                summariesChanged = true
+                changedNames.add(activity.summary.name)
+            }
+            if (activity.details && rebase(activity.details)>0)
+                changedNames.add(activity.summary.name)
+        }
+        if (summariesChanged)
+            await this.writeRepo()
+    }
+
+    protected async rebaseStoredSummaries(rebase:(record:unknown)=>number):Promise<void> {
+        const dbData = await this.getRepo().read(DB_NAME) as unknown as ActivityDB
+        if (dbData && rebase(dbData)>0)
+            await this.getRepo().write(DB_NAME, dbData as unknown as JSONObject)
+    }
+
+    protected async rebaseStoredDetails(rebase:(record:unknown)=>number, changedNames:Set<string>):Promise<void> {
         const names = await this.listActivities() ?? []
+        // one record after the other on purpose: a large history must not be read into memory at once
         for (const name of names) {
             const details = await this.loadDetailsByName(name)
             if (details && rebase(details)>0) {
@@ -239,8 +251,6 @@ export class ActivitiesRepository {
                 changedNames.add(name)
             }
         }
-
-        return changedNames.size
     }
 
     getFilename(activityName:string):string {
