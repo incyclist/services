@@ -200,6 +200,49 @@ export class ActivitiesRepository {
         }
     }
 
+    /**
+     * Rewrites the stored paths of all activities (summaries and details)
+     *
+     * Activities that are already in memory are changed there as well. Only records with at least
+     * one changed value are written.
+     *
+     * @param rebase applies the rebase to every string of a record (in place), returns the number of changed strings
+     * @returns the number of changed activities
+     */
+    async rebaseStoredPaths(rebase:(record:unknown)=>number):Promise<number> {
+        const changedNames = new Set<string>()
+
+        if (this.activities) {
+            let summariesChanged = false
+            for (const activity of this.activities) {
+                if (rebase(activity.summary)>0) {
+                    summariesChanged = true
+                    changedNames.add(activity.summary.name)
+                }
+                if (activity.details && rebase(activity.details)>0)
+                    changedNames.add(activity.summary.name)
+            }
+            if (summariesChanged)
+                await this.writeRepo()
+        }
+        else {
+            const dbData = await this.getRepo().read(DB_NAME) as unknown as ActivityDB
+            if (dbData && rebase(dbData)>0)
+                await this.getRepo().write(DB_NAME, dbData as unknown as JSONObject)
+        }
+
+        const names = await this.listActivities() ?? []
+        for (const name of names) {
+            const details = await this.loadDetailsByName(name)
+            if (details && rebase(details)>0) {
+                await this.getRepo().write(name, details as unknown as JSONObject)
+                changedNames.add(name)
+            }
+        }
+
+        return changedNames.size
+    }
+
     getFilename(activityName:string):string {
         const baseDir = this.getRepo().getPath()
         const path = this.getBindings().path

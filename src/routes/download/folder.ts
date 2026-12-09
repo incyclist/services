@@ -1,0 +1,16 @@
+import { getBindings } from '../../api'
+import { useUserSettings } from '../../settings'
+
+/**
+ * The folder that downloaded videos are stored in
+ *
+ * On mobile this is the app's own, fixed download folder, on desktop the folder the user has chosen.
+ *
+ * @returns the folder, or `undefined` if none is known
+ */
+export const getDownloadFolder = ():string|undefined => {
+    const bindings = getBindings()
+    if (bindings?.appInfo?.getChannel()==='mobile')
+        return bindings.downloadManager?.getVideoDir?.()
+    return useUserSettings().get('videos.directory', null) ?? undefined
+}

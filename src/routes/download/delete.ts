@@ -1,8 +1,8 @@
 import { getBindings } from '../../api'
-import { useUserSettings } from '../../settings'
 import { fileUrlToPath } from '../base/parsers/utils'
 import { RouteInfo } from '../base/types'
 import { DeleteVideoLog } from './types'
+import { getDownloadFolder } from './folder'
 
 const decode = (value:string):string => {
     try {
@@ -19,13 +19,6 @@ const unified = (path:string):string => path.replaceAll('\\', '/')
 const trimTrailingSeparator = (path:string):string => path.endsWith('/') ? trimTrailingSeparator(path.slice(0, -1)) : path
 
 const fileName = (path:string):string => decode(unified(path.split('?')[0]).split('/').at(-1) ?? '')
-
-const getDownloadFolder = ():string|undefined => {
-    const bindings = getBindings()
-    if (bindings?.appInfo?.getChannel()==='mobile')
-        return bindings.downloadManager?.getVideoDir?.()
-    return useUserSettings().get('videos.directory', null) ?? undefined
-}
 
 /** @returns why the file has to be kept, or `undefined` if it is the file that was downloaded for this route */
 const reasonToKeep = (path:string, descr:RouteInfo):string|undefined => {

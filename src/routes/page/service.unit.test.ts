@@ -194,7 +194,7 @@ describe('RoutesPageService',()=>{
             const props = card.openSettings()
 
             expect(Object.keys(props).sort()).toEqual([
-                'canStart', 'detailsAvailable', 'hasWorkout', 'settings', 'showLoopOverwrite',
+                'canStart', 'detailsAvailable', 'hasWorkout', 'repairing', 'settings', 'showLoopOverwrite',
                 'showNextOverwrite', 'showWorkoutOption', 'smoothedElevation', 'smoothedGradient',
                 'smoothedPoints', 'smoothingAvailable', 'smoothingMaxLevel', 'totalDistance', 'totalElevation',
                 'updateMarkers', 'updateStartPos', 'videoChecking', 'videoMissing', 'xScale', 'yScale'

@@ -48,6 +48,8 @@ import { toSourceKey, toSourceLabel, validateRouteServerName, validateRouteServe
 import { ROUTE_API as ROUTE_API_KEY, DEFAULT_DOMAIN } from "../base/api/consts";
 import type { RouteServerDownloadInfo, RouteServerNameResult, RouteServerProbeResult, RouteServerUrlResult } from "../servers/types";
 import { deleteDownloadedVideo } from "../download/delete";
+import { useContainerPaths } from "../../fileaccess/container/service";
+import { containerMigration } from "../../fileaccess/container/migration";
 
 
 const SYNC_INTERVAL = 5* 60*1000
@@ -1947,6 +1949,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
     protected async loadRoutes():Promise<void> {
         await this.loadRoutesFromRepo()
+        // runs in the background: an iOS app update can move the app to a new data container
+        this.getContainerPaths().checkAndMigrate(containerMigration).catch( err=>{ this.logError(err,'loadRoutes') })
         await this.checkUIUpdateWithNoRepoStats();
         await this.loadRoutesFromApi()
 
@@ -2747,6 +2751,11 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     @Injectable
     protected getUserSettings () {
         return useUserSettings()
+    }
+
+    @Injectable
+    protected getContainerPaths() {
+        return useContainerPaths()
     }
 
     @Injectable

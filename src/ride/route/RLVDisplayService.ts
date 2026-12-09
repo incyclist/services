@@ -12,6 +12,7 @@ import { distanceBetween } from "../../utils/geo";
 import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
+import { useContainerPaths } from "../../fileaccess/container/service";
 
 /**
  * Video state tracking for playback synchronization.
@@ -755,9 +756,10 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     protected getVideoUrl(video:VideoState): string {
-        return video?.route?.description?.videoUrl
+        const url = video?.route?.description?.videoUrl
                 ??video?.route?.details?.video?.url
                 ??video?.route?.details?.video?.file
+        return useContainerPaths().rebaseOnRead(url,'getVideoUrl')
     }
 
     protected getVideoTime(routeDistance:number, video:VideoState = this.currentVideo) {

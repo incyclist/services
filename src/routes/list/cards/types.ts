@@ -96,6 +96,9 @@ export type RouteCardProps = {
     canStart?:boolean
     videoMissing?:Promise<boolean>
     videoChecking?:boolean
+    /** true while the stored paths are being repaired after an iOS app update and this route might
+     *  get its download back: show the video check, offer neither Start nor Download */
+    repairing?:boolean
     /** false while the route's details are still being loaded - everything derived from them
      *  (distance, elevation, video availability) is provisional until this turns true */
     detailsAvailable?:boolean

@@ -9,6 +9,7 @@ import { getReferencedFileInfo, getUtf8Data, parseInformations } from './utils';
 import { getFileName } from '../../../utils';
 
 import type { ParseResult, Parser } from './types';
+import { useContainerPaths } from '../../../fileaccess/container/service';
 
 export interface  XmlParserContext  {
    fileInfo: FileInfo,
@@ -116,7 +117,7 @@ export class XMLParser implements Parser<XmlJSON,RouteApiDetail> {
 
         const loader = getBindings().loader
         try {
-            const res = await loader.open(file)
+            const res = await loader.open(useContainerPaths().rebaseFileOnRead(file,'getData'))
             if (res.error) {
                 this.getLogger().logEvent({message:'[Parser] getData error', error:res.error})
 
