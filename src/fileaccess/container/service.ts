@@ -80,9 +80,14 @@ export class ContainerPathService extends IncyclistService {
      * @returns the rebased value; unchanged if it does not refer to an older container or if the service is not active
      */
     rebase(pathOrUrl: string): string {
-        if (typeof pathOrUrl !== 'string' || !this.isActive())
+        if (!this.canRebase(pathOrUrl))
             return pathOrUrl
         return rebaseContainerPath(pathOrUrl, this.getCurrentUuid())
+    }
+
+    /** false for anything that is not a string, and everywhere but on iOS in a rebasable data container */
+    protected canRebase(pathOrUrl: unknown): pathOrUrl is string {
+        return typeof pathOrUrl === 'string' && this.isActive()
     }
 
     /**
@@ -94,7 +99,10 @@ export class ContainerPathService extends IncyclistService {
      * @returns the rebased value
      */
     rebaseOnRead(pathOrUrl: string, fn: string): string {
-        const rebased = this.rebase(pathOrUrl)
+        if (!this.canRebase(pathOrUrl))
+            return pathOrUrl
+
+        const rebased = rebaseContainerPath(pathOrUrl, this.getCurrentUuid())
         if (rebased !== pathOrUrl && !this.rebasedOnRead.has(fn)) {
             this.rebasedOnRead.add(fn)
             this.logEvent({ message: 'path rebased on read', fn })
