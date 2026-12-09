@@ -18,7 +18,8 @@ export class FollowRouteDisplayService extends GpxDisplayService {
             realityFactor: `${settings.realityFactor}%`,
             smoothingLevel,
             showPrev: settings.showPrev,
-            finishAtEndOfLoop: settings.loopOverwrite,          
+            finishAtEndOfLoop: settings.loopOverwrite,
+            ...this.getMapsLogProps(),
             ...bikeProps
         }
         

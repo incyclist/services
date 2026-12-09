@@ -104,6 +104,34 @@ export class GoogleMapsService extends IncyclistService {
         }
     }
 
+    /**
+     * To be called by the UI whenever a billable Google Maps view (Street View panorama or
+     * Satellite map) has been loaded.
+     *
+     * Logs the license consumption (only when Incyclist's key is used) and, in any case,
+     * an info event that allows to analyse the usage with and without personal key.
+     *
+     * @param apiType - 'sv' (Street View) or 'sat' (Satellite View)
+     * @param details - additional properties to be added to the log events
+     */
+    logLicenseUsage(apiType: 'sv'|'sat', details: object = {}): void {
+        try {
+            const hasPersonalKey = this.hasPersonalApiKey()
+            const isDevelopment = this.hasDevelopmentApiKey()
+
+            // legacy event, kept for existing dashboards
+            if (!isDevelopment && !hasPersonalKey) {
+                const message = apiType==='sv' ? 'streetview license consumed' : 'map license consumed'
+                this.logEvent({ message, cnt:1, ...details })
+            }
+
+            this.logEvent({ message:'maps api license usage info', apiType, hasPersonalKey, isDevelopment, cnt:1, ...details })
+        }
+        catch(err) {
+            this.logError(err,'logLicenseUsage')
+        }
+    }
+
     onPersonalApiKeySet() {
         // once the Maps API is loaded, a new key must not trigger a second load
         this.reload()

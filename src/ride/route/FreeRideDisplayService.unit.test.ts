@@ -627,6 +627,14 @@ describe('FreeRideDisplayService', () => {
             const props = service.getLogProps() as any
             expect(props.rideView).toBe('sv(default)')
         })
+
+        test.each([true, false])('includes whether a personal maps key is used: %s', (key) => {
+            setupMocks(service, { mockRideService: true })
+            Inject('GoogleMaps', { hasActivePersonalApiKey: jest.fn().mockReturnValue(key) })
+            service.start()
+            const props = service.getLogProps() as any
+            expect(props.personalMapsKey).toBe(key)
+        })
     })
 
     describe('getCurrentRoute', () => {

@@ -166,4 +166,34 @@ describe('GoogleMapsService', () => {
             expect(onReload).not.toHaveBeenCalled()
         })
     })
+    describe('logLicenseUsage', () => {
+        test.each([
+            // apiType, personal key, mode, expected legacy event
+            ['sv', undefined, 'production', 'streetview license consumed'],
+            ['sat', undefined, 'production', 'map license consumed'],
+            ['sv', 'AIzaKey', 'production', undefined],
+            ['sat', undefined, 'development', undefined],
+        ] as const)('%s key=%s mode=%s', (apiType, key, mode, legacy) => {
+            settingsValues['GOOGLE_MAPS_API_KEY'] = key
+            settingsValues['mode'] = mode
+            create()
+            const logEvent = jest.spyOn(service, 'logEvent')
+
+            service.logLicenseUsage(apiType, { svRole:'main' })
+
+            const info = expect.objectContaining({
+                message:'maps api license usage info', apiType, hasPersonalKey: key!==undefined,
+                isDevelopment: mode==='development', cnt:1, svRole:'main'
+            })
+            if (legacy) {
+                expect(logEvent).toHaveBeenCalledTimes(2)
+                expect(logEvent).toHaveBeenNthCalledWith(1, expect.objectContaining({ message:legacy, cnt:1, svRole:'main' }))
+                expect(logEvent).toHaveBeenNthCalledWith(2, info)
+            }
+            else {
+                expect(logEvent).toHaveBeenCalledTimes(1)
+                expect(logEvent).toHaveBeenCalledWith(info)
+            }
+        })
+    })
 })
