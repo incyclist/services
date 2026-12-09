@@ -12,6 +12,7 @@ import { Injectable } from "../../../base/decorators/Injection";
 import { ActivityConverter } from "../convert";
 import { ActivityUploadFactory } from "../../upload";
 import { EventLogger } from "gd-eventlog";
+import { useContainerPaths } from "../../../fileaccess/container/service";
 
 export class Activity implements ActivityInfo{
     
@@ -122,7 +123,8 @@ export class Activity implements ActivityInfo{
             
             const details = this.details??{}
 
-            const file=details[`${type}FileName`] ?? fileName?.replace('.json',`.${type}`)
+            const stored = details[`${type}FileName`] ?? fileName?.replace('.json',`.${type}`)
+            const file = useContainerPaths().rebaseOnRead(stored,'getExports')
 
             const fs = this.getBindings().fs
 

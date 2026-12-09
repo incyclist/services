@@ -125,6 +125,33 @@ export class WorkoutsDbLoader extends Loader{
         this.write()
     }
 
+    /**
+     * Rewrites the stored paths of all workouts
+     *
+     * Workouts that are already in memory are changed there as well. The repo is only written if
+     * at least one value has changed.
+     *
+     * @param rebase applies the rebase to every string of a record (in place), returns the number of changed strings
+     * @returns the number of changed workouts
+     */
+    async rebaseStoredPaths(rebase:(record:unknown)=>number):Promise<number> {
+        if (this.workouts?.length) {
+            const changed = this.workouts.filter( w => rebase(w)>0).length
+            if (changed>0)
+                await this.writeRepo()
+            return changed
+        }
+
+        const workouts = await this.getRepo().read('db') as unknown as Array<unknown>
+        if (!Array.isArray(workouts))
+            return 0
+
+        const changed = workouts.filter( w => rebase(w)>0).length
+        if (changed>0)
+            await this.getRepo().write('db', workouts as unknown as JSONObject)
+        return changed
+    }
+
     protected getRepo() {
         if (!this.repo)
             this.repo  =JsonRepository.create('workouts')

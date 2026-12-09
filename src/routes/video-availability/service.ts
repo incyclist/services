@@ -4,6 +4,7 @@ import { Injectable, Singleton } from "../../base/decorators"
 import { IncyclistService } from "../../base/service"
 import { canonicalPath, isRemoteUrl } from "../../fileaccess/utils"
 import { useFolderAccess } from "../../fileaccess/service"
+import { useContainerPaths } from "../../fileaccess/container/service"
 import { useOnlineStatusMonitoring } from "../../monitoring"
 import { getNextVideoId } from "../base/utils/route"
 import type { RouteInfo } from "../base/types"
@@ -161,6 +162,9 @@ export class RouteVideoAvailabilityService extends IncyclistService {
     protected inFlight = 0
     protected queryDurations: Array<number> = []
 
+    /** Routes that wait for the repair of the stored paths to end. */
+    protected waitingForRepair = new Set<string>()
+
     protected pollTimer?: ReturnType<typeof setInterval>
     protected journalStarted = false
     /** Set by `reset()`, so work already in flight cannot restart a timer behind its back. */
@@ -188,6 +192,10 @@ export class RouteVideoAvailabilityService extends IncyclistService {
      * `refresh()` is what turns that into an answer.
      */
     getStatus(routeId: string): RouteVideoStatus {
+        const repairing = this.getRepairPendingStatus(routeId)
+        if (repairing)
+            return repairing
+
         if (!this.isSupported())
             return this.emptyStatus(routeId)
 
@@ -206,6 +214,10 @@ export class RouteVideoAvailabilityService extends IncyclistService {
      * pre-check and the ride gate.
      */
     async refresh(routeId: string): Promise<RouteVideoStatus> {
+        const repairing = this.getRepairPendingStatus(routeId)
+        if (repairing)
+            return repairing
+
         if (!this.isSupported())
             return this.emptyStatus(routeId)
 
@@ -499,6 +511,7 @@ export class RouteVideoAvailabilityService extends IncyclistService {
         this.queued = new Set<string>()
         this.inFlight = 0
         this.queryDurations = []
+        this.waitingForRepair = new Set<string>()
         this.journalStarted = false
     }
 
@@ -818,6 +831,34 @@ export class RouteVideoAvailabilityService extends IncyclistService {
             return base + (state.choice === 'this-ride' ? 0 : 1)
 
         return base
+    }
+
+    /**
+     * While the stored paths are being repaired after an iOS app update, a route that might get
+     * its download back by that repair is `checking` - it must not be offered for download. Its
+     * recovery is moved to the front, and an update is emitted once the repair has ended.
+     */
+    protected getRepairPendingStatus(routeId: string): RouteVideoStatus | undefined {
+        try {
+            if (!routeId || !this.getRouteList()?.getCard?.(routeId)?.isRepairPending?.())
+                return undefined
+
+            const containerPaths = this.getContainerPaths()
+            containerPaths.prioritise(routeId)
+            if (!this.waitingForRepair.has(routeId)) {
+                this.waitingForRepair.add(routeId)
+                containerPaths.whenRepaired().then(() => {
+                    this.waitingForRepair.delete(routeId)
+                    this.emitRouteUpdate(routeId)
+                }).catch(err => this.logError(err as Error, 'getRepairPendingStatus'))
+            }
+
+            return { ...this.emptyStatus(routeId), state: 'checking' }
+        }
+        catch (err) {
+            this.logError(err as Error, 'getRepairPendingStatus')
+            return undefined
+        }
     }
 
     protected emptyStatus(routeId: string): RouteVideoStatus {
@@ -1377,6 +1418,11 @@ export class RouteVideoAvailabilityService extends IncyclistService {
     @Injectable
     protected getRouteList() {
         return useRouteList()
+    }
+
+    @Injectable
+    protected getContainerPaths() {
+        return useContainerPaths()
     }
 
     @Injectable

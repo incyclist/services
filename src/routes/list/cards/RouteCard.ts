@@ -4,7 +4,7 @@ import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { useUserSettings } from "../../../settings";
 import { sleep } from "../../../utils/sleep";
 import { RouteApiDetail } from "../../base/api/types";
-import { fileUrlToPath, findMp4Replacement, normalizeFileUrl } from "../../base/parsers/utils";
+import { buildVideoUrl, fileUrlToPath, findMp4Replacement, normalizeFileUrl } from "../../base/parsers/utils";
 import { Route } from "../../base/model/route";
 import { RouteInfo, RoutePoint,AppStatus  } from "../../base/types";
 import { BaseCard } from "./base";
@@ -30,6 +30,8 @@ import { usePreviewStore } from "../../previews/store";
 import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
+import { useContainerPaths } from "../../../fileaccess/container/service";
+import { trimTrailingSlashes } from "../../../utils/string";
 
 
 export const DEFAULT_TITLE = 'Import Route';
@@ -274,7 +276,74 @@ export class RouteCard extends BaseCard implements Card<Route> {
         const fs = getBindings().fs
         if (!fs) return true
         
-        return fs.existsFile(path)
+        return fs.existsFile(this.getContainerPaths().rebaseOnRead(path,'fileExists'))
+    }
+
+    /**
+     * Whether the download of this route might have been reset although the video is still on
+     * disk: a route with a remote video that is not marked as downloaded. Description only.
+     */
+    isRecoveryCandidate():boolean {
+        const descr = this.getRouteDescription()
+        if (!descr?.hasVideo || descr.isLocal || descr.isDownloaded)
+            return false
+        return this.getRemoteSource()!==undefined
+    }
+
+    /**
+     * true while the stored paths are being repaired and this route might get its download back
+     * by that repair. Until then, the route must neither be started nor downloaded again.
+     */
+    isRepairPending():boolean {
+        return this.getContainerPaths().isRepairing() && this.isRecoveryCandidate()
+    }
+
+    /**
+     * Brings back the download of a route whose download was reset, if a file with the name of the
+     * remote video is still in the download folder
+     *
+     * @param folder the app's download folder
+     * @returns true if the download has been restored
+     */
+    async relocateDownload(folder:string):Promise<boolean> {
+        const fs = getBindings()?.fs
+        const remote = this.getRemoteSource()
+        if (!fs || !folder || !remote || !this.isRecoveryCandidate())
+            return false
+
+        const name = this.fileNameOf(remote)
+        if (!name)
+            return false
+
+        const path = `${trimTrailingSlashes(folder)}/${name}`
+        if (!(await fs.existsFile(path)))
+            return false
+
+        const descr = this.getRouteDescription()
+        if (!this.getRouteData())
+            await getRouteList().getRouteDetails(descr.id)
+
+        const url = buildVideoUrl(path)
+        descr.originalVideoUrl ??= remote
+        descr.downloadUrl ??= remote
+        descr.videoUrl = url
+        descr.isDownloaded = true
+
+        const details = this.getRouteData()
+        if (details?.video) {
+            details.video.file = undefined
+            details.video.url = url
+        }
+
+        await this.save()
+        getRouteList().logEvent({message:'preload route updated', route:descr.title, reason:'download relocated'})
+        this.emitUpdate()
+        return true
+    }
+
+    protected getRemoteSource():string|undefined {
+        const descr = this.getRouteDescription()
+        return [descr?.downloadUrl, descr?.originalVideoUrl].find( url => url?.startsWith('http'))
     }
 
     cleanupEncoding(path:string):string {
@@ -514,8 +583,17 @@ export class RouteCard extends BaseCard implements Card<Route> {
 
         let videoMissing;
         let videoChecking = false
+        const repairing = this.isRepairPending()
 
-        if (this.isMobile() ) {
+        if (repairing) {
+            // the stored paths are being repaired, which might bring the download of this route back:
+            // neither start nor offer a download until it is known
+            canStart = false
+            videoChecking = true
+            this.getContainerPaths().prioritise(descr.id)
+            videoMissing = this.getContainerPaths().whenRepaired().then( ()=> this.checkVideo())
+        }
+        else if (this.isMobile() ) {
 
             // TODO:  final solution
 
@@ -540,7 +618,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
         const details = this.getRouteData()
         const detailsAvailable = valid(details)
 
-        if (descr?.hasVideo && !descr.videoUrl) {
+        if (descr?.hasVideo && !descr.videoUrl && !repairing) {
             if (!detailsAvailable) {
                 // Without the details there is no way to tell whether the video is reachable, so the
                 // ride cannot be started yet - but it must not be reported as missing either.
@@ -609,7 +687,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
         // terrain that was never displayed
         const {smoothedPoints, smoothedElevation, smoothedGradient} = this.getSmoothingPreview(uiSettings.smoothingLevel)
 
-        return {settings:uiSettings,totalDistance, totalElevation, showLoopOverwrite,showNextOverwrite,hasWorkout,showWorkoutOption,canStart, videoChecking, videoMissing, detailsAvailable,
+        return {settings:uiSettings,totalDistance, totalElevation, showLoopOverwrite,showNextOverwrite,hasWorkout,showWorkoutOption,canStart, videoChecking, videoMissing, repairing, detailsAvailable,
                 xScale, yScale,
                 smoothingAvailable, smoothingMaxLevel: MAX_SMOOTHING_LEVEL, smoothedPoints, smoothedElevation, smoothedGradient,
                 updateStartPos: this.updateStartPos.bind(this),
@@ -1051,6 +1129,10 @@ export class RouteCard extends BaseCard implements Card<Route> {
         try {        
 
             
+            // the repair of the stored paths might bring the download back
+            if (!this.downloadObserver && this.isRepairPending())
+                return undefined
+
             if (!this.downloadObserver) {           
                 
                 const routeDescr = this.route?.description
@@ -1472,6 +1554,11 @@ export class RouteCard extends BaseCard implements Card<Route> {
     @Injectable
     protected getAppState() {
         return useAppState()
+    }
+
+    @Injectable
+    protected getContainerPaths() {
+        return useContainerPaths()
     }
 
     @Injectable

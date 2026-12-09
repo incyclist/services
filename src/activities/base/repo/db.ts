@@ -200,6 +200,59 @@ export class ActivitiesRepository {
         }
     }
 
+    /**
+     * Rewrites the stored paths of all activities (summaries and details)
+     *
+     * Activities that are already in memory are changed there as well. Only records with at least
+     * one changed value are written.
+     *
+     * @param rebase applies the rebase to every string of a record (in place), returns the number of changed strings
+     * @returns the number of changed activities
+     */
+    async rebaseStoredPaths(rebase:(record:unknown)=>number):Promise<number> {
+        const changedNames = new Set<string>()
+
+        if (this.activities)
+            await this.rebaseLoadedActivities(rebase, changedNames)
+        else
+            await this.rebaseStoredSummaries(rebase)
+
+        await this.rebaseStoredDetails(rebase, changedNames)
+        return changedNames.size
+    }
+
+    protected async rebaseLoadedActivities(rebase:(record:unknown)=>number, changedNames:Set<string>):Promise<void> {
+        let summariesChanged = false
+        for (const activity of this.activities) {
+            if (rebase(activity.summary)>0) {
+                summariesChanged = true
+                changedNames.add(activity.summary.name)
+            }
+            if (activity.details && rebase(activity.details)>0)
+                changedNames.add(activity.summary.name)
+        }
+        if (summariesChanged)
+            await this.writeRepo()
+    }
+
+    protected async rebaseStoredSummaries(rebase:(record:unknown)=>number):Promise<void> {
+        const dbData = await this.getRepo().read(DB_NAME) as unknown as ActivityDB
+        if (dbData && rebase(dbData)>0)
+            await this.getRepo().write(DB_NAME, dbData as unknown as JSONObject)
+    }
+
+    protected async rebaseStoredDetails(rebase:(record:unknown)=>number, changedNames:Set<string>):Promise<void> {
+        const names = await this.listActivities() ?? []
+        // one record after the other on purpose: a large history must not be read into memory at once
+        for (const name of names) {
+            const details = await this.loadDetailsByName(name) // NOSONAR - sequential on purpose: one record at a time, a long history must not be read into memory at once
+            if (details && rebase(details)>0) {
+                await this.getRepo().write(name, details as unknown as JSONObject) // NOSONAR - sequential on purpose: one record at a time, a long history must not be read into memory at once
+                changedNames.add(name)
+            }
+        }
+    }
+
     getFilename(activityName:string):string {
         const baseDir = this.getRepo().getPath()
         const path = this.getBindings().path

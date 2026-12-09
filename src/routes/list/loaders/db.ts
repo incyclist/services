@@ -157,6 +157,41 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
     }
 
 
+    /**
+     * Rewrites the stored paths of all routes (descriptions and details records)
+     *
+     * Only records with at least one changed value are written.
+     *
+     * @param rebase applies the rebase to every string of a record (in place), returns the number of changed strings
+     * @returns the number of changed descriptions and details records
+     */
+    async rebaseStoredPaths(rebase:(record:unknown)=>number):Promise<{routes:number, details:number}> {
+        const stringify = (json) => { try {return JSON.stringify(json)} catch {/* */} }
+
+        let routes = 0
+        for (const descr of this.routeDescriptions) {
+            if (rebase(descr)>0) {
+                this.routeHashes[descr.id] = stringify(descr)
+                routes++
+            }
+        }
+        if (routes>0) {
+            this.isDirty = true
+            await this.writeRepo()
+        }
+
+        let details = 0
+        for (const descr of this.routeDescriptions) {
+            const record = await this.loadDetailRecord(descr,false) // NOSONAR - sequential on purpose: one record at a time, not all details records in memory at once
+            if (record && rebase(record)>0) {
+                await this.writeDetailsRecord(descr,record) // NOSONAR - sequential on purpose: one record at a time, not all details records in memory at once
+                details++
+            }
+        }
+
+        return {routes,details}
+    }
+
     protected async writeRepo() {
         // avoid concurrent updates
         if (this.saveObserver)

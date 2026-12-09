@@ -124,6 +124,58 @@ describe('RouteVideoAvailabilityService', () => {
         service = undefined
     })
 
+    // ------------------------------------------------------------------ container repair
+
+    describe('route awaiting the repair of stored paths', () => {
+
+        const remote = 'https://videos.incyclist.com/a.mp4'
+
+        const setupRepair = (pending: boolean) => {
+            setup({ routes: [route('r1', remote)] })
+            let release: () => void = () => {}
+            const containerPaths = {
+                prioritise: jest.fn(),
+                whenRepaired: jest.fn(() => new Promise<void>(done => { release = done }))
+            }
+            service.inject('ContainerPaths', containerPaths)
+            service.inject('RouteList', {
+                getAllRoutes: jest.fn(() => [{ description: route('r1', remote) }]),
+                getCard: jest.fn(() => ({ isRepairPending: () => pending, getData: () => ({ description: route('r1', remote) }) }))
+            })
+            return { containerPaths, release: () => release() }
+        }
+
+        test('is checking, without download action, and prioritised', async () => {
+            const { containerPaths } = setupRepair(true)
+
+            expect(service.getStatus('r1')).toMatchObject({ state: 'checking' })
+            expect(await service.refresh('r1')).toMatchObject({ state: 'checking' })
+            expect(containerPaths.prioritise).toHaveBeenCalledWith('r1')
+        })
+
+        test('emits an update once the repair has ended', async () => {
+            const { containerPaths, release } = setupRepair(true)
+            const updated = jest.fn()
+            service.on('route-video-update', updated)
+
+            service.getStatus('r1')
+            service.getStatus('r1')
+            expect(containerPaths.whenRepaired).toHaveBeenCalledTimes(1)
+
+            release()
+            await Promise.resolve()
+            await Promise.resolve()
+            expect(updated).toHaveBeenCalledWith('r1')
+        })
+
+        test('routes that are not pending are not affected', () => {
+            const { containerPaths } = setupRepair(false)
+
+            expect(service.getStatus('r1').state).not.toBe('checking')
+            expect(containerPaths.prioritise).not.toHaveBeenCalled()
+        })
+    })
+
     // ------------------------------------------------------------------ inertness
 
     describe('without the binding', () => {
