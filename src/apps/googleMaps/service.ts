@@ -4,6 +4,7 @@ import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { useUserSettings } from "../../settings";
 import { getDomainUrl } from '../../utils/domain'
+import { MapsLicenseSource, MapsViewType } from './types'
 
 
 
@@ -105,27 +106,29 @@ export class GoogleMapsService extends IncyclistService {
     }
 
     /**
-     * To be called by the UI whenever a billable Google Maps view (Street View panorama or
-     * Satellite map) has been loaded.
+     * To be called by the UI whenever a Street View panorama or Satellite map has been loaded.
      *
-     * Logs the license consumption (only when Incyclist's key is used) and, in any case,
-     * an info event that allows to analyse the usage with and without personal key.
+     * Logs an info event for every load, which allows to analyse the usage per provider and with
+     * or without personal key. The legacy license event is only logged when the load was billed
+     * to Incyclist: Google, no personal key, not in development mode.
      *
      * @param apiType - 'sv' (Street View) or 'sat' (Satellite View)
+     * @param source - maps provider and license type (native SDK or JavaScript API) of the view
      * @param details - additional properties to be added to the log events
      */
-    logLicenseUsage(apiType: 'sv'|'sat', details: object = {}): void {
+    logLicenseUsage(apiType: MapsViewType, source: MapsLicenseSource, details: object = {}): void {
         try {
+            const { provider, licenseType } = source
             const hasPersonalKey = this.hasPersonalApiKey()
             const isDevelopment = this.hasDevelopmentApiKey()
 
             // legacy event, kept for existing dashboards
-            if (!isDevelopment && !hasPersonalKey) {
+            if (provider === 'google' && !isDevelopment && !hasPersonalKey) {
                 const message = apiType==='sv' ? 'streetview license consumed' : 'map license consumed'
                 this.logEvent({ message, cnt:1, ...details })
             }
 
-            this.logEvent({ message:'maps api license usage info', apiType, hasPersonalKey, isDevelopment, cnt:1, ...details })
+            this.logEvent({ message:'maps api license usage info', provider, licenseType, apiType, hasPersonalKey, isDevelopment, cnt:1, ...details })
         }
         catch(err) {
             this.logError(err,'logLicenseUsage')

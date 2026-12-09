@@ -167,23 +167,29 @@ describe('GoogleMapsService', () => {
         })
     })
     describe('logLicenseUsage', () => {
+        const GOOGLE_JS = { provider:'google', licenseType:'js' } as const
+        const GOOGLE_NATIVE = { provider:'google', licenseType:'native' } as const
+        const APPLE_NATIVE = { provider:'apple', licenseType:'native' } as const
+
         test.each([
-            // apiType, personal key, mode, expected legacy event
-            ['sv', undefined, 'production', 'streetview license consumed'],
-            ['sat', undefined, 'production', 'map license consumed'],
-            ['sv', 'AIzaKey', 'production', undefined],
-            ['sat', undefined, 'development', undefined],
-        ] as const)('%s key=%s mode=%s', (apiType, key, mode, legacy) => {
+            // apiType, source, personal key, mode, expected legacy event
+            ['sv', GOOGLE_JS, undefined, 'production', 'streetview license consumed'],
+            ['sat', GOOGLE_JS, undefined, 'production', 'map license consumed'],
+            ['sv', GOOGLE_NATIVE, undefined, 'production', 'streetview license consumed'],
+            ['sv', GOOGLE_JS, 'AIzaKey', 'production', undefined],
+            ['sat', GOOGLE_JS, undefined, 'development', undefined],
+            ['sat', APPLE_NATIVE, undefined, 'production', undefined],
+        ] as const)('%s %o key=%s mode=%s -> legacy=%s', (apiType, source, key, mode, legacy) => {
             settingsValues['GOOGLE_MAPS_API_KEY'] = key
             settingsValues['mode'] = mode
             create()
             const logEvent = jest.spyOn(service, 'logEvent')
 
-            service.logLicenseUsage(apiType, { svRole:'main' })
+            service.logLicenseUsage(apiType, source, { svRole:'main' })
 
             const info = expect.objectContaining({
-                message:'maps api license usage info', apiType, hasPersonalKey: key!==undefined,
-                isDevelopment: mode==='development', cnt:1, svRole:'main'
+                message:'maps api license usage info', provider:source.provider, licenseType:source.licenseType,
+                apiType, hasPersonalKey: key!==undefined, isDevelopment: mode==='development', cnt:1, svRole:'main'
             })
             if (legacy) {
                 expect(logEvent).toHaveBeenCalledTimes(2)
