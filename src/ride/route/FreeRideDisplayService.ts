@@ -449,6 +449,7 @@ export class FreeRideDisplayService extends GpxDisplayService {
                 rideView,
                 lat,lng,
                 startSource: this.getFreeRideService().getStartSource(),
+                ...this.getMapsLogProps(),
                 ...bikeProps
             }
 

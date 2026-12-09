@@ -253,6 +253,21 @@ export class GpxDisplayService extends RouteDisplayService {
         }
     }
 
+    /**
+     * Log properties for the Google Maps usage analysis: is the ride running on the rider's own
+     * Maps API key (otherwise Incyclist's key is used)
+     */
+    protected getMapsLogProps(): object {
+        try {
+            return { personalMapsKey: this.getGoogleMaps().hasActivePersonalApiKey() }
+        }
+        /* istanbul ignore catch */
+        catch(err) {
+            this.logError(err,'getMapsLogProps')
+            return {}
+        }
+    }
+
     isSideViewsSupported():boolean {
         return this.getGoogleMaps().hasPersonalApiKey() 
             || this.getGoogleMaps().hasDevelopmentApiKey()
