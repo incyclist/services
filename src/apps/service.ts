@@ -16,11 +16,12 @@ import { AppDefinition, AppsOperation, IConnectedApp } from "./types";
 export class AppsService extends IncyclistService   {
 
     protected readonly serviceMap: Array<AppDefinition> = [
-        { name:'Strava', key:'strava', connection: new StravaAppConnection()},
-        { name:'Komoot', key:'komoot', connection: new KomootAppConnection() },
         { name:'Intervals.icu', key:'intervals', connection:new IntervalsAppConnection() },
-        { name:'TrainerDay', key:'trainerday', connection:new TrainerDayAppConnection() },
+        { name:'Komoot', key:'komoot', connection: new KomootAppConnection() },
         { name:'RideWithGPS', key:'ridewithgps', connection:new RideWithGpsAppConnection() },
+        { name:'Strava', key:'strava', connection: new StravaAppConnection()},
+        { name:'TrainerDay', key:'trainerday', connection:new TrainerDayAppConnection() },
+        { name:'TrainingPeaks', key:'trainingpeaks', connection:new TrainingPeaksAppConnection() },
     ]
 
     constructor() {
@@ -169,19 +170,9 @@ export class AppsService extends IncyclistService   {
      * (and not only when the apps settings are opened), otherwise such an app would be unknown to all other services, e.g. the activity upload
      */
     protected getServiceMap():Array<AppDefinition> {
-        this.addOptionalApps()
         return this.serviceMap
     }
 
-    protected addOptionalApps() {
-        const isAdded = this.serviceMap.some( a=> a.key==='trainingpeaks')
-        if (isAdded || !this.isEnabledInSettings('TP_INTEGRATION'))
-            return
-
-        const entry = { name:'TrainingPeaks', key:'trainingpeaks', connection:new TrainingPeaksAppConnection() }
-        this.serviceMap.push( entry )
-        this.forwardAuthFailure(entry)
-    }
 
     /** a connection that was removed because its access token was rejected has to be reported like a disconnect, so that the UI is updated */
     protected forwardAuthFailure(entry:AppDefinition) {
