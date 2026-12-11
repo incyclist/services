@@ -1,4 +1,4 @@
-export type FeatureToggle = 'WEBBLE_WINDOWS' | 'MOBILE_NEXT_VIDEO' | 'VIDEO_ROUTE' | 'SV_EAGER_INIT' | 'VIRTUAL_SHIFTING_FC82'
+export type FeatureToggle = 'WEBBLE_WINDOWS' | 'MOBILE_NEXT_VIDEO' | 'VIDEO_ROUTE' | 'SV_EAGER_INIT' | 'VIRTUAL_SHIFTING_FC82' | 'NEW_UI'
 
 export type Interfaces = 'ant'|'ble'|'serial'|'wifi'|'tcpip'
 
