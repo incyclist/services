@@ -79,6 +79,40 @@ describe('Workout', ()=>{
     })
 })
 
+describe('copying a workout', ()=>{
+
+    // 80s: 10s step, 5x (5s + 5s), 20s step
+    const create = () => {
+        const power = {min:100, max:100}
+        const workout = new Workout({type:'workout', name:'Short repeats'})
+        workout.addStep({type:'step', duration:10, power})
+        workout.addSegment({type:'segment', repeat:5, steps:[{type:'step',duration:5,power},{type:'step',duration:5,power}]})
+        workout.addStep({type:'step', duration:20, power})
+        return workout
+    }
+
+    const secondsWithoutStep = (workout:Workout) =>
+        Array.from({length:80}, (_,t) => t).filter(t => !workout.getLimits(t+0.2))
+
+    test('every second of the original and of the copy has a step', ()=>{
+        const original = create()
+        const copy = new Workout(original)
+
+        expect(secondsWithoutStep(original)).toEqual([])
+        expect(secondsWithoutStep(copy)).toEqual([])
+        expect(copy.duration).toBe(80)
+        expect(copy.hash).toBe(original.hash)
+    })
+
+    test('a workout restored from its JSON representation can be copied', ()=>{
+        const original = new Workout(JSON.parse(JSON.stringify(create())))
+        const copy = new Workout(original)
+
+        expect(secondsWithoutStep(original)).toEqual([])
+        expect(secondsWithoutStep(copy)).toEqual([])
+    })
+})
+
 describe('Plan', ()=>{
 
     describe('id/hash computation', ()=>{
