@@ -173,8 +173,12 @@ export abstract class BaseSyncProvider<T,A extends IExternalAppApi,C extends ICo
      * Adds the points of the track to a route: derives distance, elevation and loop flag, and (if missing) the country
      * @param route the route (as created by the list of routes)
      * @param points the points of the track
+     * @returns false if there are no points (nothing is applied)
      */
-    protected async applyRoutePoints(route:Route, points:Array<RoutePoint>):Promise<void> {
+    protected async applyRoutePoints(route:Route, points:Array<RoutePoint>):Promise<boolean> {
+        if (!points?.length)
+            return false
+
         const last = points.at(-1);
         const first = points[0];
         const totalDistance = last.routeDistance;
@@ -205,6 +209,16 @@ export abstract class BaseSyncProvider<T,A extends IExternalAppApi,C extends ICo
         }
 
         descr.points = points
+        return true
+    }
+
+    /**
+     * A route without a track can not be ridden: it is ignored (and removed from the list by the route list)
+     * @returns always undefined, so that `loadDetails` can return it directly
+     */
+    protected skipRouteWithoutPoints(route:Route):undefined {
+        this.logEvent({message:'route skipped', externalApp:this.getApp(), id:route?.description?.id, reason:'no points'})
+        return undefined
     }
 
     protected stopSync() {

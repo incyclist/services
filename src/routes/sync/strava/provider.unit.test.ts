@@ -100,11 +100,11 @@ describe('Strava Route Sync Provider', () => {
 
             const res = await syncProvider.loadDetails(route)
 
-            expect(res).toBeUndefined()
+            expect(res.details).toBeUndefined()
             expect(getRouteAsGPX).not.toHaveBeenCalled()
         })
 
-        test('returns undefined when the API returns an error', async () => {
+        test('returns the route without details when the API returns an error', async () => {
             const getRouteAsGPX = jest.fn().mockResolvedValue({ props: { id: '123' }, error: 'getRouteAsGPX failed' })
             setupMocks(syncProvider, {
                 api: { getRouteAsGPX },
@@ -115,7 +115,7 @@ describe('Strava Route Sync Provider', () => {
 
             const res = await syncProvider.loadDetails(route)
 
-            expect(res).toBeUndefined()
+            expect(res.details).toBeUndefined()
             expect(route.details?.points).toBeUndefined()
         })
     })

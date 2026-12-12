@@ -23,6 +23,7 @@ export class RideWithGpsSyncProvider
 
     /** routes that are not relevant for Incyclist (id -> `updated_at` of the checked version), so that they are not checked again */
     protected excluded = new Map<string, string>()
+    protected withoutPoints = new Set<string>()
 
     constructor() {
         super('RideWithGpsSync')
@@ -30,6 +31,7 @@ export class RideWithGpsSyncProvider
 
     reset() {
         this.excluded.clear()
+        this.withoutPoints.clear()
         super.reset()
     }
 
@@ -39,15 +41,20 @@ export class RideWithGpsSyncProvider
             this.logEvent({ message: 'load route details', externalApp,id: route?.description?.id })
 
             const id = this.getOriginalId(route)
-            if (!id) return
+            if (!id) return route
 
             const points = await this.loadPoints(id)
-            await this.applyRoutePoints(route, points)
+            const applied = await this.applyRoutePoints(route, points)
+            if (!applied) {
+                this.withoutPoints.add(id)
+                return this.skipRouteWithoutPoints(route)
+            }
 
             return route
         }
         catch (err) {
             this.logError(err, 'loadDetails', { externalApp,id: route?.description?.id })
+            return route   // not decided: the route stays as it is and is checked again next time
         }
     }
 
@@ -182,6 +189,10 @@ export class RideWithGpsSyncProvider
 
     /** @returns undefined if it could not be decided */
     protected async isWanted(route: RideWithGpsRoute, known: Map<string, number>): Promise<boolean | undefined> {
+        // a route without a track is ignored, also if it is stored already
+        if (this.withoutPoints.has(String(route.id)))
+            return false
+
         // already checked: either it is stored (and unchanged) or it was found to be not relevant
         const storedTs = known.get('ridewithgps:' + route.id)
         if (storedTs !== undefined && storedTs >= new Date(route.updated_at).valueOf())

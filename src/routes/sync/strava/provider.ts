@@ -24,14 +24,16 @@ export class StravaSyncProvider
             this.logEvent({message:'load route details',  externalApp:this.getApp(),id:route?.description?.id, title:route?.description?.title})
 
             const id = this.getOriginalId(route)
-            if (!id) return
+            if (!id) return route
 
             const gpxContent = await this.getApi().getRouteAsGPX(id)
 
             
 
             if (typeof gpxContent=='string') {
-                await this.addRouteDetails(route,gpxContent)
+                const applied = await this.addRouteDetails(route,gpxContent)
+                if (!applied)
+                    return this.skipRouteWithoutPoints(route)
 
                 return route
 
@@ -44,6 +46,7 @@ export class StravaSyncProvider
         }
         catch(err) {
             this.logError(err,'loadDetails',{externalApp:this.getApp(),id:route?.description?.id, title:route?.description?.title})
+            return route   // not decided: the route stays as it is and is checked again next time
         }
         
     }
@@ -81,13 +84,13 @@ export class StravaSyncProvider
         return {routes,done,error}
     }
 
-    protected async addRouteDetails(route:Route,gpx:string):Promise<void> {
+    protected async addRouteDetails(route:Route,gpx:string):Promise<boolean> {
 
         const parser = new GPXParser()
         const parsed = await parser.parseFromString(gpx)
         const points = parsed.details.points
 
-        await this.applyRoutePoints(route,points)
+        return await this.applyRoutePoints(route,points)
     }
 
     protected getSportFilter():string { 
