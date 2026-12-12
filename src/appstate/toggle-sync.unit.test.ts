@@ -119,7 +119,7 @@ describe('FeatureToggleSyncService', () => {
             emit(`incyclist/features/${UUID}/SAMPLE_TOGGLE`, JSON.stringify({ value: true }))
 
             expect(settings.set).toHaveBeenCalledWith('SAMPLE_TOGGLE', true)
-            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'feature-toggle sync: applied toggle', toggle: 'SAMPLE_TOGGLE', value: true }))
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'feature-toggle sync: applied toggle', toggle: 'SAMPLE_TOGGLE', enabled: true }))
         })
 
         test('applies a valid toggle-change message with value:false', () => {
@@ -173,6 +173,19 @@ describe('FeatureToggleSyncService', () => {
             expect(() => emit(`incyclist/features/${UUID}/SAMPLE_TOGGLE`, 'not-json')).not.toThrow()
             expect(settings.set).not.toHaveBeenCalled()
             expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'feature-toggle sync: ignoring malformed payload' }))
+        })
+
+        test('logs a binary payload as text', () => {
+            emit(`incyclist/features/${UUID}/SAMPLE_TOGGLE`, new TextEncoder().encode('not-json'))
+
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'feature-toggle sync: ignoring malformed payload', payload: 'not-json' }))
+        })
+
+        test('does not log the new state as "value" (that field is a text/number in the UI events)', () => {
+            emit(`incyclist/features/${UUID}/SAMPLE_TOGGLE`, JSON.stringify({ value: true }))
+
+            const event = logEvent.mock.calls.map(c => c[0]).find(e => e.message === 'feature-toggle sync: applied toggle')
+            expect(event).not.toHaveProperty('value')
         })
 
         test('ignores and logs a message whose payload has no boolean value field, without throwing', () => {

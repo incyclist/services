@@ -124,18 +124,18 @@ export class FeatureToggleSyncService extends IncyclistService {
 
             const toggleName = this.parseToggleName(topic, prefix)
             if (!toggleName) {
-                this.logEvent({ message: 'feature-toggle sync: ignoring malformed topic', topic,payload:message })
+                this.logEvent({ message: 'feature-toggle sync: ignoring malformed topic', topic,payload:this.messageText(message) })
                 return
             }
 
             const payload = this.parsePayload(message)
             if (!payload || typeof payload.value !== 'boolean') {
-                this.logEvent({ message: 'feature-toggle sync: ignoring malformed payload', topic,payload:message })
+                this.logEvent({ message: 'feature-toggle sync: ignoring malformed payload', topic,payload:this.messageText(message) })
                 return
             }
 
             this.getUserSettings().set(toggleName, payload.value)
-            this.logEvent({ message: 'feature-toggle sync: applied toggle', toggle: toggleName, value: payload.value })
+            this.logEvent({ message: 'feature-toggle sync: applied toggle', toggle: toggleName, enabled: payload.value })
         }
         catch (err) {
             this.logError(err, 'onMessage', { topic })
@@ -148,6 +148,18 @@ export class FeatureToggleSyncService extends IncyclistService {
             return undefined
 
         return toggleName as FeatureToggle
+    }
+
+    // a binary message must be logged as text: an object (serialized Uint8Array) breaks the type of the log field
+    protected messageText(message: string | Uint8Array): string {
+        if (typeof message === 'string')
+            return message
+        try {
+            return Buffer.from(message).toString()
+        }
+        catch {
+            return String(message)
+        }
     }
 
     protected parsePayload(message: string | Uint8Array): { value?: boolean } | undefined {
