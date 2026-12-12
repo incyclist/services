@@ -82,16 +82,43 @@ describe('RideWithGPS Route Sync Provider', () => {
 
             const res = await syncProvider.loadDetails(new Route({ id: 'strava:123', title: 'test', hasGpx: true }))
 
-            expect(res).toBeUndefined()
+            expect(res.details).toBeUndefined()
             expect(getRouteAsGPX).not.toHaveBeenCalled()
         })
 
-        test('download failure: returns undefined', async () => {
+        test('download failure: returns the route without details', async () => {
             setupMocks({ getRouteAsGPX: jest.fn().mockRejectedValue(new Error('HTTP 403')) })
 
             const res = await syncProvider.loadDetails(new Route({ id: 'ridewithgps:123', title: 'test', hasGpx: true }))
 
+            expect(res.details).toBeUndefined()
+        })
+
+        test('route without points: is ignored, without an error', async () => {
+            const emptyGpx = '<?xml version="1.0"?><gpx version="1.1" creator="test"><trk><name>x</name><trkseg></trkseg></trk></gpx>'
+            setupMocks({ getRouteAsGPX: jest.fn().mockResolvedValue(emptyGpx) })
+            const logEvent = jest.spyOn(syncProvider as any, 'logEvent')
+            const logError = jest.spyOn(syncProvider as any, 'logError')
+
+            const res = await syncProvider.loadDetails(new Route({ id: 'ridewithgps:123', title: 'test', hasGpx: true }))
+
             expect(res).toBeUndefined()
+            expect(logError).not.toHaveBeenCalled()
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'route skipped', reason: 'no points' }))
+        })
+
+        test('route without points: is not reported again by the next sync', async () => {
+            const emptyGpx = '<?xml version="1.0"?><gpx version="1.1" creator="test"><trk><name>x</name><trkseg></trkseg></trk></gpx>'
+            setupMocks({
+                getRouteAsGPX: jest.fn().mockResolvedValue(emptyGpx),
+                getRoutes: jest.fn().mockResolvedValue({ routes: [rwgpsRoute(123, 'Road')], pagination: { record_count: 1, page_count: 1, page_size: 100, next_page_url: null } }),
+                getRoute: jest.fn(async (id: number) => rwgpsRoute(id, 'x', { activity_types: ['cycling:road'] }))
+            })
+
+            await syncProvider.loadDetails(new Route({ id: 'ridewithgps:123', title: 'test', hasGpx: true }))
+            const res = await runSync()
+
+            expect(res.added).toHaveLength(0)
         })
     })
 

@@ -1333,6 +1333,38 @@ describe('RouteListService',()=>{
         })
     })
 
+    describe('loadSyncedRouteDetails', () => {
+        const setup = (loadDetails: jest.Mock) => {
+            const service = new MockeableService()
+            const card = { delete: jest.fn() }
+            const save = jest.fn().mockResolvedValue(undefined)
+            service['db'] = { save } as any
+            jest.spyOn(service as any, 'getRouteSyncFactory').mockReturnValue({ get: () => ({ loadDetails }) })
+            jest.spyOn(service as any, 'getCard').mockReturnValue(card)
+            return { service, card, save }
+        }
+        const route = () => new Route({ id: 'ridewithgps:1', title: 'test', source: 'ridewithgps' } as any)
+
+        test('a route that is ignored by the provider is removed from the list and not saved', async () => {
+            const { service, card, save } = setup(jest.fn().mockResolvedValue(undefined))
+
+            await service['loadSyncedRouteDetails'](route())
+
+            expect(card.delete).toHaveBeenCalledWith({ source: 'system' })
+            expect(save).not.toHaveBeenCalled()
+        })
+
+        test('a route that could not be loaded stays in the list and is not saved', async () => {
+            const r = route()
+            const { service, card, save } = setup(jest.fn().mockResolvedValue(r))
+
+            await service['loadSyncedRouteDetails'](r)
+
+            expect(card.delete).not.toHaveBeenCalled()
+            expect(save).not.toHaveBeenCalled()
+        })
+    })
+
     describe('select/unselect without observer', () => {
         test('select() should not throw when observer is not initialized', () => {
             const service = new MockeableService(repoData as any)

@@ -36,15 +36,18 @@ export class KomootSyncProvider
             this.logEvent({message:'load route details', externalApp, id:route?.description?.id, title:route?.description?.title})
 
             const id = this.getOriginalId(route)
-            if (!id) return
+            if (!id) return route
 
             const coordinates = await this.getApi().getTourCoordinates( Number(id) )
-            await this.adddRouteDetails(route,coordinates)
+            const applied = await this.adddRouteDetails(route,coordinates)
+            if (!applied)
+                return this.skipRouteWithoutPoints(route)
 
             return route
         }
         catch(err) {
             this.logError(err,'loadDetails',{externalApp,id:route?.description?.id, title:route?.description?.title})
+            return route   // not decided: the route stays as it is and is checked again next time
         }
         
     }
@@ -102,10 +105,10 @@ export class KomootSyncProvider
         return info
     }
 
-    protected async adddRouteDetails( route:Route, coordinates:Array<KomootCoordinate> ): Promise<void> {
+    protected async adddRouteDetails( route:Route, coordinates:Array<KomootCoordinate> ): Promise<boolean> {
         const points = this.buildRoutePoints(coordinates, [])
 
-        await this.applyRoutePoints(route,points)
+        return await this.applyRoutePoints(route,points)
     }
 
     protected buildRoutePoints(coordinates: KomootCoordinate[], points: RoutePoint[]) {

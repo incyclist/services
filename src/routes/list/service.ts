@@ -2129,8 +2129,16 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             return route
         
         try {
-            const updated = await syncProdider?.loadDetails(route)
-            this.db.save(updated,true).catch( err=>{ this.logError(err,'loadSyncedRouteDetails') })
+            const updated = await syncProdider.loadDetails(route)
+
+            // the provider ignores the route (e.g. it has no track): it must not be shown
+            if (!updated) {
+                this.getCard(route.description.id)?.delete({source:'system'})
+                return route
+            }
+
+            if (updated.details)
+                this.db.save(updated,true).catch( err=>{ this.logError(err,'loadSyncedRouteDetails') })
             return updated
         }
         catch( err) {
