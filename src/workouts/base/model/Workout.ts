@@ -116,23 +116,32 @@ export class Workout extends Segment implements WorkoutDefinition {
     }
 
     addSegment( segment:SegmentDefinition) {
+        if ( !valid(segment))
+            return
 
-        if (segment.duration) {
-            delete segment.start
-            delete segment.end
-        }
-        
-        if ( valid(segment)) {
-            this.prepareNext(segment);
+        const definition = this.copySegmentDefinition(segment)
+        this.prepareNext(definition);
+        this.push(new Segment(definition));
+        this.refreshHash()
+    }
 
-            if ( segment instanceof Segment)
-                this.push(segment);
-            else {
-                const s = new Segment(segment);
-                this.push(s);
-            }
-            this.refreshHash()
+    /**
+     * Copies a segment before it gets added, as adding it assigns its position within this workout.
+     * The object passed in might be part of another workout, which must not be changed.
+     */
+    private copySegmentDefinition(segment:SegmentDefinition):SegmentDefinition {
+        const copy = { ...segment, steps: segment.steps?.map( s => ({...s})) }
+
+        // a known duration means that the position can be calculated from the previous step
+        if (copy.duration) {
+            delete copy.start
+            delete copy.end
+            copy.steps?.forEach( s => {
+                delete s.start
+                delete s.end
+            })
         }
+        return copy
     }
 
 }
