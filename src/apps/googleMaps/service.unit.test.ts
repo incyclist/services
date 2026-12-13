@@ -202,4 +202,76 @@ describe('GoogleMapsService', () => {
             }
         })
     })
+
+    describe('getMapsScriptUrl', () => {
+        const PROXY = 'https://dlws.incyclist.com/api/v1/maps'
+        const GOOGLE = 'https://maps.googleapis.com/maps/api/js'
+        const KEY = 'AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'
+
+        test('no key: the proxy of the backend, with the uuid', () => {
+            create()
+            expect(service.getMapsScriptUrl(undefined, 'abc-1')).toBe(`${PROXY}?uuid=abc-1`)
+        })
+
+        test('no key and no uuid: the plain address', () => {
+            create()
+            expect(service.getMapsScriptUrl()).toBe(PROXY)
+        })
+
+        test.each(['', '   '])('a blank key (%j) is no key: the proxy, without a key', (blank) => {
+            create()
+            expect(service.getMapsScriptUrl(blank, 'abc-1')).toBe(`${PROXY}?uuid=abc-1`)
+        })
+
+        test('development: the proxy with key=development', () => {
+            create()
+            expect(service.getMapsScriptUrl('development', 'abc-1')).toBe(`${PROXY}?key=development&uuid=abc-1`)
+        })
+
+        test('a personal key: straight from Google, the proxy is not involved and gets neither key nor uuid', () => {
+            create()
+            const url = service.getMapsScriptUrl(KEY, 'abc-1')
+            expect(url).toBe(`${GOOGLE}?key=${KEY}`)
+            expect(url).not.toContain('abc-1')
+            expect(url).not.toContain('incyclist')
+        })
+
+        test('a personal key is trimmed and URL-encoded', () => {
+            create()
+            expect(service.getMapsScriptUrl(`  ${KEY} `, 'abc-1')).toBe(`${GOOGLE}?key=${KEY}`)
+            expect(service.getMapsScriptUrl('a b&c', 'abc-1')).toBe(`${GOOGLE}?key=a%20b%26c`)
+        })
+
+        test('the uuid is URL-encoded', () => {
+            create()
+            expect(service.getMapsScriptUrl(undefined, 'a b&c')).toBe(`${PROXY}?uuid=a%20b%26c`)
+        })
+
+        test('another backend domain: the proxy moves with it, a personal key still goes to Google', () => {
+            settingsValues = { DOMAIN: 'example.org' }
+            create()
+            expect(service.getMapsScriptUrl(undefined, 'abc-1')).toBe('https://dlws.example.org/api/v1/maps?uuid=abc-1')
+            expect(service.getMapsScriptUrl(KEY, 'abc-1')).toBe(`${GOOGLE}?key=${KEY}`)
+        })
+
+        test('an explicit MAPS_API_URL is used for every key, as before (developers point it at their own proxy)', () => {
+            settingsValues = { MAPS_API_URL: 'http://localhost:3999/api/v1/maps' }
+            create()
+            expect(service.getMapsScriptUrl(undefined, 'abc-1')).toBe('http://localhost:3999/api/v1/maps?uuid=abc-1')
+            expect(service.getMapsScriptUrl(KEY, 'abc-1')).toBe(`http://localhost:3999/api/v1/maps?key=${KEY}&uuid=abc-1`)
+        })
+    })
+
+    describe('getMapsDownloadUrl', () => {
+        test('the final address of the backend, the dlws service', () => {
+            create()
+            expect(service.getMapsDownloadUrl()).toBe('https://dlws.incyclist.com/api/v1/maps')
+        })
+
+        test('follows the DOMAIN setting', () => {
+            settingsValues = { DOMAIN: 'example.org' }
+            create()
+            expect(service.getMapsDownloadUrl()).toBe('https://dlws.example.org/api/v1/maps')
+        })
+    })
 })

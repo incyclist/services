@@ -8,6 +8,8 @@ import { MapsLicenseSource, MapsViewType } from './types'
 
 
 
+const GOOGLE_MAPS_SCRIPT_URL = 'https://maps.googleapis.com/maps/api/js'
+
 @Singleton
 export class GoogleMapsService extends IncyclistService {
 
@@ -144,10 +146,47 @@ export class GoogleMapsService extends IncyclistService {
         return settings.get('mode', 'production')==='development';        
     }
 
+    /**
+     * Address of the maps loader of the Incyclist backend (the service that adds the Incyclist API key).
+     *
+     * Released versions used the `updates` service for this (update-server, which keeps serving it for them).
+     * This version uses `dlws`, where the maps-proxy service of the backend serves it.
+     */
     getMapsDownloadUrl () {
         const settings = this.getUserSettings()
-        const defaultUrl = `${getDomainUrl('updates', settings.getValue('DOMAIN',null))}/api/v1/maps`
+        const defaultUrl = `${getDomainUrl('dlws', settings.getValue('DOMAIN',null))}/api/v1/maps`
         return settings.getValue('MAPS_API_URL',defaultUrl)
+    }
+
+    /**
+     * URL of the script that loads the Google Maps JavaScript API.
+     *
+     * - without a key, or with a blank one: the Incyclist backend adds the Incyclist key
+     * - `development`: the backend loads the script without a key
+     * - a personal key: straight from Google, so the key never reaches the Incyclist backend (and its logs).
+     *   Neither is the uuid sent then.
+     *
+     * An explicit `MAPS_API_URL` setting (a developer's own proxy) is used for every key, as before.
+     *
+     * @param key the key as returned by {@link getApiKey}
+     * @param uuid the installation id, only sent to the Incyclist backend
+     */
+    getMapsScriptUrl(key?: string, uuid?: string): string {
+        const normalized = this.normalizeKey(key)
+        const override = this.getUserSettings().getValue('MAPS_API_URL', undefined)
+        const personal = normalized !== '' && normalized !== 'development'
+
+        if (personal && !override)
+            return `${GOOGLE_MAPS_SCRIPT_URL}?key=${encodeURIComponent(normalized)}`
+
+        const params: string[] = []
+        if (normalized !== '')
+            params.push(`key=${encodeURIComponent(normalized)}`)
+        if (uuid)
+            params.push(`uuid=${encodeURIComponent(uuid)}`)
+
+        const url = this.getMapsDownloadUrl()
+        return params.length ? `${url}?${params.join('&')}` : url
     }
 
     reload() {
