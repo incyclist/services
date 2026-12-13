@@ -149,8 +149,8 @@ export class GoogleMapsService extends IncyclistService {
     /**
      * Address of the maps loader of the Incyclist backend (the service that adds the Incyclist API key).
      *
-     * Released versions used the `updates` service for this. The backend serves the same route on both, so
-     * versions before this one keep working; this one uses `dlws`, the final address.
+     * Released versions used the `updates` service for this (update-server, which keeps serving it for them).
+     * This version uses `dlws`, where the maps-proxy service of the backend serves it.
      */
     getMapsDownloadUrl () {
         const settings = this.getUserSettings()
