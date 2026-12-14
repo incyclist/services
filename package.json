@@ -1,6 +1,6 @@
 {
   "name": "incyclist-services",
-  "version": "1.9.54",
+  "version": "1.9.55",
   "peerDependencies": {
     "gd-eventlog": "^0.1.27"
   },
