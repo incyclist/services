@@ -3,11 +3,11 @@ import { getDonationChannels, getDonationMode } from './donation'
 describe('getDonationMode', () => {
     const withOS = (getOS: () => unknown) => ({ appInfo: { getOS } }) as never
 
-    test('ios uses website mode', () => {
-        expect(getDonationMode(withOS(() => ({ platform: 'ios' })))).toBe('website')
+    test.each(['ios', 'android'])('%s uses website mode', (platform) => {
+        expect(getDonationMode(withOS(() => ({ platform })))).toBe('website')
     })
 
-    test.each(['android', 'darwin', 'win32', 'linux'])('%s uses direct mode', (platform) => {
+    test.each(['darwin', 'win32', 'linux'])('%s uses direct mode', (platform) => {
         expect(getDonationMode(withOS(() => ({ platform })))).toBe('direct')
     })
 
