@@ -29,6 +29,26 @@ describe('VideoConversion', () => {
             jest.clearAllMocks()
         })
 
+        describe('platform rejects the conversion', () => {
+            test.each([
+                ['a string', 'file not found: K:\\route.avi', 'file not found: K:\\route.avi'],
+                ['an Error', new Error('not supported'), 'not supported'],
+                ['an object with a message', { message: 'ffmpeg missing' }, 'ffmpeg missing'],
+                ['an object without a message', { code: 5 }, 'unknown error'],
+                ['nothing', undefined, 'unknown error'],
+            ])('%s: the message is logged and emitted', async (_name, rejection, expected) => {
+                convertOnline.mockRejectedValue(rejection)
+                const logEvent = jest.spyOn(conversion as any, 'logEvent')
+                const onError = jest.fn()
+                conversion.getObserver().on('convert-error', onError)
+
+                await conversion.convert()
+
+                expect(onError).toHaveBeenCalledWith(expected)
+                expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'error', fn: 'convert', error: expected }))
+            })
+        })
+
         test('passes the requested props to the platform', async () => {
             await conversion.convert({ foo: 'bar' })
 

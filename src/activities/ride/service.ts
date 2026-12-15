@@ -6,7 +6,7 @@ import { useUserSettings } from "../../settings";
 import { formatDateTime, formatNumber, formatTime, getLegacyInterface, waitNextTick } from "../../utils";
 import { DeviceData, IncyclistCapability, Sport } from "incyclist-devices";
 import { ExtendedIncyclistCapability, HealthStatus, useDeviceConfiguration, useDeviceRide } from "../../devices";
-import { ActivitiesRepository, ActivityConverter, ActivityConverterFactory, ActivityDetails, ActivityInfo, ActivityLogRecord, ActivityRoute, ActivityRouteType,  DB_VERSION,DEFAULT_ACTIVITY_TITLE,DEFAULT_SPORT_ACTIVITY_TITLE,ScreenShotInfo } from "../base";
+import { ActivitiesRepository, ActivitySaveResult, ActivityConverter, ActivityConverterFactory, ActivityDetails, ActivityInfo, ActivityLogRecord, ActivityRoute, ActivityRouteType,  DB_VERSION,DEFAULT_ACTIVITY_TITLE,DEFAULT_SPORT_ACTIVITY_TITLE,ScreenShotInfo } from "../base";
 import { FreeRideStartSettings, RouteStartSettings } from "../../routes/list/types";
 import { RouteSettings } from "../../routes/list/cards/types";
 import { v4 as generateUUID } from 'uuid';
@@ -125,6 +125,10 @@ export class ActivityRideService extends IncyclistService {
     protected prevEmit: { distance:number, routeDistance:number, speed:number}
     protected saveObserver: PromiseObserver<boolean>
     protected isSaveDone: boolean
+    /** why the last attempt to store the activity failed (undefined: it didn't) */
+    protected saveError: Exclude<ActivitySaveResult,'saved'>|undefined
+    /** the storage-full event is sent once per ride */
+    protected storageFullReported = false
     /** decision whether the donation line is shown for this ride (undefined: not decided yet) */
     protected donateDecision: boolean|undefined
     protected isSummaryShown: boolean
@@ -254,6 +258,8 @@ export class ActivityRideService extends IncyclistService {
             this.tsStart = Date.now()
             this.tsPauseStart = undefined
             this.isSaveDone = false
+            this.saveError = undefined
+            this.storageFullReported = false
             this.donateDecision = undefined
             this.isSummaryShown = false
     
@@ -629,6 +635,7 @@ export class ActivityRideService extends IncyclistService {
                 activity: createUIActivityDetails(this.activity),
 
                 showSave,
+                saveError: this.saveError,
                 showDelete,
                 showContinue,
                 showMap,
@@ -824,13 +831,24 @@ export class ActivityRideService extends IncyclistService {
             try {
                 emit('start',success)
 
-                this._save().catch( err=>{ this.logError(err,'save') })
+                const storing = this._save()
                 success = await this._convertAndUpload()
+                const stored = await storing
 
                 sleep(0).then( ()=> {
                     delete this.saveObserver
                 }).catch( err=>{ this.logError(err,'save') })
-                this.isSaveDone = true;
+
+                // an activity that could not be stored stays unsaved: the user can fix the cause (e.g. free up space) and try again
+                if (stored==='saved') {
+                    this.saveError = undefined
+                    this.isSaveDone = true;
+                }
+                else {
+                    this.saveError = stored
+                    success = false
+                    emit('save.error',stored)
+                }
 
             }
             catch {
@@ -1286,20 +1304,34 @@ export class ActivityRideService extends IncyclistService {
         this.observer.emit(event,...args)        
     }
 
-    protected async _save():Promise<void> {
+    protected async _save():Promise<ActivitySaveResult> {
 
         if (!this.activity)
-            return
+            return 'saved'
 
         try {
             const summary = buildSummary(this.activity)
             const info = {summary,details:this.activity}
             this.tsPrevSave = Date.now()
-            await this.getRepo().save(info,true)
-
+            const result = await this.getRepo().save(info,true)
+            this.onSaveResult(result)
+            return result ?? 'saved'
         }
         catch (err) {
             this.logError(err,'_save')
+            return 'failed'
+        }
+    }
+
+    protected onSaveResult(result:ActivitySaveResult|undefined) {
+        if (result!=='storage-full')
+            return
+
+        // the user has to free up space: not an error of the app, so it is only logged as information and reported once per ride
+        this.logEvent({message:'save failed', reason:'storage full', activity:this.activity?.id})
+        if (!this.storageFullReported) {
+            this.storageFullReported = true
+            this.emit('storage-full')
         }
     }
 

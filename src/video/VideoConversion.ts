@@ -53,10 +53,26 @@ export class VideoConversion extends IncyclistService {
             this.conversion.once('error', this.onConvertError.bind(this));
         }
         catch (err) {
-            this.logEvent ( {message: 'error',fn:'convert', url:this.url, error:err.message, stack:err.stack})
-            this.observer.emit('convert-error',err.message )
+            // the platform can reject with a plain string (e.g. 'file not found: ...'), not only with an Error
+            const {message,stack} = this.getErrorInfo(err)
+            this.logEvent ( {message: 'error',fn:'convert', url:this.url, error:message, stack})
+            this.observer.emit('convert-error',message )
         }
         
+    }
+
+    protected getErrorInfo(err:unknown):{message:string, stack?:string} {
+        if (typeof err==='string')
+            return {message:err}
+        if (err instanceof Error)
+            return {message:err.message, stack:err.stack}
+
+        if (typeof err==='object' && err!==null) {
+            const {message,stack} = err as {message?:unknown, stack?:unknown}
+            if (typeof message==='string')
+                return {message, stack: typeof stack==='string' ? stack : undefined}
+        }
+        return {message:'unknown error'}
     }
 
     async getNextSegment() {

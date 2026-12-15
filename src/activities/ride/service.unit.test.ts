@@ -1464,4 +1464,75 @@ describe('ActivityRideService',()=>{
         })
     })
 
+    describe('storage is full',()=>{
+        let service:ActivityRideService
+        let save: jest.Mock
+
+        beforeEach( ()=>{
+            service = new ActivityRideService()
+            save = jest.fn()
+            const s = service as any
+            s.getRepo = jest.fn(()=>({ save }))
+            s.getUserSettings = jest.fn(()=>({ getValue: jest.fn((_k:string,def:unknown)=>def), get: jest.fn((_k:string,def:unknown)=>def), set: jest.fn() }))
+            s.getRouteList = jest.fn(()=>({ getSelected: jest.fn(), getStartSettings: jest.fn() }))
+            s.getUnitConverter = jest.fn(()=>({ getDefaultUnits: jest.fn().mockReturnValue({}) }))
+            s._convertAndUpload = jest.fn().mockResolvedValue(true)
+            s.logEvent = jest.fn()
+            s.observer = new Observer()
+            s.activity = { ...(troll as unknown as ActivityDetails), time: 900, distance: 5000, logs: [] }
+            s.isSaveDone = false
+        })
+
+        afterEach( ()=>{
+            resetSingleton(service)
+            jest.restoreAllMocks()
+        })
+
+        test('autosave: reported once per ride, as information (not as error)',async ()=>{
+            save.mockResolvedValue('storage-full')
+            const onFull = jest.fn()
+            ;(service as any).observer.on('storage-full', onFull)
+
+            await (service as any)._save()
+            await (service as any)._save()
+
+            expect(onFull).toHaveBeenCalledTimes(1)
+            const logged = ((service as any).logEvent as jest.Mock).mock.calls.map(c=>c[0])
+            expect(logged).toContainEqual(expect.objectContaining({message:'save failed', reason:'storage full'}))
+            expect(logged).not.toContainEqual(expect.objectContaining({message:'error'}))
+        })
+
+        test('autosave: other results are not reported',async ()=>{
+            save.mockResolvedValue('failed')
+            const onFull = jest.fn()
+            ;(service as any).observer.on('storage-full', onFull)
+
+            await (service as any)._save()
+
+            expect(onFull).not.toHaveBeenCalled()
+        })
+
+        test('user save: stays unsaved, tells why and can be repeated once the cause is fixed',async ()=>{
+            save.mockResolvedValue('storage-full')
+            const onError = jest.fn()
+
+            const observer = service.save()
+            observer.on('save.error', onError)
+            expect(await observer.wait()).toBe(false)
+
+            expect(onError).toHaveBeenCalledWith('storage-full')
+            const failed = service.getActivitySummaryDisplayProperties()
+            expect(failed.saveError).toBe('storage-full')
+            expect(failed.showSave).toBe(true)
+
+            await new Promise(resolve => setTimeout(resolve, 20))
+            save.mockResolvedValue('saved')
+            expect(await service.save().wait()).toBe(true)
+
+            const saved = service.getActivitySummaryDisplayProperties()
+            expect(saved.saveError).toBeUndefined()
+            expect(saved.showSave).toBe(false)
+        })
+    })
+
 })

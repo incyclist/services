@@ -170,7 +170,13 @@ export class RouteCard extends BaseCard implements Card<Route> {
             return
 
         const {fs,path} = getBindings()
-        const files = await fs?.readdir?.(path.parse(videoPath).dir)
+        const dir = path.parse(videoPath).dir
+
+        // the folder is gone, e.g. because the drive is not connected: there is nothing to look at and this is not an error
+        if (await fs?.existsDir?.(dir) === false)
+            return
+
+        const files = await fs?.readdir?.(dir)
 
         return findMp4Replacement(videoUrl, files ?? [])
     }
@@ -1276,7 +1282,13 @@ export class RouteCard extends BaseCard implements Card<Route> {
             const route = this.getRouteDescription()
             this.convertObserver = new ConvertObserver()
 
-            video.convert(route.videoUrl,{enforceSlow:true})
+            // a video that is not there (e.g. its drive is not connected) cannot be converted: don't even start ffmpeg
+            this.urlExists(route.videoUrl)
+                .then( exists => {
+                    if (!exists)
+                        throw new Error('video file not found')
+                    return video.convert(route.videoUrl,{enforceSlow:true})
+                })
                 .then( observer=> { this.monitorConversion(route, observer);})
                 .catch( err => { this.handleConversionError(err)})
 

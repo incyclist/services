@@ -625,6 +625,16 @@ describe('RidePageService', () => {
             expect(props.startOverlayProps).toEqual({ mode: 'GPX', rideState: 'Idle', devices: [], readyToStart: false })
         })
 
+        test.each(['Video', 'GPX'])('%s ride: the autosave notice of the ride is passed on', (rideType) => {
+            MockRideDisplay.getRideType.mockReturnValue(rideType)
+            MockRideDisplay.getState.mockReturnValue('Active')
+            MockRideDisplay.getDisplayProperties.mockReturnValue({ state: 'Active', autosaveNotice: { ts: 1234 } })
+
+            const props: any = s.getPageDisplayProps()
+
+            expect(props.autosaveNotice).toEqual({ ts: 1234 })
+        })
+
         test('unknown/unsupported ride type -> error fallback props', () => {
             MockRideDisplay.getRideType.mockReturnValue('Free-Ride')
 
@@ -659,6 +669,18 @@ describe('RidePageService', () => {
 
             expect(props.rideState).toBe('Error')
             expect(s.logError).toHaveBeenCalled()
+        })
+
+        test('the autosave notice of the ride is passed on', () => {
+            MockRideDisplay.getDisplayProperties.mockReturnValue({ workout: makeCurrentWorkout(), state: 'Active', autosaveNotice: { ts: 1234 } })
+            MockRideDisplay.getState.mockReturnValue('Active')
+            MockWorkoutRide.getDashboardDisplayProperties.mockReturnValue({ title: 'Test Workout', ftp: 250, mode: null })
+            MockWorkoutRide.getCurrentLimits.mockReturnValue(undefined)
+            MockActivityRide.getActivity.mockReturnValue({ logs: [], time: 70 })
+
+            const props: any = s.getPageDisplayProps()
+
+            expect(props.autosaveNotice).toEqual({ ts: 1234 })
         })
 
         test('composes base + workout + graph + steps + dashboard from the live services', () => {

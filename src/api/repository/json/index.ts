@@ -50,6 +50,13 @@ export class JsonRepository {
         return success                
     }
 
+    /**
+     * @returns true if the most recent write failed because the storage is full (always false if the platform can't tell)
+     */
+    isStorageFull():boolean {
+        return this.access?.isStorageFull?.() ?? false
+    }
+
     async read(objectName:string):Promise<JSONObject|undefined> {
         await this.open()
         if (!this.access)

@@ -559,7 +559,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             ...this.buildWorkoutOverlayProps(props),
             video,
             videos,
-            route: props.route
+            route: props.route,
+            autosaveNotice: props.autosaveNotice
         }
         return displayProps
     }
@@ -652,6 +653,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             // Gates native Street View panorama creation the
             // same way `allowInit` does on web - see GpxDisplayService.getDisplayProperties().
             svInitAllowed: props.svInitAllowed,
+            autosaveNotice: props.autosaveNotice,
             rideViewNotice: props.rideViewNotice,
             svCoverageNotice: props.svCoverageNotice,
             svHasCoverage: props.svHasCoverage,
@@ -1235,10 +1237,13 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
 
             const base = this.buildBaseDisplayProps()
             const wo = this.getWorkoutRide().getDashboardDisplayProperties()
-            const current = this.getRideDisplay().getDisplayProperties().workout
+            // read once: the autosave notice is cleared by being read
+            const rideProps = this.getRideDisplay().getDisplayProperties()
+            const current = rideProps.workout
 
             return {
                 ...base,
+                autosaveNotice: rideProps.autosaveNotice,
                 // base.menuProps is only ever populated here via this class's own
                 // buildPausedMenuProps()/buildFinishedMenuProps()/onMenuOpen()/onMenuClose()
                 // handling for a Workout ride, which always shapes it as WorkoutRideMenuProps -
