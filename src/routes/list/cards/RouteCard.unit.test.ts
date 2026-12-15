@@ -811,3 +811,85 @@ describe('RouteCard download/stopDownload race', () => {
         expect(logError).not.toHaveBeenCalled();
     });
 });
+
+describe('RouteCard.checkVideo', () => {
+
+    const existsFile = jest.fn();
+    const existsDir = jest.fn();
+    const readdir = jest.fn();
+
+    beforeEach(() => {
+        existsFile.mockReset();
+        existsDir.mockReset();
+        readdir.mockReset();
+        getBindings().fs = { existsFile, existsDir, readdir } as any;
+        getBindings().path = nodePath as any;
+    });
+
+    const createCard = (info: RouteInfo) => new RouteCard(new Route(info));
+
+    test('an AVI in a folder that does not exist (drive not connected) is reported as missing, without an error', async () => {
+        existsDir.mockResolvedValue(false);
+        existsFile.mockResolvedValue(false);
+        const card = createCard({ hasVideo: true, videoUrl: 'video:///mnt/offline/videos/route.avi' });
+        const logError = jest.spyOn(card as any, 'logError');
+
+        const missing = await (card as any).checkVideo();
+
+        expect(missing).toBe(true);
+        expect(readdir).not.toHaveBeenCalled();
+        expect(logError).not.toHaveBeenCalled();
+    });
+
+    test('an AVI in an existing folder is reported as missing if the file is gone, and the folder is searched for an MP4', async () => {
+        existsDir.mockResolvedValue(true);
+        existsFile.mockResolvedValue(false);
+        readdir.mockResolvedValue(['other.mp4']);
+        const card = createCard({ hasVideo: true, videoUrl: 'video:///mnt/nas/videos/route.avi' });
+
+        const missing = await (card as any).checkVideo();
+
+        expect(missing).toBe(true);
+        expect(readdir).toHaveBeenCalledWith('/mnt/nas/videos');
+    });
+});
+
+describe('RouteCard.convert', () => {
+
+    const existsFile = jest.fn();
+    const convert = jest.fn();
+
+    beforeEach(() => {
+        existsFile.mockReset();
+        convert.mockReset();
+        getBindings().fs = { existsFile } as any;
+        getBindings().video = { convert } as any;
+    });
+
+    const createCard = (info: RouteInfo) => new RouteCard(new Route(info));
+
+    test('does not start the conversion of a video that is not there', async () => {
+        existsFile.mockResolvedValue(false);
+        const card = createCard({ hasVideo: true, videoUrl: 'video:///mnt/offline/videos/route.avi' });
+        jest.spyOn(card as any, 'finishConversion').mockResolvedValue(undefined);
+
+        const observer = card.convert();
+        const onError = jest.fn();
+        observer.on('error', onError);
+        await new Promise(resolve => setTimeout(resolve, 10));
+
+        expect(convert).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'video file not found' }));
+    });
+
+    test('starts the conversion of a video that is there', async () => {
+        existsFile.mockResolvedValue(true);
+        convert.mockResolvedValue(new Observer());
+        const card = createCard({ hasVideo: true, videoUrl: 'video:///mnt/nas/videos/route.avi' });
+
+        card.convert();
+        await new Promise(resolve => setTimeout(resolve, 10));
+
+        expect(convert).toHaveBeenCalledWith('video:///mnt/nas/videos/route.avi', { enforceSlow: true });
+    });
+});
