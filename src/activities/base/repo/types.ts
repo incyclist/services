@@ -16,3 +16,6 @@ export interface ActivitySearchCriteria {
     minDistance?:number
     maxValues?:number
 }
+
+/** outcome of storing the details of an activity */
+export type ActivitySaveResult = 'saved' | 'storage-full' | 'failed'

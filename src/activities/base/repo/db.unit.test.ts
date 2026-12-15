@@ -257,6 +257,56 @@ describe('ActivityDB',()=>{
 
         })
 
-    })    
+    })
+
+    describe('save', ()=>{
+
+        let db:ActivitiesRepository
+        let repo: { write: jest.Mock, isStorageFull: jest.Mock }
+
+        const activity = {
+            summary: { id:'a1', name:'Incyclist Ride-1', title:'Ride' },
+            details: { id:'a1' }
+        } as unknown as ActivityInfo
+
+        beforeEach(()=>{
+            db = new ActivitiesRepository()
+            repo = { write: jest.fn(), isStorageFull: jest.fn().mockReturnValue(false) }
+            const d = db as any
+            d.getRepo = jest.fn(()=>repo)
+            d.write = jest.fn()
+            d.activities = []
+        })
+
+        afterEach(()=>{
+            (db as any).reset()
+        })
+
+        test('details are stored',async ()=>{
+            repo.write.mockResolvedValue(true)
+            expect(await db.save(activity)).toBe('saved')
+        })
+
+        test('a binding that does not report a result is taken as successful',async ()=>{
+            repo.write.mockResolvedValue(undefined)
+            expect(await db.save(activity)).toBe('saved')
+        })
+
+        test('a failing write because of a full storage',async ()=>{
+            repo.write.mockResolvedValue(false)
+            repo.isStorageFull.mockReturnValue(true)
+            expect(await db.save(activity)).toBe('storage-full')
+        })
+
+        test('any other failing write',async ()=>{
+            repo.write.mockResolvedValue(false)
+            expect(await db.save(activity)).toBe('failed')
+        })
+
+        test('only the summary is saved: nothing to report',async ()=>{
+            expect(await db.save(activity,false)).toBe('saved')
+            expect(repo.write).not.toHaveBeenCalled()
+        })
+    })
 
 })

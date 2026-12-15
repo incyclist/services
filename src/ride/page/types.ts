@@ -67,6 +67,8 @@ export interface RidePageDisplayProps {
     menuProps:         RideMenuProps | null
     route?:            Route
     startGateProps:    StartGateProps | null
+    /** set once per ride, when the activity could not be saved because the storage is full. Cleared after being read. */
+    autosaveNotice?:   { ts: number }
 
     graph?:            WorkoutGraphPlan
     steps?:            WorkoutUpcomingSteps

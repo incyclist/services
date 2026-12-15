@@ -232,6 +232,9 @@ export interface CurrentRideDisplayProps extends IRideModeServiceDisplayProps {
     prevRides?: PrevRidesDisplayProps
     hideAll?: boolean
     shiftingPinned?: boolean
+    /** set once per ride, when the activity could not be saved because the storage is full - the ride goes on, but
+     *  the rider should free up space. Cleared after being read. */
+    autosaveNotice?: {ts: number}
 
 }
 

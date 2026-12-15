@@ -4,7 +4,7 @@ import { Singleton } from "../../../base/types";
 import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { waitNextTick } from "../../../utils";
 import { ActivityDB, ActivityDetails, ActivityInfo, UploadInfo  } from "../model";
-import { ActivitySearchCriteria } from "./types";
+import { ActivitySaveResult, ActivitySearchCriteria } from "./types";
 import { buildSummary } from "../utils";
 import { JSONObject } from "../../../utils/xml";
 import { useRouteList } from "../../../routes";
@@ -81,7 +81,7 @@ export class ActivitiesRepository {
      * @param activity The activity that should be saved
      * @param [writeDetails=true] indicates if only the summary should be update or if also the details shoudl be saved
      */
-    async save(activity:ActivityInfo,writeDetails:boolean = true):Promise<void> {
+    async save(activity:ActivityInfo,writeDetails:boolean = true):Promise<ActivitySaveResult> {
         const stringify = (json) => { try {return JSON.stringify(json)} catch {/* */}}
 
         let prev
@@ -104,10 +104,9 @@ export class ActivitiesRepository {
         }
 
         if (writeDetails) {
-            await this.writeDetails(activity)
+            return await this.writeDetails(activity)
         }
-
-
+        return 'saved'
     }
 
     /**
@@ -742,9 +741,13 @@ export class ActivitiesRepository {
     }
 
 
-    protected async writeDetails(activity:ActivityInfo):Promise<void> {
+    protected async writeDetails(activity:ActivityInfo):Promise<ActivitySaveResult> {
         const name = activity.summary.name
-        await this.getRepo().write( name,activity.details as unknown as JSONObject)
+        const stored = await this.getRepo().write( name,activity.details as unknown as JSONObject)
+        // bindings that don't report a result are taken as successful
+        if (stored!==false)
+            return 'saved'
+        return this.getRepo().isStorageFull() ? 'storage-full' : 'failed'
     }
 
     /**

@@ -5,6 +5,8 @@ export type JsonAccess = {
     write(resourceName:string,data:JSONObject):Promise<boolean>
     delete(resourceName:string):Promise<boolean>
     list():Promise<Array<string>>
+    /** optional: true if the most recent write failed because the storage is full */
+    isStorageFull?():boolean
 
 }
 

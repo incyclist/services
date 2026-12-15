@@ -462,6 +462,44 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('createActivity — storage full', () => {
+        let service: RideDisplayService
+        let activityObserver: Observer
+
+        beforeEach(() => {
+            activityObserver = new Observer()
+            Inject('ActivityRide', {
+                init: jest.fn().mockReturnValue(activityObserver),
+                getActivity: jest.fn(),
+            })
+            service = new RideDisplayService()
+            ;(service as any).observer = new Observer()
+            ;(service as any).createActivity()
+            ;(service as any).getPrevRidesProps = jest.fn()
+            ;(service as any).isVirtualShiftingEnabled = jest.fn().mockReturnValue(false)
+            ;(service as any).isOverlayPinned = jest.fn().mockReturnValue(false)
+            ;(service as any).getRideModeService = jest.fn()
+        })
+
+        afterEach(() => {
+            Inject('ActivityRide', null)
+        })
+
+        test('asks the UI to refresh, and the notice is part of the display properties exactly once', () => {
+            const emit = jest.spyOn((service as any).observer, 'emit')
+
+            activityObserver.emit('storage-full')
+
+            expect(emit).toHaveBeenCalledWith('state-update', expect.anything())
+            expect(service.getDisplayProperties().autosaveNotice).toEqual({ ts: expect.any(Number) })
+            expect(service.getDisplayProperties().autosaveNotice).toBeUndefined()
+        })
+
+        test('there is no notice as long as nothing was reported', () => {
+            expect(service.getDisplayProperties().autosaveNotice).toBeUndefined()
+        })
+    })
+
     describe('stopRide', () => {
         let service: any
 

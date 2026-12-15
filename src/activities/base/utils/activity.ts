@@ -349,8 +349,8 @@ export class Activity implements ActivityInfo{
         return useOnlineStatusMonitoring()
     }
 
-    protected save(withDetails?:boolean):Promise<void> {
-        return this.getRepo().save(this.info,withDetails)        
+    protected async save(withDetails?:boolean):Promise<void> {
+        await this.getRepo().save(this.info,withDetails)        
     }
 
     protected logError(err:Error, fn:string,context?:object) {

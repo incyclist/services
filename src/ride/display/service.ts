@@ -54,6 +54,8 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     protected deviceData: DeviceData
     protected actualWorkout: Workout
     protected hideAll: boolean = false
+    /** one-shot: set when the activity could not be stored, cleared after being read by getDisplayProperties() */
+    protected autosaveNotice: {ts:number}|undefined
     protected simulated: boolean = false
 
     protected readonly onChangeState = this.setState.bind(this)
@@ -682,8 +684,12 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
             const virtualShiftingEnabled = this.isVirtualShiftingEnabled()
             const showShiftingButtons = virtualShiftingEnabled && !this.actualWorkout && !!this.activity
 
+            const autosaveNotice = this.autosaveNotice
+            delete this.autosaveNotice
+
             const props = {
                 workout: this.actualWorkout, route: this.route, activity: this.activity,  state:this.state,
+                autosaveNotice,
                 startOverlayProps,
                 prevRides: this.getPrevRidesProps(),
                 hideAll: this.hideAll,
@@ -959,6 +965,13 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
         observer.on('resumed', ()=>{ this.onActivityResumed()} )
         observer.on('data',this.onActivityUpdate.bind(this) )
         observer.on('prevRides', this.onPrevRidesUpdate.bind(this))
+        observer.on('storage-full', this.onActivityStorageFull.bind(this))
+    }
+
+    /** The activity could not be saved because the storage is full: tells the user once, the ride itself goes on */
+    protected onActivityStorageFull() {
+        this.autosaveNotice = {ts:Date.now()}
+        this.observer?.emit('state-update',this.state)
     }
 
     protected updateActivityWorkout() {
