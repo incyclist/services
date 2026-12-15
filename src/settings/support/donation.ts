@@ -7,13 +7,14 @@ import { getDonationUrl, getSponsorUrl } from './urls'
 /**
  * Decides how donation options are presented.
  *
- * iOS only links to the website (no payment links inside the app), all other platforms link
- * directly to the payment channels. If the platform can't be determined, 'direct' is used.
+ * The app stores (iOS App Store, Google Play) don't allow payment links inside the app, so on
+ * iOS and Android only the website is linked. All other platforms link directly to the payment
+ * channels. If the platform can't be determined, 'direct' is used.
  */
 export const getDonationMode = (bindings: Partial<IncyclistBindings> | undefined = getBindings()): DonationMode => {
     try {
         const platform = bindings?.appInfo?.getOS()?.platform
-        return platform === 'ios' ? 'website' : 'direct'
+        return platform === 'ios' || platform === 'android' ? 'website' : 'direct'
     }
     catch {
         return 'direct'
