@@ -62,11 +62,17 @@ export class VideoConversion extends IncyclistService {
     }
 
     protected getErrorInfo(err:unknown):{message:string, stack?:string} {
+        if (typeof err==='string')
+            return {message:err}
         if (err instanceof Error)
             return {message:err.message, stack:err.stack}
-        if (typeof err==='object' && err!==null && 'message' in err)
-            return {message:String(err.message), stack:'stack' in err ? String(err.stack) : undefined}
-        return {message:String(err)}
+
+        if (typeof err==='object' && err!==null) {
+            const {message,stack} = err as {message?:unknown, stack?:unknown}
+            if (typeof message==='string')
+                return {message, stack: typeof stack==='string' ? stack : undefined}
+        }
+        return {message:'unknown error'}
     }
 
     async getNextSegment() {

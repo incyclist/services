@@ -34,6 +34,8 @@ describe('VideoConversion', () => {
                 ['a string', 'file not found: K:\\route.avi', 'file not found: K:\\route.avi'],
                 ['an Error', new Error('not supported'), 'not supported'],
                 ['an object with a message', { message: 'ffmpeg missing' }, 'ffmpeg missing'],
+                ['an object without a message', { code: 5 }, 'unknown error'],
+                ['nothing', undefined, 'unknown error'],
             ])('%s: the message is logged and emitted', async (_name, rejection, expected) => {
                 convertOnline.mockRejectedValue(rejection)
                 const logEvent = jest.spyOn(conversion as any, 'logEvent')
