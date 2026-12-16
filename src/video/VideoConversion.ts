@@ -5,6 +5,11 @@ import { Observer } from "../base/types";
 import { Route } from "../routes/base/model/route";
 import { ConversionInfo, ConversionStartInfo } from "./types";
 
+// how long a segment request may stay unanswered after a conversion error before we conclude that
+// no converted video is left
+const DRAIN_GRACE_MS = 2000
+const ERROR_PENDING_EVENT = 'conversion-error-pending'
+
 export class VideoConversion extends IncyclistService {
     protected observer: Observer
     protected conversion: any
@@ -12,6 +17,7 @@ export class VideoConversion extends IncyclistService {
     protected startPos: number
     protected route: Route
     protected isStarted: boolean
+    protected pendingError: Error | undefined
 
     constructor(url: string, route?:Route) {
         super('VideoConversion')
@@ -40,6 +46,7 @@ export class VideoConversion extends IncyclistService {
     async convert( props?) {
         const video = this.getVideoBindings()
 
+        this.pendingError = undefined
         this.logEvent( {message:'start video conversion', url:this.url})
 
 
@@ -78,22 +85,62 @@ export class VideoConversion extends IncyclistService {
     async getNextSegment() {
 
         if (this.isStarted) {
-            const next = await this.conversion.next()
-            return next
+            return await this.requestNextSegment()
         }
-        else {
-            return new Promise( done => {
-                this.conversion.once('started',()=>{
-                    this.conversion.next()
-                        .then( done)
-                })
 
+        if (!this.conversion)
+            throw new Error('conversion stopped')
+
+        return new Promise( (done,fail) => {
+            this.conversion.once('started',()=>{
+                this.requestNextSegment().then( done, fail)
             })
-        }
+        })
+    }
+
+    protected requestNextSegment() {
+        const conversion = this.conversion
+        if (!conversion)
+            return Promise.reject( new Error('conversion stopped') )
+
+        return this.untilDrained( conversion.next() )
+    }
+
+    /**
+     * Passes on the result of a segment request. Once the conversion has failed, the platform keeps serving the
+     * segments that were already converted, but a request on an empty queue would never be answered. So if
+     * no segment arrives within a grace period after the error, nothing is left: the conversion is failed then.
+     */
+    protected untilDrained<T>(request:Promise<T>):Promise<T> {
+        return new Promise<T>( (resolve,reject) => {
+            let timer: ReturnType<typeof setTimeout> | undefined
+
+            const arm = () => {
+                timer ??= setTimeout( () => {
+                    const err = this.pendingError
+                    if (!err)
+                        return
+                    this.failConversion(err)
+                    reject(err)
+                }, DRAIN_GRACE_MS)
+            }
+            const settle = (done:()=>void) => {
+                clearTimeout(timer)
+                this.off(ERROR_PENDING_EVENT, arm)
+                done()
+            }
+
+            this.on(ERROR_PENDING_EVENT, arm)
+            if (this.pendingError)
+                arm()
+
+            request.then( res => settle(()=>resolve(res)), err => settle(()=>reject(err)) )
+        })
     }
 
     async stop() {
  
+        this.pendingError = undefined
         if (this.conversion)
             await this.conversion.stop()        
         delete this.conversion
@@ -164,8 +211,22 @@ export class VideoConversion extends IncyclistService {
     }
 
     protected onConvertError (err:Error) {
+        this.logEvent ( {message: 'video conversion error', url:this.url, error:err.message, stack:err.stack, streaming:this.isStarted})
+
+        if (!this.isStarted) {
+            this.failConversion(err)
+            return
+        }
+
+        // The stream was already running: the platform still holds the segments that were converted so far, so the
+        // video can be played until they are used up. The failure is reported once a segment request runs dry.
+        this.pendingError = err
+        this.emit(ERROR_PENDING_EVENT)
+    }
+
+    protected failConversion(err:Error) {
+        this.pendingError = undefined
         this.stop().catch( stopErr=>{ this.logError(stopErr,'onConvertError') })
-        this.logEvent ( {message: 'video conversion error', url:this.url, error:err.message, stack:err.stack})
         this.observer.emit('convert-error',err.message)
     }
 
