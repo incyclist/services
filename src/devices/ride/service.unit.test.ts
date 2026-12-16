@@ -135,6 +135,13 @@ describe('DeviceRideService',()=>{
                 expect(last.power).toBe(150)
             })
 
+            test('a cadence sensor still provides the cadence',()=>{
+                service.onData(simSettings,{speed:20,power:150,cadence:90,timestamp:1})
+                service.onData(cscSettings,{speed:0,power:0,cadence:60,timestamp:2})
+
+                expect(emitted[emitted.length-1].cadence).toBe(60)
+            })
+
             test('a heart rate sensor still provides the heart rate',()=>{
                 service.onData(simSettings,{speed:20,power:150,cadence:90,heartrate:140,timestamp:1})
                 service.onData(hrSettings,{heartrate:78,timestamp:2})
