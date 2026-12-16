@@ -90,6 +90,66 @@ describe('DeviceRideService',()=>{
 
         })
 
+        describe('simulator enforced',()=>{
+            const simSettings = {interface:'simulator',name:'Simulator'} as unknown as DeviceSettings
+            const cscSettings = {interface:'ble',name:'CAD70'} as unknown as DeviceSettings
+            const hrSettings = {interface:'ble',name:'HR50'} as unknown as DeviceSettings
+
+            const fakeAdapter = (settings:DeviceSettings, name:string, capabilities:IncyclistCapability[]) => ({
+                isEqual: (s:DeviceSettings)=> s===settings,
+                getName: ()=>name,
+                getCapabilities: ()=>capabilities,
+                getID: ()=>name,
+                getInterface: ()=>settings.interface
+            }) as unknown as AdapterRideInfo['adapter']
+
+            let emitted: Array<DeviceData>
+
+            beforeEach( ()=>{
+                emitted = []
+                const adapters:AdapterRideInfo[] = [
+                    {adapter:fakeAdapter(simSettings,'Simulator',[IncyclistCapability.Control,IncyclistCapability.Power,IncyclistCapability.Speed,IncyclistCapability.Cadence,IncyclistCapability.HeartRate]), udid:'Simulator:1', capabilities:[], isStarted:true},
+                    {adapter:fakeAdapter(cscSettings,'CAD70',[IncyclistCapability.Speed,IncyclistCapability.Cadence]), udid:'csc', capabilities:[], isStarted:true},
+                    {adapter:fakeAdapter(hrSettings,'HR50',[IncyclistCapability.HeartRate]), udid:'hr', capabilities:[], isStarted:true}
+                ]
+                const s = service as unknown as Record<string,unknown>
+                s.getRideAdapters = jest.fn().mockReturnValue(adapters)
+                s.emit = jest.fn( (_e:string,d:DeviceData)=>{ emitted.push({...d})})
+                service.inject('DeviceConfiguration', {
+                    getSelectedDevices: jest.fn(()=>[
+                        {capability:IncyclistCapability.Cadence,selected:'csc'},
+                        {capability:IncyclistCapability.HeartRate,selected:'hr'}
+                    ]),
+                    getAdapters: jest.fn().mockReturnValue(adapters)
+                })
+                service.enforceSimulator(true)
+                s.getRideAdapters = jest.fn().mockReturnValue(adapters)
+            })
+
+            test('a cadence sensor does not overwrite speed and power of the simulator',()=>{
+                service.onData(simSettings,{speed:20,power:150,cadence:90,timestamp:1})
+                service.onData(cscSettings,{speed:0,power:0,cadence:60,timestamp:2})
+
+                const last = emitted[emitted.length-1]
+                expect(last.speed).toBe(20)
+                expect(last.power).toBe(150)
+            })
+
+            test('a cadence sensor still provides the cadence',()=>{
+                service.onData(simSettings,{speed:20,power:150,cadence:90,timestamp:1})
+                service.onData(cscSettings,{speed:0,power:0,cadence:60,timestamp:2})
+
+                expect(emitted[emitted.length-1].cadence).toBe(60)
+            })
+
+            test('a heart rate sensor still provides the heart rate',()=>{
+                service.onData(simSettings,{speed:20,power:150,cadence:90,heartrate:140,timestamp:1})
+                service.onData(hrSettings,{heartrate:78,timestamp:2})
+
+                expect(emitted[emitted.length-1].heartrate).toBe(78)
+            })
+        })
+
     })
 
     describe('start',()=>{

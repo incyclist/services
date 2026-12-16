@@ -1946,6 +1946,21 @@ export class DeviceRideService  extends IncyclistService{
         delete this.lastDataInfo[udid]
     }
 
+    /**
+     * In a simulated ride the simulator is the bike and provides all data.
+     * Real sensors can only add heart rate and cadence (if selected for it): speed and power come from the simulator,
+     * a sensor that reports them (e.g. a cadence sensor, which reports 0) must not overwrite them
+     */
+    private getSimulatedEnabledCapabilities(adapterInfo: AdapterRideInfo, selectedDevices: Array<{capability:IncyclistCapability,selected?:string }>): Array<IncyclistCapability> {
+        if (adapterInfo.adapter.getName()==='Simulator')
+            return [IncyclistCapability.Control, IncyclistCapability.Power, IncyclistCapability.Speed, IncyclistCapability.HeartRate, IncyclistCapability.Cadence]
+
+        return selectedDevices
+            .filter(sd => sd.selected===adapterInfo.udid)
+            .map(sd => sd.capability)
+            .filter(c => c===IncyclistCapability.HeartRate || c===IncyclistCapability.Cadence)
+    }
+
     private getEnabledCapabilities(adapterInfo: AdapterRideInfo, selected?:Array<{capability:IncyclistCapability,selected?:string }> ) {
 
         this.logEvent({message:'getEnabledCapabilities', device:adapterInfo.adapter.getName(), udid:adapterInfo.udid, selected  })
@@ -1963,7 +1978,7 @@ export class DeviceRideService  extends IncyclistService{
 
 
         if (this.simulatorEnforced) {
-            enabledCapabilities = [IncyclistCapability.Control, IncyclistCapability.Power, IncyclistCapability.Speed, IncyclistCapability.HeartRate, IncyclistCapability.Cadence];
+            enabledCapabilities = this.getSimulatedEnabledCapabilities(adapterInfo, selectedDevices)
         }
         else if (duplicates.some(d => d.udid === adapterInfo.udid)) {
 
