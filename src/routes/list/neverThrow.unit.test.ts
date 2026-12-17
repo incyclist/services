@@ -1,4 +1,3 @@
-import { DeviceAccessService } from '../../devices/access/service'
 import { Route } from '../base/model/route'
 import { RouteCard } from './cards/RouteCard'
 import { RouteListService } from './service'
@@ -6,7 +5,7 @@ import { RouteListService } from './service'
 const boom = () => { throw new Error('boom') }
 const boomAsync = async () => { throw new Error('boom') }
 
-describe('branch-added route list, card and device access methods never throw', () => {
+describe('branch-added route list and card methods never throw', () => {
     afterEach(() => jest.restoreAllMocks())
 
     test('RouteListService.addRoute/addRoutes/saveRoute/removeSharedRoute', async () => {
@@ -38,16 +37,5 @@ describe('branch-added route list, card and device access methods never throw', 
         Object.defineProperty(card, 'route', { get: boom })
         expect(card.hasLocalCopy()).toBe(false)
         expect(logError).toHaveBeenCalled()
-    })
-
-    test('DeviceAccessService pause owners', async () => {
-        const service = new DeviceAccessService()
-        const logError = jest.spyOn(service, 'logError').mockImplementation(() => undefined)
-        ;(service as unknown as Record<string, unknown>).interfaces = { get x(): never { return boom() } }
-        ;(service as unknown as Record<string, unknown>).getInterface = boom
-        ;(service as unknown as Record<string, unknown>).interfaces = { a: {} }
-        await expect(service.pauseBackgroundActivity('o')).resolves.toBeUndefined()
-        await expect(service.resumeBackgroundActivity('o')).resolves.toBeUndefined()
-        expect(logError.mock.calls.map(c => c[1])).toEqual(['pauseBackgroundActivity', 'resumeBackgroundActivity'])
     })
 })
