@@ -4,6 +4,9 @@ export const LINK_MDNS_TYPE = 'incyclist'
 /** Length of one scoped browse. */
 export const BROWSE_TIMEOUT_MS = 10_000
 
+/** How long a search waits for the interfaces to pause before it browses anyway. */
+export const PAUSE_TIMEOUT_MS = 3000
+
 /** Automatic recovery browses: at most one per window and this many per app session. */
 export const RECOVERY_WINDOW_MS = 10 * 60_000
 export const RECOVERY_MAX_PER_SESSION = 3

@@ -227,6 +227,39 @@ describe('LocalLinkClientService', () => {
     })
 
     describe('startSearch', () => {
+        test('does not wait for the interfaces to resume: a resume that never settles must not block this or the next search', async () => {
+            access.resumeBackgroundActivity.mockImplementation(() => new Promise<undefined>(() => undefined))
+            announced = [hostAnnouncement()]
+
+            const first = await run(client.startSearch())
+            expect(first).toMatchObject({ phase: 'done', noneFound: false })
+
+            await run(client.startSearch())
+            expect(mdns.find).toHaveBeenCalledTimes(2)
+        })
+        test('a pause that never settles does not block the search: it browses after the time-out', async () => {
+            access.pauseBackgroundActivity.mockImplementation(() => new Promise<undefined>(() => undefined))
+            announced = [hostAnnouncement()]
+
+            const state = await run(client.startSearch())
+
+            expect(state).toMatchObject({ phase: 'done', noneFound: false })
+            expect(mdns.find).toHaveBeenCalledTimes(1)
+            expect(access.resumeBackgroundActivity).toHaveBeenCalledWith('local-link')
+        })
+        test('a throw while the search starts does not leave it "running": the next search browses', async () => {
+            announced = [hostAnnouncement()]
+            const gate = (client as unknown as { gate: { recordBrowse: (a: boolean, n: number) => void } }).gate
+            const record = jest.spyOn(gate, 'recordBrowse').mockImplementationOnce(() => { throw new Error('boom') })
+
+            await run(client.startSearch())
+            expect(props().discovery).toMatchObject({ phase: 'idle' })
+
+            record.mockRestore()
+            const state = await run(client.startSearch())
+            expect(state).toMatchObject({ phase: 'done', noneFound: false })
+            expect(mdns.find).toHaveBeenCalledTimes(1)
+        })
         test('browses _incyclist._tcp, lists the computers and ends after the time box', async () => {
             announced = [hostAnnouncement()]
             const search = client.startSearch()
