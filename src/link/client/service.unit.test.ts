@@ -227,6 +227,16 @@ describe('LocalLinkClientService', () => {
     })
 
     describe('startSearch', () => {
+        test('does not wait for the interfaces to resume: a resume that never settles must not block this or the next search', async () => {
+            access.resumeBackgroundActivity.mockImplementation(() => new Promise<undefined>(() => undefined))
+            announced = [hostAnnouncement()]
+
+            const first = await run(client.startSearch())
+            expect(first).toMatchObject({ phase: 'done', noneFound: false })
+
+            await run(client.startSearch())
+            expect(mdns.find).toHaveBeenCalledTimes(2)
+        })
         test('browses _incyclist._tcp, lists the computers and ends after the time box', async () => {
             announced = [hostAnnouncement()]
             const search = client.startSearch()

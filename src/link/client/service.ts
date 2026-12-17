@@ -752,7 +752,10 @@ export class LocalLinkClientService extends IncyclistService {
         finally {
             access.off('scanstate-changed', onScan)
             this.browse = undefined
-            await access.resumeBackgroundActivity(EXCLUSIVE_OWNER).catch(() => undefined)
+            // Not awaited: the interfaces resume their scans in there (the BLE one only returns when its
+            // scan loop ends), and a search that waits for that never ends - and `searching` then hands
+            // the same unsettled promise to every later search.
+            access.resumeBackgroundActivity(EXCLUSIVE_OWNER).catch(err => this.logError(err as Error, 'resumeBackgroundActivity'))
             // the pause released every browser of the binding, the watch's too
             this.syncWatch()
         }
