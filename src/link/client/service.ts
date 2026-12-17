@@ -3,6 +3,7 @@ import { useAppState } from '../../appstate/service'
 import { Injectable, Singleton } from '../../base/decorators'
 import { IncyclistService } from '../../base/service'
 import { useDeviceAccess } from '../../devices/access/service'
+import type { DeviceAccessService } from '../../devices/access/service'
 import { useDevicePairing } from '../../devices/pairing/service'
 import { useRideDisplay } from '../../ride/display/service'
 import type { CurrentRideState } from '../../ride/base/types'
@@ -13,7 +14,7 @@ import { LinkBrowse, parseInstanceName } from './browse'
 import type { BrowseResult } from './browse'
 import { LinkClientConnection, LinkConnectionError } from './connection'
 import {
-    BROWSE_TIMEOUT_MS, DEFAULT_PHONE_NAME, MEDIA_TOKEN_MARGIN_MS, RECONNECT_DELAYS_MS, RECOVERY_MAX_PER_SESSION,
+    BROWSE_TIMEOUT_MS, PAUSE_TIMEOUT_MS, DEFAULT_PHONE_NAME, MEDIA_TOKEN_MARGIN_MS, RECONNECT_DELAYS_MS, RECOVERY_MAX_PER_SESSION,
     WATCH_ADDRESS_WINDOW_MS, WATCH_CACHE_MAX_ENTRIES, WATCH_MAX_PROBES_PER_ADDRESS, WATCH_NEGATIVE_TTL_MS, WATCH_UNREACHABLE_TTL_MS,
 } from './consts'
 import { LinkMediaPath } from './media'
@@ -724,12 +725,6 @@ export class LocalLinkClientService extends IncyclistService {
             return { ok: false, reason }
 
         const browse = new LinkBrowse(getBindings().wifi as LinkWifiBinding)
-        this.browse = browse
-        this.gate.recordBrowse(automatic, Date.now())
-        // exclusive use of the discovery: the watch steps aside (the browse is itself an announcement listener)
-        this.syncWatch()
-        onStart?.()
-
         const access = this.getDeviceAccess()
         let interrupted = false
         const onScan = (state: string) => {
@@ -743,9 +738,17 @@ export class LocalLinkClientService extends IncyclistService {
                 this.logError(err as Error, 'onScanStateChanged')
             }
         }
+        // everything that changes state is inside the try, so a throw can not leave `this.browse` set
+        // (which would report `search-running` for every later search)
         try {
+            this.browse = browse
+            this.gate.recordBrowse(automatic, Date.now())
+            // exclusive use of the discovery: the watch steps aside (the browse is itself an announcement listener)
+            this.syncWatch()
+            onStart?.()
+
             access.on('scanstate-changed', onScan)
-            await access.pauseBackgroundActivity(EXCLUSIVE_OWNER)
+            await this.pauseDiscovery(access)
             const results = await browse.run(BROWSE_TIMEOUT_MS, onFound)
             return { ok: true, results, interrupted }
         }
@@ -758,6 +761,29 @@ export class LocalLinkClientService extends IncyclistService {
             access.resumeBackgroundActivity(EXCLUSIVE_OWNER).catch(err => this.logError(err as Error, 'resumeBackgroundActivity'))
             // the pause released every browser of the binding, the watch's too
             this.syncWatch()
+        }
+    }
+
+    /**
+     * Pauses the background discovery of the interfaces. The wait is bounded: the BLE interface waits for
+     * a native callback to stop its scan, and a search that waits for a callback that never comes would
+     * never end. After the time-out the search browses anyway (the browse still gets the multicast lock;
+     * a scan that has not stopped yet only costs some noise).
+     */
+    protected async pauseDiscovery(access: DeviceAccessService): Promise<void> {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), PAUSE_TIMEOUT_MS) })
+        try {
+            const paused = access.pauseBackgroundActivity(EXCLUSIVE_OWNER).then(() => 'paused' as const)
+            const result = await Promise.race([paused, timeout])
+            if (result === 'timeout')
+                this.logEvent({ message: 'local-link pause of the background discovery timed out', timeoutMs: PAUSE_TIMEOUT_MS })
+        }
+        catch (err) {
+            this.logError(err as Error, 'pauseBackgroundActivity')
+        }
+        finally {
+            clearTimeout(timer)
         }
     }
 
