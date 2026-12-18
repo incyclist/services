@@ -1518,6 +1518,25 @@ describe('RouteLibraryScannerService', () => {
             expect(error.message).toBe('no file found')
         })
 
+        test('a folder that cannot be read (EPERM) -> says which file could not be accessed, without its folder', async () => {
+            fsMock.readdir.mockRejectedValue(new Error("EPERM: operation not permitted, scandir '/routes'"))
+
+            const error = await service.importRouteFile(picked('a.xml')).catch(e => e)
+
+            expect(error).toBeInstanceOf(RouteImportError)
+            expect(error.code).toBe('READ_FAILED')
+            expect(error.message).toBe('Could not access a.xml')
+        })
+
+        test('a folder listing that returns nothing -> says which file could not be accessed', async () => {
+            fsMock.readdir.mockResolvedValue(null)
+
+            const error = await service.importRouteFile(picked('a.xml')).catch(e => e)
+
+            expect(error.code).toBe('READ_FAILED')
+            expect(error.message).toBe('Could not access a.xml')
+        })
+
         test('a parser failure keeps its text and gets the same code a folder import gives it', async () => {
             jest.spyOn(RouteParser, 'parse').mockRejectedValue(new Error('cannot parse <Track>'))
 

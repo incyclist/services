@@ -1,3 +1,4 @@
+import { EventLogger } from "gd-eventlog";
 import { Observer } from "../../../base/types/observer";
 import { waitNextTick } from "../../../utils";
 import { IncyclistWorkoutsApi} from "../../base/api";
@@ -10,9 +11,11 @@ import { Loader } from "./loader";
 export class WorkoutsApiLoader extends Loader {
 
     protected api: IncyclistWorkoutsApi
+    protected logger: EventLogger
 
     constructor () {
         super()
+        this.logger = new EventLogger('WorkoutsApiLoader')
         this.api = new IncyclistWorkoutsApi() // singelton
     }
 
@@ -24,8 +27,20 @@ export class WorkoutsApiLoader extends Loader {
 
         this.loadObserver = new Observer()
 
+        const finish = async () => {
+            this.loadObserver?.emit('done')
+            await waitNextTick()
+            delete this.loadObserver
+        }
+
         this.api.getWorkouts().then (async (res:Array<Workout|Plan>) => {
-            this.workouts = res
+            if (!Array.isArray(res)) {
+                this.logger.logEvent({message:'could not load workouts from API', reason:'no data'})
+                res = []
+            }
+            else {
+                this.workouts = res
+            }
 
             res.forEach( record=> {
 
@@ -42,11 +57,12 @@ export class WorkoutsApiLoader extends Loader {
                 }
             })
 
-            this.loadObserver.emit('done')
-            await waitNextTick()
-            delete this.loadObserver
+            await finish()
 
-        }).catch( ()=>{ /* best-effort: no logging infra in this loader */ });
+        }).catch( async (err)=>{
+            this.logger.logEvent({message:'could not load workouts from API', error:err?.message})
+            await finish()
+        });
 
         return this.loadObserver
         
