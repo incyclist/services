@@ -9,6 +9,9 @@ import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
 import { DownloadObserver } from "./types";
 
+const REMOTE_SIZE_TIMEOUT = 5000
+const isRemote = (url?:string):url is string => !!url?.startsWith('http')
+
 @Singleton
 export class RouteDownloadService extends IncyclistService {
 
@@ -156,7 +159,7 @@ export class RouteDownloadService extends IncyclistService {
         let url:string|undefined, file:string, error
         try {
             const {path} = getBindings()
-            url = route?.description?.downloadUrl || route?.description?.videoUrl
+            url = this.getRemoteUrl(route)
 
             if (!url) {
                 url = await this.restoreFromRepo(route)
@@ -197,6 +200,13 @@ export class RouteDownloadService extends IncyclistService {
             
             const {id,title} = route.description;
 
+            if (await this.isFileComplete(file,url)) {
+                const localUrl = buildVideoUrl(file)
+                this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
+                observer.emit('done', localUrl)
+                return;
+            }
+
             const {downloadManager} = this.getBindings()
             if (!downloadManager) {
                 observer.emit('error', new Error('download not supported'))
@@ -236,6 +246,47 @@ export class RouteDownloadService extends IncyclistService {
 
     }
 
+    /**
+     * The source to download from. A video that has been downloaded before (and then got lost) has the path of
+     * the local file in `videoUrl`, which cannot be downloaded from.
+     */
+    protected getRemoteUrl(route:Route):string|undefined {
+        const descr = route?.description
+        return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl].find(isRemote)
+    }
+
+    /**
+     * A file with the name of the video is in the download folder already (e.g. the route was updated and lost the
+     * link to it). It is only taken as the download if it has the size of the video on the server: a download that
+     * was interrupted leaves a partial file behind.
+     */
+    protected async isFileComplete(file:string, url:string):Promise<boolean> {
+        try {
+            const fs = getBindings()?.fs
+            if (!fs?.stat || !(await fs.existsFile(file)))
+                return false
+
+            const remoteSize = await this.getRemoteSize(url)
+            if (!remoteSize)
+                return false
+
+            const local = await fs.stat(file)
+            return local?.size===remoteSize
+        }
+        catch {
+            return false
+        }
+    }
+
+    protected async getRemoteSize(url:string):Promise<number|undefined> {
+        const res = await fetch(url, { method:'HEAD', signal:AbortSignal.timeout(REMOTE_SIZE_TIMEOUT) })
+        if (!res.ok)
+            return undefined
+
+        const size = Number(res.headers.get('content-length'))
+        return Number.isNaN(size) ? undefined : size
+    }
+
     protected async restoreFromRepo(route:Route) {
         
         if (!route?.description?.id)
@@ -248,8 +299,7 @@ export class RouteDownloadService extends IncyclistService {
 
 
         const descr = this.getRepo().getDescription(route.description.id)
-        return descr?.downloadUrl || descr?.videoUrl
-
+        return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl, route.details?.video?.url].find(isRemote)
 
     }
 

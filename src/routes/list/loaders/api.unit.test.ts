@@ -2,7 +2,7 @@ import { EventLogger } from 'gd-eventlog'
 import { Inject } from '../../../base/decorators'
 import { Route } from '../../base/model/route'
 import { RouteApiDescription, RouteApiDetail } from '../../base/api/types'
-import { RoutesApiLoader } from './api'
+import { RoutesApiLoader, keepDownloadState } from './api'
 import { LoadDetailsTargets } from './types'
 import { RouteInfo } from '../../types'
 import { useRouteServerStatus } from '../../servers/status'
@@ -283,6 +283,26 @@ describe('RoutesApiLoader', () => {
             const refreshed = [...added, ...updated].map((r: any) => r?.description ?? r?.route?.description ?? r).find((d: any) => d?.id === 'r1')
             expect(refreshed?.version).toBe(2)
             expect(refreshed?.linkSources).toEqual(['A'])
+        })
+
+        test('existing, outdated route with a downloaded video: stays downloaded and keeps the local file', async () => {
+            dbGetDescription.mockReturnValue({ id: 'r1', version: 1, title: 'Old', hasVideo: true, isDownloaded: true, videoUrl: 'video:///videos/a.mp4', originalVideoUrl: 'https://old.example.com/a.mp4' })
+            dbGetDetails.mockResolvedValue(undefined)
+            setupApi({ video: [descr({ id: 'r1', version: 2, video: { url: 'https://cdn.example.com/a.mp4' } as any })] })
+            apiMock.getRouteDetails.mockResolvedValue(detail({ video: { url: 'https://cdn.example.com/a.mp4' } as any }))
+            service = new RoutesApiLoader();
+            (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+
+            await waitDone(service.load())
+
+            const saved: Route = dbSave.mock.calls.map(c => c[0]).filter((r: Route) => r?.description?.id === 'r1').at(-1)
+            expect(saved.description).toMatchObject({
+                version: 2,
+                isDownloaded: true,
+                videoUrl: 'video:///videos/a.mp4',
+                originalVideoUrl: 'https://cdn.example.com/a.mp4',
+            })
+            expect(saved.details.video.url).toBe('video:///videos/a.mp4')
         })
 
         test('existing, up to date, local route: is skipped without persisting again', async () => {
@@ -997,5 +1017,56 @@ describe('RoutesApiLoader', () => {
             expect(added).toHaveLength(0)
             expect(updated.map(r => r.description.id)).toEqual(['emits-updated-1', 'emits-updated-2'])
         })
+    })
+})
+
+describe('keepDownloadState', () => {
+
+    const downloaded = { id: 'r1', isDownloaded: true, videoUrl: 'video:///videos/a.mp4', originalVideoUrl: 'https://old.example.com/a.mp4' } as RouteInfo
+
+    test('a downloaded video keeps its local file and gets the new source of the video', () => {
+        const description = { id: 'r1', videoUrl: 'https://cdn.example.com/a.mp4' } as RouteInfo
+
+        keepDownloadState(description, downloaded)
+
+        expect(description).toMatchObject({
+            isDownloaded: true,
+            videoUrl: 'video:///videos/a.mp4',
+            originalVideoUrl: 'https://cdn.example.com/a.mp4',
+            downloadUrl: 'https://cdn.example.com/a.mp4',
+        })
+    })
+
+    test('the download url of the new version is not replaced', () => {
+        const description = { id: 'r1', videoUrl: 'https://cdn.example.com/a.mp4', downloadUrl: 'https://cdn.example.com/dl/a.mp4' } as RouteInfo
+
+        keepDownloadState(description, downloaded)
+
+        expect(description.downloadUrl).toBe('https://cdn.example.com/dl/a.mp4')
+        expect(description.originalVideoUrl).toBe('https://cdn.example.com/dl/a.mp4')
+    })
+
+    test('the previous source is kept if the new version has none', () => {
+        const description = { id: 'r1' } as RouteInfo
+
+        keepDownloadState(description, downloaded)
+
+        expect(description.originalVideoUrl).toBe('https://old.example.com/a.mp4')
+    })
+
+    test('a route that is not downloaded is not touched', () => {
+        const description = { id: 'r1', videoUrl: 'https://cdn.example.com/a.mp4' } as RouteInfo
+
+        keepDownloadState(description, { id: 'r1', videoUrl: 'https://old.example.com/a.mp4' } as RouteInfo)
+
+        expect(description).toEqual({ id: 'r1', videoUrl: 'https://cdn.example.com/a.mp4' })
+    })
+
+    test('a downloaded route without a local file is not touched', () => {
+        const description = { id: 'r1', videoUrl: 'https://cdn.example.com/a.mp4' } as RouteInfo
+
+        keepDownloadState(description, { id: 'r1', isDownloaded: true, videoUrl: 'https://old.example.com/a.mp4' } as RouteInfo)
+
+        expect(description.isDownloaded).toBeUndefined()
     })
 })
