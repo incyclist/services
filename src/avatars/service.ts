@@ -2,6 +2,13 @@ import { IncyclistService } from "../base/service";
 import { Singleton } from "../base/types";
 import { Avatar, AvatarOption, Color } from "./types";
 
+// The current rider wears a gold helmet (leader's jersey). Gold is not part of the pool, so no other rider gets it
+export const CURRENT_RIDER_AVATAR:Avatar = { helmet:'#F2B705', shirt:'#1565C0' }
+
+// Ordered by how well the colors can be told apart: the first riders to join get the most distinct shirts.
+// Names that are hard to see on the map (yellow, lime, olive) or too close to another color (hotpink) are not used
+export const AVATAR_COLORS:Array<Color> = [ '#1565C0', 'red', '#2E7D32', '#D81B60', 'black', '#6A1B9A', '#00897B', 'brown', 'orange', 'grey', 'white', '#1A237E', '#8E0000', 'violet', 'cyan', 'skyblue']
+
 @Singleton
 export class AvatarService extends IncyclistService {
 
@@ -22,12 +29,13 @@ export class AvatarService extends IncyclistService {
             currentOption = {avatar,usageCnt:0}
             this.options.push(currentOption)
         }
-        currentOption.usageCnt++   
+        currentOption.usageCnt++
+        this.registered.current = currentOption.avatar
     }
 
     get( id:string):Avatar {
         if (!this.registered[id])
-            this.registered[id] = this.getNextAvailable()
+            this.registered[id] = id==='current' ? this.getCurrentRiderAvatar() : this.getNextAvailable()
         return this.registered[id]
     }
 
@@ -43,11 +51,11 @@ export class AvatarService extends IncyclistService {
                 o.usageCnt=0
         }) 
         this.currentBucket = 0
-        const currentOption = this.find(currentAvatar)
+        const currentOption = currentAvatar ? this.find(currentAvatar) : undefined
         if (currentOption)
             currentOption.usageCnt=1
 
-        this.registered= {current:currentAvatar}
+        this.registered= currentAvatar ? {current:currentAvatar} : {}
     }
 
 
@@ -56,15 +64,23 @@ export class AvatarService extends IncyclistService {
             return;
 
         this.options = []
-        const colors:Array<Color> = [ 'yellow' ,'red' ,'blue' , 'green' , 'purple', 'orange', 'hotpink', 'brown', 'grey','black', 'white' , 'violet' , 'lime' , 'olive' , 'cyan' , 'skyblue']
 
-        
-        colors.forEach( helmet => { 
-            colors.forEach( shirt => {             
+        AVATAR_COLORS.forEach( helmet => {
+            AVATAR_COLORS.forEach( shirt => {
                 this.options.push({ avatar:{helmet,shirt},usageCnt:0})
-            })   
+            })
         })
-        
+
+    }
+
+    protected getCurrentRiderAvatar():Avatar {
+        let option = this.find(CURRENT_RIDER_AVATAR)
+        if (!option) {
+            option = {avatar:CURRENT_RIDER_AVATAR,usageCnt:0}
+            this.options.push(option)
+        }
+        option.usageCnt++
+        return option.avatar
     }
 
     protected getNextAvailable():Avatar {
