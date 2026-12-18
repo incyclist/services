@@ -94,6 +94,48 @@ describe('RouteCard - iOS container change', () => {
             expect(card.save).not.toHaveBeenCalled()
         })
 
+        describe('verified against the size on the server', () => {
+            const stat = jest.fn()
+            const head = (size:string|null) => jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: { get: () => size } } as any)
+
+            beforeEach(() => {
+                stat.mockReset()
+                getBindings().fs = { existsFile, stat } as any
+                existsFile.mockResolvedValue(true)
+            })
+
+            test('restores the download if the file has the size of the video', async () => {
+                stat.mockResolvedValue({ size: 5000 })
+                head('5000')
+                const card = createCard()
+
+                expect(await card.relocateDownload(FOLDER, true)).toBe(true)
+                expect(card.getRouteDescription().isDownloaded).toBe(true)
+            })
+
+            test('leaves a partial file alone', async () => {
+                stat.mockResolvedValue({ size: 2000 })
+                head('5000')
+                const card = createCard()
+
+                expect(await card.relocateDownload(FOLDER, true)).toBe(false)
+                expect(card.getRouteDescription().isDownloaded).toBe(false)
+                expect(card.save).not.toHaveBeenCalled()
+            })
+
+            test('leaves the file alone if the server does not tell the size', async () => {
+                stat.mockResolvedValue({ size: 5000 })
+                head(null)
+
+                expect(await createCard().relocateDownload(FOLDER, true)).toBe(false)
+            })
+        })
+
+        test('getDownloadFileName: name of the file of a route that lost its download', () => {
+            expect(createCard().getDownloadFileName()).toBe('DE_Arnbach.mp4')
+            expect(createCard({ isDownloaded: true }).getDownloadFileName()).toBeUndefined()
+        })
+
         test('ignores local routes and routes without remote source', async () => {
             existsFile.mockResolvedValue(true)
 

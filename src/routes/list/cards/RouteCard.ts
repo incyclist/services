@@ -32,6 +32,7 @@ import { usePreviewStore } from "../../previews/store";
 import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
+import { isCompleteDownload } from "../../download/folder";
 import { useContainerPaths } from "../../../fileaccess/container/service";
 import { trimTrailingSlashes } from "../../../utils/string";
 
@@ -315,9 +316,10 @@ export class RouteCard extends BaseCard implements Card<Route> {
      * remote video is still in the download folder
      *
      * @param folder the app's download folder
+     * @param verify only take the file if it has the size of the video on the server
      * @returns true if the download has been restored
      */
-    async relocateDownload(folder:string):Promise<boolean> {
+    async relocateDownload(folder:string, verify:boolean=false):Promise<boolean> {
         const fs = getBindings()?.fs
         const remote = this.getRemoteSource()
         if (!fs || !folder || !remote || !this.isRecoveryCandidate())
@@ -329,6 +331,8 @@ export class RouteCard extends BaseCard implements Card<Route> {
 
         const path = `${trimTrailingSlashes(folder)}/${name}`
         if (!(await fs.existsFile(path)))
+            return false
+        if (verify && !(await isCompleteDownload(path, remote)))
             return false
 
         const descr = this.getRouteDescription()
@@ -351,6 +355,14 @@ export class RouteCard extends BaseCard implements Card<Route> {
         getRouteList().logEvent({message:'preload route updated', route:descr.title, reason:'download relocated'})
         this.emitUpdate()
         return true
+    }
+
+    /**
+     * @returns the name of the file that a download of this route is stored as, if the route could have lost its download
+     */
+    getDownloadFileName():string|undefined {
+        const remote = this.isRecoveryCandidate() ? this.getRemoteSource() : undefined
+        return remote ? this.fileNameOf(remote) : undefined
     }
 
     protected getRemoteSource():string|undefined {

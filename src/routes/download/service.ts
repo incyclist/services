@@ -7,9 +7,9 @@ import { Route } from "../base/model/route";
 import { buildVideoUrl } from "../base/parsers/utils";
 import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
+import { isCompleteDownload } from "./folder";
 import { DownloadObserver } from "./types";
 
-const REMOTE_SIZE_TIMEOUT = 5000
 const isRemote = (url?:string):url is string => !!url?.startsWith('http')
 
 @Singleton
@@ -200,7 +200,7 @@ export class RouteDownloadService extends IncyclistService {
             
             const {id,title} = route.description;
 
-            if (await this.isFileComplete(file,url)) {
+            if (await isCompleteDownload(file,url)) {
                 const localUrl = buildVideoUrl(file)
                 this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
                 observer.emit('done', localUrl)
@@ -253,38 +253,6 @@ export class RouteDownloadService extends IncyclistService {
     protected getRemoteUrl(route:Route):string|undefined {
         const descr = route?.description
         return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl].find(isRemote)
-    }
-
-    /**
-     * A file with the name of the video is in the download folder already (e.g. the route was updated and lost the
-     * link to it). It is only taken as the download if it has the size of the video on the server: a download that
-     * was interrupted leaves a partial file behind.
-     */
-    protected async isFileComplete(file:string, url:string):Promise<boolean> {
-        try {
-            const fs = getBindings()?.fs
-            if (!fs?.stat || !(await fs.existsFile(file)))
-                return false
-
-            const remoteSize = await this.getRemoteSize(url)
-            if (!remoteSize)
-                return false
-
-            const local = await fs.stat(file)
-            return local?.size===remoteSize
-        }
-        catch {
-            return false
-        }
-    }
-
-    protected async getRemoteSize(url:string):Promise<number|undefined> {
-        const res = await fetch(url, { method:'HEAD', signal:AbortSignal.timeout(REMOTE_SIZE_TIMEOUT) })
-        if (!res.ok)
-            return undefined
-
-        const size = Number(res.headers.get('content-length'))
-        return Number.isNaN(size) ? undefined : size
     }
 
     protected async restoreFromRepo(route:Route) {
