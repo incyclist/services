@@ -137,6 +137,52 @@ describe('RouteDownloadService', () => {
 
     })
 
+    describe('deleteIncompleteFile', () => {
+        let service: RouteDownloadService
+        const unlink = jest.fn().mockResolvedValue(undefined)
+        const route = new Route({ id: 'r9', title: 'T', hasVideo: true, videoUrl: 'https://cdn.example.com/routes/a.mp4' } as any)
+
+        beforeEach(() => {
+            getBindings().path = path
+            getBindings().fs = { unlink } as any
+            service = new RouteDownloadService()
+        })
+
+        afterEach(() => {
+            getBindings().path = undefined
+            getBindings().fs = undefined
+            getBindings().downloadManager = undefined
+            getBindings().appInfo = undefined
+            service?.reset?.()
+            unlink.mockClear()
+        })
+
+        test('removes the file of an app that writes to the target directly', async () => {
+            getBindings().downloadManager = { createSession: jest.fn() } as any
+
+            await service['deleteIncompleteFile'](route, './videos')
+
+            expect(unlink).toHaveBeenCalledWith('videos/a.mp4')
+        })
+
+        test('keeps the file of an app that downloads to a temporary file', async () => {
+            getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => true } as any
+
+            await service['deleteIncompleteFile'](route, './videos')
+
+            expect(unlink).not.toHaveBeenCalled()
+        })
+
+        test('keeps the file on mobile', async () => {
+            getBindings().appInfo = { getChannel: () => 'mobile' } as any
+            getBindings().downloadManager = { createSession: jest.fn() } as any
+
+            await service['deleteIncompleteFile'](route, './videos')
+
+            expect(unlink).not.toHaveBeenCalled()
+        })
+    })
+
     // a completed/failed download was never pruned from `this.downloads` (only stopDownload()
     // removed an entry) - getActiveDownloads() kept returning dead entries indefinitely,
     // resurfacing as a "ghost" 0%-progress download on the next page open/resume.
