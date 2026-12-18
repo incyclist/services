@@ -490,7 +490,7 @@ export class RouteLibraryScannerService extends IncyclistService {
         const folderUri = dir.endsWith(delimiter) ? dir.slice(0, -delimiter.length) : dir
 
         let listing: ScanEntry[]|null = null
-        let accessFailed = false
+        let accessFailed: boolean
         try {
             listing = await this.listEntries(folderUri)
             accessFailed = !listing
