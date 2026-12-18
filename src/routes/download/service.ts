@@ -9,6 +9,8 @@ import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
 import { DownloadObserver } from "./types";
 
+const isRemote = (url?:string):url is string => !!url?.startsWith('http')
+
 @Singleton
 export class RouteDownloadService extends IncyclistService {
 
@@ -69,11 +71,16 @@ export class RouteDownloadService extends IncyclistService {
     }
 
     protected async deleteIncompleteFile(route:Route, videoDir:string) {
+        // the download is written to a temporary file, which the download manager removes itself. The file of the
+        // target can only be a video that was downloaded before, and must stay.
+        if (this.getBindings()?.downloadManager?.hasPartFile())
+            return
+
         const {file} = await this.getDownloadFileName(route,videoDir)
         if (file) {
             try {
                 const fs = getBindings().fs
-                fs?.unlink(file)
+                await fs?.unlink(file)
             }
             catch(err:any) {
                 this.logError(err, 'deleteIncompleteFile')
@@ -156,7 +163,7 @@ export class RouteDownloadService extends IncyclistService {
         let url:string|undefined, file:string, error
         try {
             const {path} = getBindings()
-            url = route?.description?.downloadUrl || route?.description?.videoUrl
+            url = this.getRemoteUrl(route)
 
             if (!url) {
                 url = await this.restoreFromRepo(route)
@@ -197,6 +204,13 @@ export class RouteDownloadService extends IncyclistService {
             
             const {id,title} = route.description;
 
+            if (await this.fileExists(file)) {
+                const localUrl = buildVideoUrl(file)
+                this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
+                observer.emit('done', localUrl)
+                return;
+            }
+
             const {downloadManager} = this.getBindings()
             if (!downloadManager) {
                 observer.emit('error', new Error('download not supported'))
@@ -236,6 +250,28 @@ export class RouteDownloadService extends IncyclistService {
 
     }
 
+    /**
+     * The source to download from. A video that has been downloaded before (and then got lost) has the path of
+     * the local file in `videoUrl`, which cannot be downloaded from.
+     */
+    protected getRemoteUrl(route:Route):string|undefined {
+        const descr = route?.description
+        return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl].find(isRemote)
+    }
+
+    /**
+     * A file in the download folder is a finished download, as a download that fails or is stopped removes its file.
+     * It is taken instead of downloading it again, e.g. if the route lost the link to it.
+     */
+    protected async fileExists(file:string):Promise<boolean> {
+        try {
+            return !!(await getBindings()?.fs?.existsFile(file))
+        }
+        catch {
+            return false
+        }
+    }
+
     protected async restoreFromRepo(route:Route) {
         
         if (!route?.description?.id)
@@ -248,8 +284,7 @@ export class RouteDownloadService extends IncyclistService {
 
 
         const descr = this.getRepo().getDescription(route.description.id)
-        return descr?.downloadUrl || descr?.videoUrl
-
+        return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl, route.details?.video?.url].find(isRemote)
 
     }
 

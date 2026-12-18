@@ -25,6 +25,7 @@ import { RoutesPageService } from "../page/service";
 import type { ParseResult } from "../types";
 import { RouteServerValidationError } from "../servers/errors";
 import * as probeModule from "../servers/probe";
+import * as downloadFolder from "../download/folder";
 
 
 let cnt = 0
@@ -1890,6 +1891,94 @@ describe('RouteListService',()=>{
             const card = primeLastCard(lostDownload)
             jest.spyOn((service as any).db,'getDetails').mockResolvedValue({ id:card.getId(), video:{ url:'video:///videos/x.mp4' } } as any)
             card.recoverDownloadState = jest.fn().mockRejectedValue(new Error('boom'))
+
+            await expect((service as any).preloadDetails()).resolves.toBeUndefined()
+        })
+    })
+
+    describe('preloadDetails - recover download from folder', () => {
+        // A new version of a route replaces its description and the route loses the download, while the
+        // complete video is still in the download folder.
+
+        let service:MockeableService
+        let relocate:jest.SpyInstance
+
+        beforeEach(() => {
+            new RouteListService().reset()
+            service = prepareMock(null,{mockLoad:true})
+            ;(service as any).sortOrder = 'name'
+            jest.spyOn(downloadFolder,'getDownloadFolder').mockReturnValue('/videos')
+            getBindings().fs = { readdir: jest.fn().mockResolvedValue(['x.mp4','other.mp4']) } as any
+            relocate = jest.spyOn(RouteCard.prototype,'relocateDownload').mockResolvedValue(true)
+        })
+
+        afterEach(() => {
+            getBindings().fs = undefined
+            jest.restoreAllMocks()
+            ;(service as any).reset()
+            ;(new RoutesDbLoader() as any).reset()
+        })
+
+        const primeLastCard = (overrides:Partial<RouteInfo>):RouteCard => {
+            const routes = service['routes']
+            const route = routes[routes.length-1]
+            Object.assign(route.description, { title:'zzz-folder-test-route' }, overrides)
+            return service.getCard(route.description.id)
+        }
+
+        const lostDownload:Partial<RouteInfo> = {
+            hasVideo:true, isLocal:false, isDownloaded:undefined, linkShared:undefined,
+            videoUrl:'https://videos.incyclist.com/x.mp4', downloadUrl:'https://videos.incyclist.com/x.mp4'
+        }
+
+        test('restores a route whose video file is in the download folder, checking the size',async () => {
+            const card = primeLastCard(lostDownload)
+
+            await (service as any).preloadDetails()
+
+            expect(relocate).toHaveBeenCalledTimes(1)
+            expect(relocate.mock.contexts[0]).toBe(card)
+            expect(relocate).toHaveBeenCalledWith('/videos',true)
+        })
+
+        test('leaves a route alone whose video file is not in the download folder',async () => {
+            primeLastCard({ ...lostDownload, downloadUrl:'https://videos.incyclist.com/missing.mp4', videoUrl:'https://videos.incyclist.com/missing.mp4' })
+
+            await (service as any).preloadDetails()
+
+            expect(relocate).not.toHaveBeenCalled()
+        })
+
+        test('leaves a route alone that is marked as downloaded',async () => {
+            const card = primeLastCard({ ...lostDownload, isDownloaded:true })
+            card.videoExists = jest.fn().mockResolvedValue(true)
+
+            await (service as any).preloadDetails()
+
+            expect(relocate).not.toHaveBeenCalled()
+        })
+
+        test('checks a route once only',async () => {
+            primeLastCard(lostDownload)
+
+            await (service as any).preloadDetails()
+            await (service as any).preloadDetails()
+
+            expect(relocate).toHaveBeenCalledTimes(1)
+        })
+
+        test('does nothing if the folder cannot be listed',async () => {
+            primeLastCard(lostDownload)
+            getBindings().fs = {} as any
+
+            await expect((service as any).preloadDetails()).resolves.toBeUndefined()
+
+            expect(relocate).not.toHaveBeenCalled()
+        })
+
+        test('a failing recovery does not stop the other routes',async () => {
+            primeLastCard(lostDownload)
+            relocate.mockRejectedValue(new Error('boom'))
 
             await expect((service as any).preloadDetails()).resolves.toBeUndefined()
         })

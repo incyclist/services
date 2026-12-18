@@ -215,8 +215,20 @@ const addVideoDetails = (route: Route, details: RouteApiDetail)  => {
         route.description.previewUrl = details.previewUrl;
     }
 
+    keepLocalVideo(route, details)
+
     route.description.hasGpx = details.points.some(p => p.lat && p.lng);
     route.description.next = details.video?.next;
+}
+
+/** details that were loaded from the server must not replace the local file of a downloaded video */
+const keepLocalVideo = (route: Route, details: RouteApiDetail):void => {
+    const { isDownloaded, videoUrl } = route.description
+    if (!isDownloaded || !videoUrl || videoUrl.startsWith('http') || !details.video)
+        return
+
+    details.video.url = videoUrl
+    details.video.file = undefined
 }
 
 export const correctDistanceValues = (points:RoutePoint[]) => {

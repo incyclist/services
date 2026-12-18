@@ -89,6 +89,88 @@ describe('RouteDownloadService', () => {
             expect(JSON.stringify(logSpy.mock.calls)).not.toContain('linkSources')
         })
 
+        describe('source and existing file', () => {
+            const url = 'https://cdn.example.com/routes/FR_Galibier_Demo.mp4'
+            const setup = (fs: any) => {
+                const session = createSession()
+                const downloadManager = { createSession: jest.fn(() => session) }
+                getBindings().path = path
+                getBindings().fs = fs
+                getBindings().downloadManager = downloadManager as any
+                service = new RouteDownloadService()
+                return downloadManager
+            }
+
+            afterEach(() => { getBindings().fs = undefined })
+
+            test('a route that lost its remote source is downloaded from the original source, not from the local file', async () => {
+                const downloadManager = setup(undefined)
+                const route = new Route({ id: 'r4', title: 'T', hasVideo: true, videoUrl: 'video:///old/FR_Galibier_Demo.mp4', originalVideoUrl: url } as any)
+                const observer = new DownloadObserver(Promise.resolve())
+
+                await service['downloadRoute'](route, './videos', observer)
+
+                expect(downloadManager.createSession).toHaveBeenCalledWith(url, 'videos/FR_Galibier_Demo.mp4')
+            })
+
+            test('a file in the download folder is taken without downloading it again', async () => {
+                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(true) })
+                const route = new Route({ id: 'r5', title: 'T', hasVideo: true, videoUrl: url } as any)
+                const observer = new DownloadObserver(Promise.resolve())
+                const emitSpy = jest.spyOn(observer, 'emit')
+
+                await service['downloadRoute'](route, './videos', observer)
+
+                expect(downloadManager.createSession).not.toHaveBeenCalled()
+                expect(emitSpy).toHaveBeenCalledWith('done', 'video://videos/FR_Galibier_Demo.mp4')
+            })
+
+            test('no file in the download folder: the video is downloaded', async () => {
+                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(false) })
+                const route = new Route({ id: 'r8', title: 'T', hasVideo: true, videoUrl: url } as any)
+
+                await service['downloadRoute'](route, './videos', new DownloadObserver(Promise.resolve()))
+
+                expect(downloadManager.createSession).toHaveBeenCalled()
+            })
+        })
+
+    })
+
+    describe('deleteIncompleteFile', () => {
+        let service: RouteDownloadService
+        const unlink = jest.fn().mockResolvedValue(undefined)
+        const route = new Route({ id: 'r9', title: 'T', hasVideo: true, videoUrl: 'https://cdn.example.com/routes/a.mp4' } as any)
+
+        beforeEach(() => {
+            getBindings().path = path
+            getBindings().fs = { unlink } as any
+            service = new RouteDownloadService()
+        })
+
+        afterEach(() => {
+            getBindings().path = undefined
+            getBindings().fs = undefined
+            getBindings().downloadManager = undefined
+            service?.reset?.()
+            unlink.mockClear()
+        })
+
+        test('removes the file of an app that writes to the target directly', async () => {
+            getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => false } as any
+
+            await service['deleteIncompleteFile'](route, './videos')
+
+            expect(unlink).toHaveBeenCalledWith('videos/a.mp4')
+        })
+
+        test('keeps the file of an app that downloads to a temporary file', async () => {
+            getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => true } as any
+
+            await service['deleteIncompleteFile'](route, './videos')
+
+            expect(unlink).not.toHaveBeenCalled()
+        })
     })
 
     // a completed/failed download was never pruned from `this.downloads` (only stopDownload()

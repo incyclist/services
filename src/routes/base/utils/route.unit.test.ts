@@ -4,7 +4,7 @@ import { IFileSystem } from "../../../api/fs";
 import heidweiher from '../../../../__tests__/data/routes/heidweiher.json'
 import { loadFile } from "../../../../__tests__/utils/loadFile";
 import { Route } from "../model/route";
-import { createFromJson, getElevationGainAt, getNextPosition, getTotalElevation, validateRoute,getRouteHash,updateSlopes, validateSlopes } from "./route";
+import { addDetails, createFromJson, getElevationGainAt, getNextPosition, getTotalElevation, validateRoute,getRouteHash,updateSlopes, validateSlopes } from "./route";
 import fs from 'fs'
 import { KWTParser } from "../parsers/kwt";
 import { parseXml } from "../../../utils";
@@ -261,4 +261,27 @@ describe( 'Route Utils',()=>{
     })
 
 
+
+    describe('addDetails',()=>{
+        const details = ():RouteApiDetail => ({ id:'r1', points:[{lat:1,lng:1,routeDistance:0,distance:0}], video:{ url:'https://cdn.example.com/a.mp4', file:'a.mp4', format:'mp4' } } as unknown as RouteApiDetail)
+
+        test('details of the server do not replace the local file of a downloaded video',()=>{
+            const route = new Route({ id:'r1', hasVideo:true, isDownloaded:true, videoUrl:'video:///videos/a.mp4' } as any)
+            const d = details()
+
+            addDetails(route,d)
+
+            expect(route.details.video.url).toBe('video:///videos/a.mp4')
+            expect(route.details.video.file).toBeUndefined()
+            expect(route.description.videoUrl).toBe('video:///videos/a.mp4')
+        })
+
+        test('details of a video that is not downloaded keep the url of the server',()=>{
+            const route = new Route({ id:'r1', hasVideo:true } as any)
+
+            addDetails(route,details())
+
+            expect(route.details.video.url).toBe('https://cdn.example.com/a.mp4')
+        })
+    })
 })

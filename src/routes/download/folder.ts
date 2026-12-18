@@ -14,3 +14,5 @@ export const getDownloadFolder = ():string|undefined => {
         return bindings.downloadManager?.getVideoDir?.()
     return useUserSettings().get('videos.directory', null) ?? undefined
 }
+
+const REMOTE_SIZE_TIMEOUT = 5000

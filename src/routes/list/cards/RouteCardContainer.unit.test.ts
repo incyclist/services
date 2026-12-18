@@ -94,6 +94,33 @@ describe('RouteCard - iOS container change', () => {
             expect(card.save).not.toHaveBeenCalled()
         })
 
+        test('a route that only has its server url in videoUrl is restored from the folder', async () => {
+            existsFile.mockResolvedValue(true)
+            const card = createCard({ originalVideoUrl: undefined, downloadUrl: undefined })
+
+            expect(card.getDownloadFileName()).toBe('DE_Arnbach.mp4')
+            expect(await card.relocateDownload(FOLDER, true)).toBe(true)
+            expect(card.getRouteDescription().isDownloaded).toBe(true)
+            expect(card.getRouteDescription().originalVideoUrl).toBe(REMOTE)
+        })
+
+        test('a route that is shared by another computer or is local is not restored from the folder', () => {
+            expect(createCard({ linkShared: true }).getDownloadFileName()).toBeUndefined()
+            expect(createCard({ isLocal: true }).getDownloadFileName()).toBeUndefined()
+        })
+
+        test('a streamed route (no download required) is restored from the folder, too', async () => {
+            existsFile.mockResolvedValue(true)
+            const card = createCard({ requiresDownload: false, originalVideoUrl: undefined, downloadUrl: undefined })
+
+            expect(await card.relocateDownload(FOLDER, true)).toBe(true)
+        })
+
+        test('getDownloadFileName: name of the file of a route that lost its download', () => {
+            expect(createCard().getDownloadFileName()).toBe('DE_Arnbach.mp4')
+            expect(createCard({ isDownloaded: true }).getDownloadFileName()).toBeUndefined()
+        })
+
         test('ignores local routes and routes without remote source', async () => {
             existsFile.mockResolvedValue(true)
 

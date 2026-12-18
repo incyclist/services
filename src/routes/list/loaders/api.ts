@@ -39,6 +39,25 @@ const ExistingAndNotUpdated = (existing: RouteInfo, descr: RouteInfo) => {
         && (!isDeleted || (isDeleted && existing.isDownloaded));
 }
 
+/**
+ * A new version of a route replaces its description with the data of the server. A video that was downloaded
+ * already stays downloaded: the local file is still there, only its source on the server might have changed.
+ */
+export const keepDownloadState = (description: RouteInfo, existing: RouteInfo):void => {
+    const local = existing.videoUrl
+    if (!existing.isDownloaded || !local || local.startsWith('http'))
+        return
+
+    // the (new) source of the video, in case the download is deleted at a later point in time
+    const remote = [description.downloadUrl, description.videoUrl, existing.originalVideoUrl].find( url => url?.startsWith('http'))
+
+    description.isDownloaded = true
+    description.videoUrl = local
+    description.originalVideoUrl = remote
+    if (!description.downloadUrl)
+        description.downloadUrl = remote
+}
+
 /** one load of the route list: all of its requests and processing run inside one job, the jobs run one after the other */
 interface LoadJob {
     observer: Observer
@@ -385,6 +404,7 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
         // not part of the API data: written by the route sharing sync, it must survive an update of the route
         if (existing.linkSources)
             description.linkSources = existing.linkSources
+        keepDownloadState(description, existing)
         items.push({route:new Route(description),added:false})
         this.logger.logEvent({message:'route updated',id:description.id,title:description.title,from:existing.version, to:description.version,ts:Date.now(), tsImported:description.tsImported})
     }

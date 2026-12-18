@@ -50,6 +50,7 @@ import { toSourceKey, toSourceLabel, validateRouteServerName, validateRouteServe
 import { ROUTE_API as ROUTE_API_KEY, DEFAULT_DOMAIN } from "../base/api/consts";
 import type { RouteServerDownloadInfo, RouteServerNameResult, RouteServerProbeResult, RouteServerUrlResult } from "../servers/types";
 import { deleteDownloadedVideo } from "../download/delete";
+import { getDownloadFolder } from "../download/folder";
 import { useContainerPaths } from "../../fileaccess/container/service";
 import { containerMigration } from "../../fileaccess/container/migration";
 
@@ -100,6 +101,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     protected sortOrder: RouteListSortOrder
     protected filtersExpanded: boolean
     protected syncInfo:  {iv?: NodeJS.Timeout, observer?: Observer} 
+    protected folderChecked = new Set<string>()
     protected currentView: 'list'|'grid'|'routes'
     protected stats
     protected isListUpdatePaused: boolean = false
@@ -2098,6 +2100,48 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         await Promise.allSettled( candidates.map( card => this.recoverDownloadState(card)) )
     }
 
+    /**
+     * Restores the download of routes that lost it (e.g. because the route was replaced by a new version of
+     * the route) while the video is still in the download folder.
+     *
+     * The folder is listed once and only routes whose video has a file in it are checked further: that is not a
+     * check per route. A route that was checked once is not checked again until the app is restarted.
+     */
+    protected async recoverDownloadsFromFolder(cards:Array<RouteCard>):Promise<void> {
+        try {
+            const folder = getDownloadFolder()
+            const fs = getBindings()?.fs
+            if (!folder || !fs?.readdir)
+                return
+
+            const names = new Set( await fs.readdir(folder) )
+            const candidates = cards.filter( card => {
+                const id = card?.getId()
+                const name = card?.getDownloadFileName()
+                if (!name || !names.has(name) || this.folderChecked.has(id))
+                    return false
+                this.folderChecked.add(id)
+                return true
+            })
+
+            this.logEvent({message:'recover downloads from folder', files:names.size, candidates:candidates.length})
+            await Promise.allSettled( candidates.map( card => this.relocateDownload(card,folder)) )
+        }
+        catch(err:any) {
+            this.logError(err,'recoverDownloadsFromFolder')
+        }
+    }
+
+    protected async relocateDownload(card:RouteCard, folder:string):Promise<void> {
+        try {
+            if (await card.relocateDownload(folder,true))
+                this.logEvent({message:'preload route updated', route:card.getRouteDescription().title, reason:'download recovered from folder'})
+        }
+        catch(err:any) {
+            this.logError(err,'relocateDownload')
+        }
+    }
+
     protected async recoverDownloadState(card:RouteCard):Promise<void> {
         try {
             if (!card.getRouteData()) {
@@ -2181,6 +2225,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         
         await Promise.allSettled( promises)
         await this.recoverDownloadStates(cards)
+        await this.recoverDownloadsFromFolder(cards)
 
     }
 
