@@ -32,7 +32,6 @@ import { usePreviewStore } from "../../previews/store";
 import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
-import { checkDownload } from "../../download/folder";
 import { useContainerPaths } from "../../../fileaccess/container/service";
 import { trimTrailingSlashes } from "../../../utils/string";
 
@@ -316,13 +315,14 @@ export class RouteCard extends BaseCard implements Card<Route> {
      * remote video is still in the download folder
      *
      * @param folder the app's download folder
-     * @param verify only take the file if it has the size of the video on the server
+     * @param anySource also restore routes that only have the url of the video on the server (e.g. a route that was
+     * replaced by a new version of the route), not only routes that remember the source of their download
      * @returns true if the download has been restored
      */
-    async relocateDownload(folder:string, verify:boolean=false):Promise<boolean> {
+    async relocateDownload(folder:string, anySource:boolean=false):Promise<boolean> {
         const fs = getBindings()?.fs
-        const remote = verify ? this.getFolderSource() : this.getRemoteSource()
-        if (!fs || !folder || !remote || (!verify && !this.isRecoveryCandidate()))
+        const remote = anySource ? this.getFolderSource() : this.getRemoteSource()
+        if (!fs || !folder || !remote || (!anySource && !this.isRecoveryCandidate()))
             return false
 
         const name = this.fileNameOf(remote)
@@ -332,13 +332,6 @@ export class RouteCard extends BaseCard implements Card<Route> {
         const path = `${trimTrailingSlashes(folder)}/${name}`
         if (!(await fs.existsFile(path)))
             return false
-        if (verify) {
-            const check = await checkDownload(path, remote)
-            if (!check.complete) {
-                getRouteList().logEvent({message:'download not recovered', route:this.getRouteDescription().title, ...check})
-                return false
-            }
-        }
 
         const descr = this.getRouteDescription()
         if (!this.getRouteData())

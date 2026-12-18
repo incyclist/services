@@ -100,7 +100,6 @@ describe('RouteDownloadService', () => {
                 service = new RouteDownloadService()
                 return downloadManager
             }
-            const head = (size?: string) => jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: { get: () => size ?? null } } as any)
 
             afterEach(() => { getBindings().fs = undefined })
 
@@ -114,9 +113,8 @@ describe('RouteDownloadService', () => {
                 expect(downloadManager.createSession).toHaveBeenCalledWith(url, 'videos/FR_Galibier_Demo.mp4')
             })
 
-            test('a complete file in the download folder is taken without downloading it again', async () => {
-                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(true), stat: jest.fn().mockResolvedValue({ size: 1000 }) })
-                head('1000')
+            test('a file in the download folder is taken without downloading it again', async () => {
+                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(true) })
                 const route = new Route({ id: 'r5', title: 'T', hasVideo: true, videoUrl: url } as any)
                 const observer = new DownloadObserver(Promise.resolve())
                 const emitSpy = jest.spyOn(observer, 'emit')
@@ -127,28 +125,8 @@ describe('RouteDownloadService', () => {
                 expect(emitSpy).toHaveBeenCalledWith('done', 'video://videos/FR_Galibier_Demo.mp4')
             })
 
-            test('a partial file in the download folder is downloaded again', async () => {
-                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(true), stat: jest.fn().mockResolvedValue({ size: 400 }) })
-                head('1000')
-                const route = new Route({ id: 'r6', title: 'T', hasVideo: true, videoUrl: url } as any)
-
-                await service['downloadRoute'](route, './videos', new DownloadObserver(Promise.resolve()))
-
-                expect(downloadManager.createSession).toHaveBeenCalled()
-            })
-
-            test('a file is downloaded again if the size on the server is unknown', async () => {
-                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(true), stat: jest.fn().mockResolvedValue({ size: 1000 }) })
-                jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'))
-                const route = new Route({ id: 'r7', title: 'T', hasVideo: true, videoUrl: url } as any)
-
-                await service['downloadRoute'](route, './videos', new DownloadObserver(Promise.resolve()))
-
-                expect(downloadManager.createSession).toHaveBeenCalled()
-            })
-
             test('no file in the download folder: the video is downloaded', async () => {
-                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(false), stat: jest.fn() })
+                const downloadManager = setup({ existsFile: jest.fn().mockResolvedValue(false) })
                 const route = new Route({ id: 'r8', title: 'T', hasVideo: true, videoUrl: url } as any)
 
                 await service['downloadRoute'](route, './videos', new DownloadObserver(Promise.resolve()))

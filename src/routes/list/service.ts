@@ -2102,7 +2102,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
     /**
      * Restores the download of routes that lost it (e.g. because the route was replaced by a new version of
-     * the route) while the complete video is still in the download folder.
+     * the route) while the video is still in the download folder.
      *
      * The folder is listed once and only routes whose video has a file in it are checked further: that is not a
      * check per route. A route that was checked once is not checked again until the app is restarted.

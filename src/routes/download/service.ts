@@ -7,7 +7,6 @@ import { Route } from "../base/model/route";
 import { buildVideoUrl } from "../base/parsers/utils";
 import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
-import { isCompleteDownload } from "./folder";
 import { DownloadObserver } from "./types";
 
 const isRemote = (url?:string):url is string => !!url?.startsWith('http')
@@ -200,7 +199,7 @@ export class RouteDownloadService extends IncyclistService {
             
             const {id,title} = route.description;
 
-            if (await isCompleteDownload(file,url)) {
+            if (await this.fileExists(file)) {
                 const localUrl = buildVideoUrl(file)
                 this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
                 observer.emit('done', localUrl)
@@ -253,6 +252,19 @@ export class RouteDownloadService extends IncyclistService {
     protected getRemoteUrl(route:Route):string|undefined {
         const descr = route?.description
         return [descr?.downloadUrl, descr?.originalVideoUrl, descr?.videoUrl].find(isRemote)
+    }
+
+    /**
+     * A file in the download folder is a finished download, as a download that fails or is stopped removes its file.
+     * It is taken instead of downloading it again, e.g. if the route lost the link to it.
+     */
+    protected async fileExists(file:string):Promise<boolean> {
+        try {
+            return !!(await getBindings()?.fs?.existsFile(file))
+        }
+        catch {
+            return false
+        }
     }
 
     protected async restoreFromRepo(route:Route) {
