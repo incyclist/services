@@ -2124,6 +2124,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                 return true
             })
 
+            this.logEvent({message:'recover downloads from folder', files:names.size, candidates:candidates.length})
             await Promise.allSettled( candidates.map( card => this.relocateDownload(card,folder)) )
         }
         catch(err:any) {

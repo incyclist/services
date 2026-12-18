@@ -131,6 +131,23 @@ describe('RouteCard - iOS container change', () => {
             })
         })
 
+        test('a route that only has its server url in videoUrl is restored from the folder', async () => {
+            getBindings().fs = { existsFile, stat: jest.fn().mockResolvedValue({ size: 5000 }) } as any
+            existsFile.mockResolvedValue(true)
+            jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: { get: () => '5000' } } as any)
+            const card = createCard({ originalVideoUrl: undefined, downloadUrl: undefined })
+
+            expect(card.getDownloadFileName()).toBe('DE_Arnbach.mp4')
+            expect(await card.relocateDownload(FOLDER, true)).toBe(true)
+            expect(card.getRouteDescription().isDownloaded).toBe(true)
+            expect(card.getRouteDescription().originalVideoUrl).toBe(REMOTE)
+        })
+
+        test('a route that is not meant to be downloaded is not restored from the folder', () => {
+            expect(createCard({ requiresDownload: false }).getDownloadFileName()).toBeUndefined()
+            expect(createCard({ linkShared: true }).getDownloadFileName()).toBeUndefined()
+        })
+
         test('getDownloadFileName: name of the file of a route that lost its download', () => {
             expect(createCard().getDownloadFileName()).toBe('DE_Arnbach.mp4')
             expect(createCard({ isDownloaded: true }).getDownloadFileName()).toBeUndefined()

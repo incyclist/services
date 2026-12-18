@@ -321,8 +321,8 @@ export class RouteCard extends BaseCard implements Card<Route> {
      */
     async relocateDownload(folder:string, verify:boolean=false):Promise<boolean> {
         const fs = getBindings()?.fs
-        const remote = this.getRemoteSource()
-        if (!fs || !folder || !remote || !this.isRecoveryCandidate())
+        const remote = verify ? this.getFolderSource() : this.getRemoteSource()
+        if (!fs || !folder || !remote || (!verify && !this.isRecoveryCandidate()))
             return false
 
         const name = this.fileNameOf(remote)
@@ -332,8 +332,10 @@ export class RouteCard extends BaseCard implements Card<Route> {
         const path = `${trimTrailingSlashes(folder)}/${name}`
         if (!(await fs.existsFile(path)))
             return false
-        if (verify && !(await isCompleteDownload(path, remote)))
+        if (verify && !(await isCompleteDownload(path, remote))) {
+            getRouteList().logEvent({message:'download not recovered', route:this.getRouteDescription().title, reason:'file is not the complete video'})
             return false
+        }
 
         const descr = this.getRouteDescription()
         if (!this.getRouteData())
@@ -361,8 +363,19 @@ export class RouteCard extends BaseCard implements Card<Route> {
      * @returns the name of the file that a download of this route is stored as, if the route could have lost its download
      */
     getDownloadFileName():string|undefined {
-        const remote = this.isRecoveryCandidate() ? this.getRemoteSource() : undefined
+        const remote = this.getFolderSource()
         return remote ? this.fileNameOf(remote) : undefined
+    }
+
+    /**
+     * The server source of a route that could have lost its download. Unlike `getRemoteSource()` this also
+     * looks at `videoUrl`: a route that was replaced by a new version of the route has nothing else left.
+     */
+    protected getFolderSource():string|undefined {
+        const descr = this.getRouteDescription()
+        if (!descr?.hasVideo || descr.isLocal || descr.isDownloaded || descr.linkShared || descr.requiresDownload===false)
+            return undefined
+        return [descr.downloadUrl, descr.originalVideoUrl, descr.videoUrl].find( url => url?.startsWith('http'))
     }
 
     protected getRemoteSource():string|undefined {
