@@ -121,6 +121,7 @@ describe('RouteCard - iOS container change', () => {
                 expect(await card.relocateDownload(FOLDER, true)).toBe(false)
                 expect(card.getRouteDescription().isDownloaded).toBe(false)
                 expect(card.save).not.toHaveBeenCalled()
+                expect(routeList.logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'download not recovered', reason: 'size-mismatch', localSize: 2000, remoteSize: 5000 }))
             })
 
             test('leaves the file alone if the server does not tell the size', async () => {
@@ -128,6 +129,15 @@ describe('RouteCard - iOS container change', () => {
                 head(null)
 
                 expect(await createCard().relocateDownload(FOLDER, true)).toBe(false)
+                expect(routeList.logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'download not recovered', reason: 'remote-size-unknown' }))
+            })
+
+            test('names the reason if the server answers with an error', async () => {
+                stat.mockResolvedValue({ size: 5000 })
+                jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false, status: 403, headers: { get: () => null } } as any)
+
+                expect(await createCard().relocateDownload(FOLDER, true)).toBe(false)
+                expect(routeList.logEvent).toHaveBeenCalledWith(expect.objectContaining({ reason: 'http-403' }))
             })
         })
 
@@ -143,9 +153,18 @@ describe('RouteCard - iOS container change', () => {
             expect(card.getRouteDescription().originalVideoUrl).toBe(REMOTE)
         })
 
-        test('a route that is not meant to be downloaded is not restored from the folder', () => {
-            expect(createCard({ requiresDownload: false }).getDownloadFileName()).toBeUndefined()
+        test('a route that is shared by another computer or is local is not restored from the folder', () => {
             expect(createCard({ linkShared: true }).getDownloadFileName()).toBeUndefined()
+            expect(createCard({ isLocal: true }).getDownloadFileName()).toBeUndefined()
+        })
+
+        test('a streamed route (no download required) is restored from the folder, too', async () => {
+            getBindings().fs = { existsFile, stat: jest.fn().mockResolvedValue({ size: 5000 }) } as any
+            existsFile.mockResolvedValue(true)
+            jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: { get: () => '5000' } } as any)
+            const card = createCard({ requiresDownload: false, originalVideoUrl: undefined, downloadUrl: undefined })
+
+            expect(await card.relocateDownload(FOLDER, true)).toBe(true)
         })
 
         test('getDownloadFileName: name of the file of a route that lost its download', () => {

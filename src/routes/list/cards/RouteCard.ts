@@ -32,7 +32,7 @@ import { usePreviewStore } from "../../previews/store";
 import { useRouteShapeStore } from "../../shapes/store";
 import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
-import { isCompleteDownload } from "../../download/folder";
+import { checkDownload } from "../../download/folder";
 import { useContainerPaths } from "../../../fileaccess/container/service";
 import { trimTrailingSlashes } from "../../../utils/string";
 
@@ -332,9 +332,12 @@ export class RouteCard extends BaseCard implements Card<Route> {
         const path = `${trimTrailingSlashes(folder)}/${name}`
         if (!(await fs.existsFile(path)))
             return false
-        if (verify && !(await isCompleteDownload(path, remote))) {
-            getRouteList().logEvent({message:'download not recovered', route:this.getRouteDescription().title, reason:'file is not the complete video'})
-            return false
+        if (verify) {
+            const check = await checkDownload(path, remote)
+            if (!check.complete) {
+                getRouteList().logEvent({message:'download not recovered', route:this.getRouteDescription().title, ...check})
+                return false
+            }
         }
 
         const descr = this.getRouteDescription()
@@ -373,7 +376,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
      */
     protected getFolderSource():string|undefined {
         const descr = this.getRouteDescription()
-        if (!descr?.hasVideo || descr.isLocal || descr.isDownloaded || descr.linkShared || descr.requiresDownload===false)
+        if (!descr?.hasVideo || descr.isLocal || descr.isDownloaded || descr.linkShared)
             return undefined
         return [descr.downloadUrl, descr.originalVideoUrl, descr.videoUrl].find( url => url?.startsWith('http'))
     }

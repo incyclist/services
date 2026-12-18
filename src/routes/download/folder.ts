@@ -17,14 +17,27 @@ export const getDownloadFolder = ():string|undefined => {
 
 const REMOTE_SIZE_TIMEOUT = 5000
 
-/** size of a video on the server, `undefined` if the server does not tell */
-const getRemoteSize = async (url:string):Promise<number|undefined> => {
-    const res = await fetch(url, { method:'HEAD', signal:AbortSignal.timeout(REMOTE_SIZE_TIMEOUT) })
-    if (!res.ok)
-        return undefined
+/** outcome of the check of a file in the download folder; the reason is set if the file cannot be taken */
+export type DownloadCheck = { complete:boolean, reason?:string, localSize?:number, remoteSize?:number }
 
-    const size = Number(res.headers.get('content-length'))
-    return Number.isNaN(size) ? undefined : size
+/** size of a video on the server: the size, or the reason why it is not known */
+const getRemoteSize = async (url:string):Promise<{size?:number, reason?:string}> => {
+    const controller = new AbortController()
+    const timer = setTimeout( ()=>controller.abort(), REMOTE_SIZE_TIMEOUT)
+    try {
+        const res = await fetch(url, { method:'HEAD', signal:controller.signal })
+        if (!res.ok)
+            return { reason:`http-${res.status}` }
+
+        const size = Number(res.headers.get('content-length'))
+        return size>0 ? { size } : { reason:'remote-size-unknown' }
+    }
+    catch {
+        return { reason:'remote-size-unavailable' }
+    }
+    finally {
+        clearTimeout(timer)
+    }
 }
 
 /**
@@ -33,22 +46,27 @@ const getRemoteSize = async (url:string):Promise<number|undefined> => {
  *
  * @param file path of the file
  * @param url url of the video on the server
- * @returns `false` if the file does not exist, is smaller than the video or if one of the sizes is not known
+ * @returns whether the file is complete and, if it is not, why it cannot be taken
  */
-export const isCompleteDownload = async (file:string, url:string):Promise<boolean> => {
+export const checkDownload = async (file:string, url:string):Promise<DownloadCheck> => {
     try {
         const fs = getBindings()?.fs
-        if (!fs?.stat || !(await fs.existsFile(file)))
-            return false
+        if (!fs?.stat)
+            return { complete:false, reason:'no-stat' }
+        if (!(await fs.existsFile(file)))
+            return { complete:false, reason:'no-file' }
 
-        const remoteSize = await getRemoteSize(url)
+        const { size:remoteSize, reason } = await getRemoteSize(url)
         if (!remoteSize)
-            return false
+            return { complete:false, reason }
 
-        const local = await fs.stat(file)
-        return local?.size===remoteSize
+        const localSize = (await fs.stat(file))?.size
+        return localSize===remoteSize ? { complete:true } : { complete:false, reason:'size-mismatch', localSize, remoteSize }
     }
     catch {
-        return false
+        return { complete:false, reason:'check-failed' }
     }
 }
+
+/** @returns `true` if the file is the complete video, see {@link checkDownload} */
+export const isCompleteDownload = async (file:string, url:string):Promise<boolean> => (await checkDownload(file,url)).complete
