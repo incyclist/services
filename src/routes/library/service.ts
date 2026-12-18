@@ -490,11 +490,14 @@ export class RouteLibraryScannerService extends IncyclistService {
         const folderUri = dir.endsWith(delimiter) ? dir.slice(0, -delimiter.length) : dir
 
         let listing: ScanEntry[]|null = null
+        let accessFailed: boolean
         try {
             listing = await this.listEntries(folderUri)
+            accessFailed = !listing
         }
         catch(err) {
-            this.logError(err as Error, 'locateRouteFile')
+            accessFailed = this.isUnreadableFolderError(err)
+            this.logError(err as Error, 'locateRouteFile', { code: (err as {code?: string})?.code })
         }
 
         // a names-only listing is not probed: only the file names are needed here
@@ -504,8 +507,11 @@ export class RouteLibraryScannerService extends IncyclistService {
 
         const base = fileInfo.base ?? fileInfo.name
         const controlFile = base ? (files.find(f => f.name===base) ?? files.find(f => f.uri?.includes(base))) : undefined
-        if (!controlFile)
+        if (!controlFile) {
+            if (accessFailed && base)
+                throw new RouteImportError(`Could not access ${base}`, 'READ_FAILED')
             throw new RouteImportError('no file found', 'READ_FAILED')
+        }
 
         const baseName = this.getBaseName(controlFile.name)
         const missingExt = this.findMissingCompanion(parsers, ext, baseName, files)

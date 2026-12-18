@@ -42,6 +42,34 @@ describe('WorkoutsApiLoader',()=>{
             expect(workouts.length).toBe(3)
             
         },6000)
+
+        test('failed request: emits done and releases the observer so a later load retries',async ()=>{
+            const api = new IncyclistWorkoutsApi()
+            api.getWorkouts = jest.fn().mockResolvedValue(undefined)
+
+            const loader = new WorkoutsApiLoader()
+            const observer = loader.load()
+            const added = jest.fn()
+            observer.on('workout.added', added)
+            await new Promise( done=> observer.on('done', done))
+
+            expect(added).not.toHaveBeenCalled()
+            await new Promise( done=> setTimeout(done,10))
+
+            api.getWorkouts = jest.fn().mockResolvedValue(testData)
+            const second = loader.load()
+            expect(second).not.toBe(observer)
+            await new Promise( done=> second.on('done', done))
+        })
+
+        test('rejected request: emits done',async ()=>{
+            const api = new IncyclistWorkoutsApi()
+            api.getWorkouts = jest.fn().mockRejectedValue(new Error('offline'))
+
+            const loader = new WorkoutsApiLoader()
+            const observer = loader.load()
+            await new Promise( done=> observer.on('done', done))
+        })
     })
 
 })
