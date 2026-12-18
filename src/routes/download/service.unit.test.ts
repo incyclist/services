@@ -152,13 +152,12 @@ describe('RouteDownloadService', () => {
             getBindings().path = undefined
             getBindings().fs = undefined
             getBindings().downloadManager = undefined
-            getBindings().appInfo = undefined
             service?.reset?.()
             unlink.mockClear()
         })
 
         test('removes the file of an app that writes to the target directly', async () => {
-            getBindings().downloadManager = { createSession: jest.fn() } as any
+            getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => false } as any
 
             await service['deleteIncompleteFile'](route, './videos')
 
@@ -167,15 +166,6 @@ describe('RouteDownloadService', () => {
 
         test('keeps the file of an app that downloads to a temporary file', async () => {
             getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => true } as any
-
-            await service['deleteIncompleteFile'](route, './videos')
-
-            expect(unlink).not.toHaveBeenCalled()
-        })
-
-        test('keeps the file on mobile', async () => {
-            getBindings().appInfo = { getChannel: () => 'mobile' } as any
-            getBindings().downloadManager = { createSession: jest.fn() } as any
 
             await service['deleteIncompleteFile'](route, './videos')
 

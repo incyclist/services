@@ -73,7 +73,7 @@ export class RouteDownloadService extends IncyclistService {
     protected async deleteIncompleteFile(route:Route, videoDir:string) {
         // the download is written to a temporary file, which the download manager removes itself. The file of the
         // target can only be a video that was downloaded before, and must stay.
-        if (this.usesPartFile())
+        if (this.getBindings()?.downloadManager?.hasPartFile())
             return
 
         const {file} = await this.getDownloadFileName(route,videoDir)
@@ -87,15 +87,6 @@ export class RouteDownloadService extends IncyclistService {
             }
 
         }
-    }
-
-    /**
-     * Mobile always downloads to a temporary file. On the desktop that depends on the version of the app (the
-     * UI can run against an older app, which writes to the target directly).
-     */
-    protected usesPartFile():boolean {
-        const bindings = this.getBindings()
-        return bindings?.appInfo?.getChannel?.()==='mobile' || !!bindings?.downloadManager?.hasPartFile?.()
     }
 
     protected getObserver(route:Route) {
