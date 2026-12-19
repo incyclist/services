@@ -135,6 +135,19 @@ import { useDeviceConfiguration, initUserSettings } from 'incyclist-services'
 Every module re-exports its public surface through `src/index.ts`. **When adding a new
 export, register it there.** Anything not exported from `src/index.ts` is internal.
 
+### Measuring durations
+
+The system clock can change during a ride (a laptop without a working RTC battery syncing its time,
+manual changes, ...). Anything that measures a duration or a timeout (distance from speed and time,
+ride/workout time, pause time, inactivity and health timeouts) must use `ClockService.getElapsedMs()`,
+never differences of `Date.now()`. A service that measures durations extends `TimeAwareService`
+(instead of `IncyclistService`) and uses `this.now()` / `this.msSince(ts)`. `Date.now()` stays for
+timestamps that are stored or shown, and for ids. `incyclist-devices` cannot use the `ClockService`
+(it sits below this library), its own timers are not protected.
+
+In tests, inject `{ getElapsedMs: () => Date.now() }` as `'Clock'` to let the clock follow the faked
+system time, or a mock with its own counter to simulate a change of the system clock.
+
 ### Observer pattern for async operations
 
 Long-running operations return an `Observer` that callers chain:

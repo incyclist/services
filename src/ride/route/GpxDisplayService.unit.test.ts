@@ -45,6 +45,7 @@ describe('GpxDisplayService', () => {
             getStartSettings: jest.fn().mockReturnValue(options.startSettings??defaultStartSettings)
         }
         Inject('RouteList', mockRouteList)
+        Inject('Clock', { getElapsedMs: ()=>Date.now() })  // follows the (faked) system time
 
         mockActiveRides = {
             get: jest.fn().mockReturnValue(options.activeRides??[]),

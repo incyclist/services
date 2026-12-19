@@ -6,9 +6,9 @@ import clone from "../../utils/clone";
 import { useUserSettings } from "../../settings";
 import { getLegacyInterface } from "../../utils/logging";
 import { AdapterFactory, CyclingMode, DeviceData, DeviceProperties, DeviceSettings, ICyclingMode, IncyclistCapability, IncyclistDeviceAdapter, IncyclistInterface, InterfaceFactory, ITrainer, ModeReplacedInfo, SerialIncyclistDevice, Sport, UpdateRequest } from "incyclist-devices";
-import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators/Injection";
+import { TimeAwareService } from "../../clock";
 import { Route } from "../../routes/base/model/route";
 import { useGoogleMaps } from "../../apps";
 import { RouteApiDetail } from "../../routes/base/api/types";
@@ -46,7 +46,7 @@ type DuplicateInfo = {
  * 
  */
 @Singleton
-export class DeviceRideService  extends IncyclistService{
+export class DeviceRideService  extends TimeAwareService{
 
     protected initizialized: boolean
     protected adapters:AdapterRideInfo[]
@@ -943,13 +943,13 @@ export class DeviceRideService  extends IncyclistService{
     startHealthCheck(ai: AdapterRideInfo) {
 
         this.updateOnDatahandler(ai);
-        this.setLastDataTS(ai,Date.now())
+        this.setLastDataTS(ai,this.now())
 
         const check = ()=> {
             if (!ai.ivToCheck) // I have no clue why this is needed, but removing it would cause the check() function to be executed after the interval has been cleared
                 return;
             
-            const tsNow = Date.now()
+            const tsNow = this.now()
             const tsLastData =this.getLastDataTS(ai)
 
             const isPaused = ai.adapter.isPaused()
@@ -979,7 +979,7 @@ export class DeviceRideService  extends IncyclistService{
             // would only interrupt it. If there is still no data once it has ended, the next check triggers the restart
             if (ai.isHealthy && (isAmber || isRed) && !ai.adapter.isReconnecting?.()) {
                 ai.isHealthy = false;
-                this.logEvent({message:'device unhealthy', device:ai.adapter.getUniqueName(), udid:ai.udid, noDataSince: (tsNow-tsLastData), tsLastData:new Date(tsLastData).toISOString()  })
+                this.logEvent({message:'device unhealthy', device:ai.adapter.getUniqueName(), udid:ai.udid, noDataSince: (tsNow-tsLastData), tsLastData:this.toWallClock(tsLastData)  })
                 this.prepareReconnect(ai).catch( err=>{ this.logError(err,'startHealthCheck') })
             }
             else if (!ai.isHealthy && !isAmber && !isRed) {               
@@ -1048,8 +1048,8 @@ export class DeviceRideService  extends IncyclistService{
 
     async prepareReconnect(unhealthy:AdapterRideInfo) {
         const tsLastData =this.getLastDataTS(unhealthy)
-        const tsLastDataStr = new Date(tsLastData).toISOString()
-        const tsNow = Date.now()
+        const tsLastDataStr = this.toWallClock(tsLastData)
+        const tsNow = this.now()
 
         this.logEvent({message:'prepareReconnect', device:unhealthy.adapter.getUniqueName(), udid:unhealthy.udid, noDataSince: (tsNow-tsLastData), tsLastData:tsLastDataStr, isRestarting: unhealthy.isRestarting  })
 
@@ -1313,7 +1313,7 @@ export class DeviceRideService  extends IncyclistService{
             success = await this.restartWithTimeout(unhealthy);
             if (success) {
                 this.logEvent({message:'device healthy', device:unhealthy.adapter.getUniqueName(), udid:unhealthy.udid })
-                unhealthy.tsLastData = Date.now()
+                unhealthy.tsLastData = this.now()
             }
         }
         catch (err) {
@@ -1447,7 +1447,7 @@ export class DeviceRideService  extends IncyclistService{
             return false
         }
 
-        const tsStart = Date.now()
+        const tsStart = this.now()
         const retryAttempt = (this.retryCounts.get(udid) ?? 0) + 1
         this.retryCounts.set(udid, retryAttempt)
 
@@ -1471,7 +1471,7 @@ export class DeviceRideService  extends IncyclistService{
             device: ai.adapter.getUniqueName(),
             deviceRole: ai.isControl ? 'trainer' : 'sensor',
             retryResult,
-            retryDurationMs: Date.now()-tsStart,
+            retryDurationMs: this.now()-tsStart,
             retryAttempt,
             retryTrigger: options?.trigger ?? 'user'
         })
@@ -1791,7 +1791,7 @@ export class DeviceRideService  extends IncyclistService{
 
     protected pauseAdapters(adapters:AdapterRideInfo[]):void {
         adapters?.forEach(ai=> {
-            ai.tsLastData = Date.now()
+            ai.tsLastData = this.now()
             ai.adapter.pause()
             this.unsubscribeDeviceEvents(ai.adapter)
             this.stopHealthCheck(ai)
@@ -1929,9 +1929,10 @@ export class DeviceRideService  extends IncyclistService{
 
     }
 
-    protected registerData(adapterInfo: AdapterRideInfo,data:DeviceData) {
+    protected registerData(adapterInfo: AdapterRideInfo,_data:DeviceData) {
         const udid = adapterInfo.udid
-        this.lastDataInfo[udid] = data.timestamp??Date.now()
+        // the timestamp provided by the device is wall-clock time, which can not be compared with the clock service
+        this.lastDataInfo[udid] = this.now()
     }
     protected getLastDataTS(adapterInfo: AdapterRideInfo) {
         const udid = adapterInfo.udid
@@ -2028,7 +2029,7 @@ export class DeviceRideService  extends IncyclistService{
         const adapters = this.getRideAdapters()??[];
         const targets = adapters.filter( ai =>  ai?.adapter?.isControllable() && ai?.adapter?.isStarted() &&  !ai.adapter?.isStopped())
 
-        const tsStart = Date.now()
+        const tsStart = this.now()
 
         if (!request.targetPower) {
             if ( request.minPower===request.maxPower) {
@@ -2058,7 +2059,7 @@ export class DeviceRideService  extends IncyclistService{
 
                 this.emit('gear-change', this.data.gearStr)
             }
-            this.logEvent({message:'gear change confirmed',gear:gearStr, duration:Date.now()-tsStart})
+            this.logEvent({message:'gear change confirmed',gear:gearStr, duration:this.now()-tsStart})
         }
         this.promiseSendUpdate = undefined        
     }
@@ -2418,6 +2419,13 @@ export class DeviceRideService  extends IncyclistService{
         }
     }
 
+
+    /**
+     * Converts a timestamp of the clock service into the (current) wall-clock time, for logging only
+     */
+    protected toWallClock(ts:number):string {
+        return new Date(Date.now()-(this.now()-ts)).toISOString()
+    }
 
     @Injectable
     protected getDeviceConfiguration() {

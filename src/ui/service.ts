@@ -20,6 +20,7 @@ import { IncyclistPageService } from "../base/pages";
 import { waitNextTick } from "../utils";
 import { sleep } from "../utils/sleep";
 import { useLocalLinkClient } from "../link/client/service";
+import { useClock } from "../clock";
 
 const BACKGROUND_PAUSE_TIMEOUT_MS = 300000
 
@@ -96,6 +97,7 @@ export class UserInterfaceServcie extends IncyclistService {
             this.initUser()
             this.initLogging()
             this.logEvent( {message:'App mounted', channel:platform });
+            this.initClock()
 
             this.createUserStats()
             // after createUserStats(): that is where a fresh install is marked as new
@@ -472,6 +474,19 @@ export class UserInterfaceServcie extends IncyclistService {
         if (uuid === null || uuid === 'undefined' || uuid === 'reset') {
             uuid = generateUUID();
             this.getUserSettings().set('uuid', uuid);
+        }
+    }
+
+    /**
+     * Starts the clock service, so that its time base is the app launch (and it is not created by the first ride).
+     * Must run after the logging was initialized, so that its init message is logged.
+     */
+    protected initClock() {
+        try {
+            useClock()
+        }
+        catch(err) {
+            this.logError(err,'initClock')
         }
     }
 

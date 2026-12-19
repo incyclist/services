@@ -1,8 +1,8 @@
 import { ActivityDetails, ActivityUser } from "../../activities/base/model";
 import { useActivityRide } from "../../activities/ride/service";
-import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators";
+import { TimeAwareService } from "../../clock";
 import { Segment, Step, useWorkoutList, useWorkoutRide, Workout } from "../../workouts";
 import { useRouteList } from "../../routes";
 import { Route } from "../../routes/base/model/route";
@@ -42,7 +42,7 @@ const CANCEL_DEVICE_STOP_TIMEOUT = 5000
 type StartSlowCause = 'devices' | 'content' | 'convert-stall' | 'streetview'
 
 @Singleton
-export class RideDisplayService extends IncyclistService implements ICurrentRideService {
+export class RideDisplayService extends TimeAwareService implements ICurrentRideService {
 
     protected observer: Observer
     protected type: RideType
@@ -316,7 +316,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
 
             this.logDeviceButton('Ignore device', device)
 
-            this.ignoredDevices.set(udid, Date.now())
+            this.ignoredDevices.set(udid, this.now())
             this.clearStartTimer(this.getDeviceTimerKey(udid))
             this.deviceAttempts.delete(udid)
             this.checkStartStatus()
@@ -1595,7 +1595,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
             return
 
         const device = this.deviceInfo?.find( d=> d.udid===udid)
-        this.logEvent({ message:'ignored sensor connected', device:device?.name, ignoredForMs: Date.now()-ts, afterStart: this.state!=='Starting' })
+        this.logEvent({ message:'ignored sensor connected', device:device?.name, ignoredForMs: this.now()-ts, afterStart: this.state!=='Starting' })
     }
 
     protected enforceSimulator() {
@@ -1923,7 +1923,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     }
 
     protected getStartElapsed():number {
-        return Date.now() - (this.tsStart ?? Date.now())
+        return this.now() - (this.tsStart ?? this.now())
     }
 
     protected getMissingSensors():CurrentRideDeviceInfo[] {
@@ -1932,7 +1932,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
 
     protected resetStartTracking() {
         this.clearStartTimers()
-        this.tsStart = Date.now()
+        this.tsStart = this.now()
         this.reportedPhase = undefined
         this.pendingPhase = undefined
         this.slowFlags = { devices:false, content:false, stall:false }

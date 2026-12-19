@@ -136,7 +136,7 @@ export class GpxDisplayService extends RouteDisplayService {
 
     protected initView() {
         try {
-            this.tsInit = Date.now()
+            this.tsInit = this.now()
             this.restrictionEvaluated = false
 
             const rideView = this.getRideView()
@@ -623,7 +623,7 @@ export class GpxDisplayService extends RouteDisplayService {
             this.setSvHasCoverage(true)
             this.mapLoaded = true
             this.resolveStreetViewStart('loaded')
-            this.tsLastSVEvent = Date.now()
+            this.tsLastSVEvent = this.now()
         }
         else if (event==='NoPanorama') {
             this.onNoPanorama(data)
@@ -638,7 +638,7 @@ export class GpxDisplayService extends RouteDisplayService {
             this.onPovChanged()
         }
         else if ( event==='status_changed' || event==='position_changed') {
-            this.tsLastSVEvent = Date.now()
+            this.tsLastSVEvent = this.now()
         }
 
     }
@@ -671,7 +671,7 @@ export class GpxDisplayService extends RouteDisplayService {
 
     protected onPanoChanged(panorama:string) {
         this.logEvent({message:'street view panorama changed', panorama})
-        this.tsLastSVEvent = Date.now()
+        this.tsLastSVEvent = this.now()
         this.setSvHasCoverage(true)
 
         // Mobile has no 'pov_changed' equivalent, so the round-trip measurement that feeds the
@@ -684,12 +684,12 @@ export class GpxDisplayService extends RouteDisplayService {
 
     protected onPovChanged() {
         if (!this.tsLastPovChanged) {
-            this.tsLastPovChanged = Date.now()
+            this.tsLastPovChanged = this.now()
             return
         }
 
-        this.tsLastPovChanged = Date.now()
-        this.tsLastSVEvent = Date.now()
+        this.tsLastPovChanged = this.now()
+        this.tsLastSVEvent = this.now()
 
         this.clearPovTimeout()
         this.povTimeout = setTimeout(() => {
@@ -714,7 +714,7 @@ export class GpxDisplayService extends RouteDisplayService {
         if (!this.tsPrevSVUpdate)
             return
 
-        const duration = Date.now()-this.tsPrevSVUpdate
+        const duration = this.now()-this.tsPrevSVUpdate
         if (duration<=250)
             return
 
@@ -738,7 +738,7 @@ export class GpxDisplayService extends RouteDisplayService {
 
         this.svReleased = true
         this.svInitTrigger = trigger
-        this.tsSvReleased = Date.now()
+        this.tsSvReleased = this.now()
 
         const svInitDelay = this.tsSvReleased - (this.tsInit ?? this.tsSvReleased)
         this.logEvent({message:'streetview init released', svInitTrigger:trigger, svInitDelay})
@@ -860,7 +860,7 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     protected getSvElapsed() {
-        return Date.now() - (this.tsSvReleased ?? this.tsInit ?? Date.now())
+        return this.now() - (this.tsSvReleased ?? this.tsInit ?? this.now())
     }
 
     /**
@@ -982,7 +982,7 @@ export class GpxDisplayService extends RouteDisplayService {
         const rideView = this.getRideView()
 
         if (rideView==='sv') {
-            const sincePrev = Date.now()-(this.tsPrevSVUpdate??0)
+            const sincePrev = this.msSince(this.tsPrevSVUpdate)
             if (sincePrev>this.getStreetViewUpdateDelay()-25) {
 
                 if (this.povTimeout) {
@@ -994,8 +994,8 @@ export class GpxDisplayService extends RouteDisplayService {
                 const {lat,lng,routeDistance} = position
                 const heading = getHeading(route,position )
                 this.getStreetViewObserver()?.emit('position-update',{lat,lng,heading})
-                this.logEvent({message:'street view position update', lat,lng, routeDistance, heading, timeSinceLastUpdate:freq, timeSinceLastEvent:Date.now()-this.tsLastSVEvent})
-                this.tsPrevSVUpdate = Date.now()
+                this.logEvent({message:'street view position update', lat,lng, routeDistance, heading, timeSinceLastUpdate:freq, timeSinceLastEvent:this.now()-this.tsLastSVEvent})
+                this.tsPrevSVUpdate = this.now()
                 delete this.tsPositionUpdateConfirmed
                 delete this.tsLastSVEvent
                 delete this.tsLastPovChanged

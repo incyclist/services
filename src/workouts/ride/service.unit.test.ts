@@ -31,6 +31,8 @@ const setupMocks = (workout?:Workout, settings?:WorkoutSettings, userSettings?:o
 
     Inject('WorkoutList', MockWorkoutList)
     Inject('UserSettings', MockUserSettings)
+    // by default the clock follows the (faked) system time
+    Inject('Clock', { getElapsedMs: ()=>Date.now() })
     return MockWorkoutList
 }
 
@@ -38,6 +40,7 @@ const resetMocks = () => {
 
     Inject('WorkoutList', null)
     Inject('UserSettings', null)
+    Inject('Clock', null)
 }
 
 describe('WorkoutRide',()=>{
@@ -2271,5 +2274,77 @@ describe('WorkoutRide',()=>{
 
     })
 
+    describe('system clock changes during a workout',()=>{
+        // The workout progress is measured with the clock service, so that a change of the
+        // system clock (e.g. a laptop without RTC battery syncing its time) can not skip or finish a workout.
+        const workout = new Workout({type:'workout',name:'Test Workout'})
+        workout.addSegment( {type:'segment', text:'Test Segment', steps: [
+            {type:'step', steady:true, work:true, duration:60, power:{min:100,max:100,type:'pct of FTP'}, text:'Test Work'},
+            {type:'step', steady:true, work:false, duration:60, power:{min:50,max:50,type:'pct of FTP'},text:'Test Relax'}
+        ] })
 
+        const DAYS_2 = 2*24*60*60*1000
+        let s:any
+        let elapsed:number
+
+        beforeEach( ()=>{
+            jest.useFakeTimers().setSystemTime(new Date('2020-01-01'))
+            elapsed = 0
+            setupMocks(workout)
+            Inject('Clock', { getElapsedMs: ()=>elapsed })
+            s = new WorkoutRide()
+            s.init()
+            s.start()
+        })
+
+        afterEach( ()=>{
+            s.stopWorker()
+            s.reset()
+            resetMocks()
+            jest.clearAllTimers()
+            jest.useRealTimers()
+            jest.resetAllMocks()
+        })
+
+        const passTime = (ms:number, systemClockJumpMs:number=0) => {
+            elapsed += ms
+            jest.setSystemTime(Date.now()+ms+systemClockJumpMs)
+        }
+
+        test('system clock jumping forward does not complete the workout',()=>{
+            passTime(5000)
+            s.update()
+            expect(s.trainingTime).toBeCloseTo(5,1)
+
+            passTime(1000, DAYS_2)
+            s.update()
+
+            expect(s.state).toBe('active')
+            expect(s.trainingTime).toBeCloseTo(6,1)
+        })
+
+        test('system clock jumping backwards does not stall the workout',()=>{
+            passTime(5000)
+            s.update()
+
+            passTime(1000, -DAYS_2)
+            s.update()
+
+            expect(s.trainingTime).toBeCloseTo(6,1)
+        })
+
+        test('system clock jumping during a pause does not change the paused time',()=>{
+            passTime(5000)
+            s.update()
+            s.pause()
+
+            passTime(4000, DAYS_2)
+            s.resume()
+            passTime(1000)
+            s.update()
+
+            expect(s.offset).toBe(4000)
+            expect(s.trainingTime).toBeCloseTo(6,1)
+        })
+    })
 })

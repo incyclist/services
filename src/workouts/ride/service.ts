@@ -1,6 +1,5 @@
 import { CyclingMode } from "incyclist-devices";
 import { getBindings } from "../../api";
-import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Observer } from "../../base/types/observer";
 import { DeviceRideService, getLoadButtonMode, useDeviceRide } from "../../devices/ride";
@@ -15,6 +14,7 @@ import { WorkoutSettings } from "../list/cards/types";
 import { ActiveWorkoutLimit, LoadButtonMode, PowerAdjustmentResult, WorkoutDisplayProperties } from "./types";
 import { Injectable } from "../../base/decorators";
 import { useRideDisplay } from "../../ride/display/service";
+import { TimeAwareService } from "../../clock";
 
 const PINNED_OVERLAY_ID = 'workout-control'
 
@@ -97,7 +97,7 @@ const hasValidDuration = (duration: number | undefined): boolean => {
  */
 
 @Singleton
-export class WorkoutRide extends IncyclistService{
+export class WorkoutRide extends TimeAwareService{
 
     protected manualTimeOffset:number
     protected manualPowerOffset:number
@@ -201,7 +201,7 @@ export class WorkoutRide extends IncyclistService{
             }
             this.state = 'active'
 
-            const ts = Date.now();
+            const ts = this.now();
             this.tsStart=ts 
             this.tsCurrent=ts
             this.offset = 0
@@ -244,7 +244,7 @@ export class WorkoutRide extends IncyclistService{
                 return
             }
 
-            const ts = Date.now();
+            const ts = this.now();
             this.tsPauseStart=ts
             this.tsCurrent=ts
             this.state='paused'
@@ -279,7 +279,7 @@ export class WorkoutRide extends IncyclistService{
             if (this.state!=='paused')
                 return;
     
-            const ts = Date.now();       
+            const ts = this.now();       
     
             if (valid(this.tsPauseStart)) {
                 this.offset += (ts-this.tsPauseStart)
@@ -1071,7 +1071,7 @@ export class WorkoutRide extends IncyclistService{
                 return // already past this threshold (e.g. a step shorter than the threshold) - nothing to schedule
 
             const wallClockDeadline = this.tsStart + (this.offset??0) + (targetTrainingTime - (this.manualTimeOffset??0)) * 1000
-            const delayMs = wallClockDeadline - Date.now()
+            const delayMs = wallClockDeadline - this.now()
             if (delayMs < 0)
                 return
 
@@ -1084,7 +1084,7 @@ export class WorkoutRide extends IncyclistService{
     }
 
     private checkIfDone() {
-        const time = (Date.now() -this.tsStart-(this.offset??0)) / 1000 +  (this.manualTimeOffset??0);
+        const time = (this.now() -this.tsStart-(this.offset??0)) / 1000 +  (this.manualTimeOffset??0);
         const end = this.workout.getEnd();
 
         if ( time>=end) {

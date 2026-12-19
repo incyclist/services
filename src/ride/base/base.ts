@@ -2,17 +2,17 @@ import { CyclingMode, DeviceData, UpdateRequest } from "incyclist-devices";
 import { Observer } from "../../base/types";
 import { ActiveWorkoutLimit, useWorkoutList, useWorkoutRide } from "../../workouts";
 import { CurrentRideDisplayProps, ICurrentRideService, IRideModeService, IRideModeServiceDisplayProps, StartContentInfo } from "./types";
-import { IncyclistService } from "../../base/service";
 import { useDeviceRide } from "../../devices";
 import { Injectable } from "../../base/decorators";
 import type { ScreenShotInfo,ActivityUpdate } from "../../activities/types";
 import { Route } from "../../routes/base/model/route";
 import { sleep } from "../../utils/sleep";
+import { TimeAwareService } from "../../clock";
 
 /**
  * Base implementation of ride mode service for handling ride lifecycle and device/activity updates.
  *
- * This service extends IncyclistService and implements IRideModeService to provide core ride
+ * This service extends TimeAwareService and implements IRideModeService to provide core ride
  * management functionality. It handles device data updates, activity updates, and manages
  * power delta requests with a queue system for sequential processing. The service integrates
  * with device, workout, and activity systems through dependency injection.
@@ -20,7 +20,7 @@ import { sleep } from "../../utils/sleep";
  * Subclasses should override methods to provide specific behavior for different ride modes
  * (workout, free ride, route, etc.).
  */
-export class RideModeService extends IncyclistService implements IRideModeService {
+export class RideModeService extends TimeAwareService implements IRideModeService {
 
 
     protected observer:Observer

@@ -52,6 +52,8 @@ describe('ActivityRideService',()=>{
             getStartSettings: jest.fn().mockReturnValue(props?.startSettings),
             getAppliedSmoothingLevel: jest.fn().mockReturnValue(props?.appliedSmoothingLevel ?? 0)
         }))
+        // by default the clock follows the (faked) system time, tests of clock changes provide their own
+        svc.getClock = jest.fn( ()=> props?.clock ?? ({ getElapsedMs: ()=>Date.now() }))
         svc.getRepo = jest.fn( ()=> ({
             getFilename: jest.fn(name=> props?.filename??`/tmp/${name}.json`),
             save: jest.fn( async () => {return})
@@ -1112,6 +1114,77 @@ describe('ActivityRideService',()=>{
 
             expect(getNextPositionSpy).toHaveBeenCalled()
             expect(getElevationGainAtSpy).toHaveBeenCalled()
+        })
+    })
+
+    describe('system clock changes during a ride',()=>{
+        let service:ActivityRideService
+        let elapsed:number
+        const route  = createFromJson(sydney as unknown as RouteApiDetail)
+
+        beforeEach( ()=>{
+            elapsed = 0
+            service = new ActivityRideService()
+            jest.useFakeTimers().setSystemTime(new Date('2020-01-01'));
+            mockServices(service,{route,startSettings:{startPos:0,realityFactor:100,type:'Route'}, clock:{getElapsedMs:()=>elapsed}})
+            service.init()
+            service.start()
+            protectedMember(service,'current').deviceData = {speed:36} // 10 m/s
+        })
+
+        afterEach( ()=>{
+            service.stop()
+            resetSingleton(service)
+            jest.resetAllMocks();
+            jest.useRealTimers()
+        })
+
+        const tick = (ms:number, systemClockJumpMs:number=0) => {
+            elapsed += ms
+            jest.setSystemTime(Date.now()+ms+systemClockJumpMs)
+            ;(service as any).updateActivityState()
+        }
+
+        test('system clock jumping forward does not add distance or time',()=>{
+            const activity = protectedMember(service,'activity')
+
+            tick(1000)
+            tick(1000, 2*24*60*60*1000)  // laptop syncs its clock and jumps 2 days ahead
+            tick(1000)
+
+            expect(activity.distance).toBeCloseTo(30,3)
+            expect(activity.timeTotal).toBeCloseTo(3,3)
+            expect(activity.time).toBeCloseTo(3,3)
+        })
+
+        test('system clock jumping backwards does not remove distance or time',()=>{
+            const activity = protectedMember(service,'activity')
+
+            tick(1000)
+            tick(1000, -2*24*60*60*1000)
+            tick(1000)
+
+            expect(activity.distance).toBeCloseTo(30,3)
+            expect(activity.timeTotal).toBeCloseTo(3,3)
+        })
+
+        test('system clock jumping while paused does not change the pause duration',()=>{
+            const activity = protectedMember(service,'activity')
+
+            tick(1000)
+            service.pause()
+            elapsed += 5000
+            jest.setSystemTime(Date.now()+5000+2*24*60*60*1000)
+            service.resume('system')
+            tick(1000)
+
+            expect(activity.timePause).toBeCloseTo(5,3)
+            expect(activity.time).toBeCloseTo(2,3)
+            expect(activity.distance).toBeCloseTo(20,3)
+        })
+
+        test('startTime is the wall clock time of the start', ()=>{
+            expect(protectedMember(service,'activity').startTime).toBe('2020-01-01T00:00:00.000Z')
         })
     })
 
