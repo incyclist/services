@@ -6,6 +6,12 @@ import {
     AnyRidePageDisplayProps,
     GPXRidePageDisplayProps,
     IRidePageService,
+    LoadBurstProps,
+    LoadBurstState,
+    StepBurstProps,
+    StepBurstState,
+    SwipeLockProps,
+    SwipeLockSource,
     PrevRidesRowProps,
     NearbyRiderRowProps,
     LoadControlButtonLabels,
@@ -40,7 +46,8 @@ import { RouteVideoPageActions, useRouteVideoPageActions } from "../../routes/vi
 import { RouteListService, useRouteList } from "../../routes/list/service";
 import { getNextVideoId } from "../../routes/base/utils/route";
 import type { Route } from "../../routes/base/model/route";
-import type { VideoDisplayProps } from "../base/types";
+import type { StartOverlayProps, VideoDisplayProps } from "../base/types";
+import { useClock } from "../../clock";
 import type { RouteVideoState } from "../../routes/video-availability/types";
 import type { RideViewNoticeActionId, RideViewRestrictionDialogProps } from "../view-restriction/types";
 
@@ -57,6 +64,12 @@ const CORNER_WIDGET_SETTING_KEY = 'preferences.workouts.rideCornerWidget'
 // Fallback row count before the view has ever reported a value via setPrevRidesVisibleRows()
 // (screen geometry the service has no visibility into).
 const DEFAULT_PREV_RIDES_VISIBLE_ROWS = 1
+
+// How long a burst of swipes (workout steps, load) can still be undone after its last swipe
+const STEP_UNDO_WINDOW_MS = 4000
+// Persisted lock of the swipe gestures (user preference, not a feature toggle)
+const SWIPES_LOCKED_SETTING_KEY = 'preferences.ride.swipesLocked'
+const LAST_STEP_LABEL = 'Last step - tap Stop to finish'
 
 // Longest video chain walked when capturing a ride visit's route ids (selected route + next-video
 // ids) - same convention/limit as RouteVideoAvailabilityService's own chain walk, as a guard
@@ -150,6 +163,14 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     // wholesale on every non-transition openPage().
     protected videoErrorReported: Record<string, RouteVideoState> = {}
 
+    // The bursts of swipes that can still be undone. A burst is opened by the first swipe, extended
+    // by every further swipe and closed once STEP_UNDO_WINDOW_MS passed without a swipe (or when the
+    // ride is paused/closed)
+    protected stepBurst: StepBurstState | null = null
+    protected loadBurst: LoadBurstState | null = null
+    // 'ride started' is logged once per ride (reset by openPage())
+    protected rideStartLogged = false
+
     constructor() {
         super('RidePage')
 
@@ -163,6 +184,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         this.workoutEventHandler['update'] = this.onWorkoutUpdate.bind(this)
         this.workoutEventHandler['forward'] = this.onWorkoutUpdate.bind(this)
         this.workoutEventHandler['backward'] = this.onWorkoutUpdate.bind(this)
+        this.workoutEventHandler['restore'] = this.onWorkoutUpdate.bind(this)
         this.workoutEventHandler['completed'] = this.onWorkoutFinished.bind(this)
         this.workoutEventHandler['stopped'] = this.onWorkoutFinished.bind(this)
     }
@@ -204,6 +226,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
 
             this.gestureHintDismissed = false
             this.rideViewRestrictionDialog = null
+            this.closeBursts()
+            this.rideStartLogged = false
             this.prevRidesShown = false
             this.nearbyRidersSubscribed = false
             this.videoVisit = { started: false, routeIds: [], exitHandled: false }
@@ -292,6 +316,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         try {
             // a dialog of this ride must not show up at the start of the next one
             this.rideViewRestrictionDialog = null
+            this.closeBursts()
 
             EventLogger.setGlobalConfig('page', null)
             this.logEvent({ message: 'page closed', page: this.getPageLogName() })
@@ -364,6 +389,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     onPause(): void {
         try {
             this.getRideDisplay().pause('user')
+            this.closeBursts()
             this.menuProps = this.buildPausedMenuProps()
             this.updatePageDisplay()
         }
@@ -456,9 +482,10 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             const loadControl = this.getLoadControlProps()
             const showRideSettings = !this.isRideType('Workout')
             const videoRemoval = this.buildVideoRemoval()
+            const swipeLock = this.buildMenuSwipeLock()
             this.menuProps = this.isWorkoutAttached()
-                ? { showResume: state === 'Paused', ...this.getStepFlags(), loadControl, showRideSettings, videoRemoval }
-                : { showResume: state === 'Paused', loadControl, showRideSettings, videoRemoval }
+                ? { showResume: state === 'Paused', ...this.getStepFlags(), loadControl, showRideSettings, videoRemoval, swipeLock }
+                : { showResume: state === 'Paused', loadControl, showRideSettings, videoRemoval, swipeLock }
             this.updatePageDisplay()
         }
         catch (err: any) {
@@ -498,7 +525,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
 
         const noRideProps: RidePageDisplayProps = {
             rideState: 'Error',
-            startOverlayProps,
+            startOverlayProps: this.withGestureLegend(startOverlayProps),
             rideType: null as unknown as RideType,
             menuProps: null,
             startGateProps: null
@@ -1108,22 +1135,283 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         try {
             if (!this.isWorkoutAttached())
                 return
-            this.getRideDisplay().backward()
+            this.skipStep(-1)
         }
         catch (err: any) {
             this.logError(err, 'onStepBack')
         }
     }
 
+    /**
+     * Skips to the next workout step (swipe or Ride Menu). The last step is never skipped: that would
+     * end the workout - the rider has to stop it explicitly. The refusal is reported in `stepBurst`.
+     */
     onStepForward(): void {
         try {
             if (!this.isWorkoutAttached())
                 return
-            this.getRideDisplay().forward()
+
+            if (this.getRideDisplay().isLastWorkoutStep()) {
+                this.refuseStepForward()
+                return
+            }
+            this.skipStep(1)
         }
         catch (err: any) {
             this.logError(err, 'onStepForward')
         }
+    }
+
+    /**
+     * Restores the workout position from before the currently open burst of step swipes. The step is
+     * resumed with the time that was ridden since the burst started.
+     */
+    onUndoStepBurst(): void {
+        try {
+            const burst = this.stepBurst
+            if (!burst?.snapshot || burst.swipes === 0)
+                return
+
+            const restored = this.getRideDisplay().restoreWorkoutPosition(burst.snapshot)
+            this.clearStepBurst()
+            if (restored) {
+                this.logEvent({
+                    message: 'step burst undone',
+                    steps: burst.netSteps,
+                    elapsed: this.getElapsedInCurrentStep(),
+                    burstDuration: burst.lastSwipeAt - burst.startedAt
+                })
+            }
+            this.updatePageDisplay()
+        }
+        catch (err: any) {
+            this.logError(err, 'onUndoStepBurst')
+        }
+    }
+
+    /**
+     * Reverts the load change of the currently open burst of load swipes (ride without a workout)
+     */
+    onUndoLoadBurst(): void {
+        try {
+            const burst = this.loadBurst
+            if (!burst || burst.delta === 0)
+                return
+
+            this.clearLoadBurst()
+            if (burst.loadType === 'gear')
+                this.applyLoad(-burst.delta, false)
+            else
+                this.getRideDisplay().adjustDevicePower(-burst.delta)
+
+            this.logEvent({ message: 'load burst undone', loadType: burst.loadType, delta: burst.delta })
+            this.updatePageDisplay()
+        }
+        catch (err: any) {
+            this.logError(err, 'onUndoLoadBurst')
+        }
+    }
+
+    /**
+     * Toggles the persisted swipe lock (`preferences.ride.swipesLocked`)
+     *
+     * @param source where the toggle was requested: the Ride Menu or the two-finger hold gesture
+     */
+    onToggleSwipeLock(source: SwipeLockSource): void {
+        try {
+            const locked = !this.isSwipeLocked()
+            this.getUserSettings().set(SWIPES_LOCKED_SETTING_KEY, locked)
+            this.logEvent({ message: 'swipe lock changed', locked, source })
+
+            if (this.menuProps)
+                this.menuProps = { ...this.menuProps, swipeLock: { locked } }
+            this.updatePageDisplay()
+        }
+        catch (err: any) {
+            this.logError(err, 'onToggleSwipeLock')
+        }
+    }
+
+    protected isSwipeLocked(): boolean {
+        return this.getUserSettings().get(SWIPES_LOCKED_SETTING_KEY, false) === true
+    }
+
+    protected buildMenuSwipeLock(): { locked: boolean } {
+        return { locked: this.isSwipeLocked() }
+    }
+
+    /** The start overlay tells the rider about the swipe gestures - or that they are locked */
+    protected withGestureLegend<T extends StartOverlayProps | null | undefined>(props: T): T {
+        if (!props)
+            return props
+        return { ...props, gestureLegend: this.isSwipeLocked() ? 'locked' : 'swipes' } as T
+    }
+
+    protected buildSwipeLockProps(): SwipeLockProps {
+        const locked = this.isSwipeLocked()
+        const chipDetail = locked ? this.getSwipeLockChipDetail() : undefined
+        return chipDetail === undefined ? { locked } : { locked, chipDetail }
+    }
+
+    // What the locked state holds. In a workout the graph shows it. The target of an ERG ride is
+    // not known to the services (the trainer is only sent deltas), so it is omitted there.
+    protected getSwipeLockChipDetail(): string | undefined {
+        try {
+            if (this.isWorkoutAttached() || this.getLoadButtonMode() !== 'gear')
+                return undefined
+
+            const gear = this.getActivityRide().getCurrentValues?.()?.gear
+            return gear ? `Gear ${gear}` : undefined
+        }
+        catch (err: any) {
+            this.logError(err, 'getSwipeLockChipDetail')
+            return undefined
+        }
+    }
+
+    // ---- swipe bursts ----------------------------------------------------------------
+
+    protected now(): number {
+        return this.getClock().getElapsedMs()
+    }
+
+    protected skipStep(direction: 1 | -1): void {
+        const display = this.getRideDisplay()
+        const burst = this.stepBurst ?? this.openStepBurst()
+        burst.snapshot ??= display.getWorkoutPosition()
+
+        if (direction > 0)
+            display.forward()
+        else
+            display.backward()
+
+        burst.netSteps += direction
+        burst.swipes++
+        burst.refused = false
+        this.touchStepBurst(burst)
+        this.updatePageDisplay()
+    }
+
+    protected refuseStepForward(): void {
+        const burst = this.stepBurst ?? this.openStepBurst()
+        burst.refused = true
+        this.touchStepBurst(burst)
+        this.updatePageDisplay()
+    }
+
+    protected openStepBurst(): StepBurstState {
+        const ts = this.now()
+        this.stepBurst = { netSteps: 0, swipes: 0, refused: false, startedAt: ts, lastSwipeAt: ts }
+        return this.stepBurst
+    }
+
+    // every swipe extends the window
+    protected touchStepBurst(burst: StepBurstState): void {
+        burst.lastSwipeAt = this.now()
+        clearTimeout(burst.timer)
+        burst.timer = setTimeout(() => this.onStepBurstExpired(burst), STEP_UNDO_WINDOW_MS)
+    }
+
+    protected onStepBurstExpired(burst: StepBurstState): void {
+        try {
+            if (this.stepBurst !== burst)
+                return
+            this.closeStepBurst()
+            this.updatePageDisplay()
+        }
+        catch (err: any) {
+            this.logError(err, 'onStepBurstExpired')
+        }
+    }
+
+    protected clearStepBurst(): void {
+        clearTimeout(this.stepBurst?.timer)
+        this.stepBurst = null
+    }
+
+    // closes a burst that was not undone
+    protected closeStepBurst(): void {
+        const burst = this.stepBurst
+        if (!burst)
+            return
+        this.clearStepBurst()
+        if (burst.swipes > 0)
+            this.logEvent({ message: 'step burst closed', steps: burst.netSteps, burstDuration: burst.lastSwipeAt - burst.startedAt })
+    }
+
+    protected clearLoadBurst(): void {
+        clearTimeout(this.loadBurst?.timer)
+        this.loadBurst = null
+    }
+
+    /** Closes the open bursts (the ride was paused or closed): nothing can be undone anymore */
+    protected closeBursts(): void {
+        this.closeStepBurst()
+        this.clearLoadBurst()
+    }
+
+    protected getElapsedInCurrentStep(): number {
+        const limits = this.getWorkoutRide().getCurrentLimits()
+        return limits ? Math.round(limits.duration - limits.remaining) : 0
+    }
+
+    protected trackLoadBurst(loadType: 'targetPower' | 'gear', delta: number): void {
+        if (this.loadBurst?.loadType !== loadType)
+            this.clearLoadBurst()
+
+        const burst = this.loadBurst ?? { loadType, delta: 0, startedAt: this.now() }
+        burst.delta += delta
+        clearTimeout(burst.timer)
+        burst.timer = setTimeout(() => this.onLoadBurstExpired(burst), STEP_UNDO_WINDOW_MS)
+        this.loadBurst = burst
+        this.updatePageDisplay()
+    }
+
+    protected onLoadBurstExpired(burst: LoadBurstState): void {
+        try {
+            if (this.loadBurst !== burst)
+                return
+            this.clearLoadBurst()
+            this.updatePageDisplay()
+        }
+        catch (err: any) {
+            this.logError(err, 'onLoadBurstExpired')
+        }
+    }
+
+    protected buildStepBurstProps(): StepBurstProps | null {
+        const burst = this.stepBurst
+        if (!burst)
+            return null
+
+        return {
+            label: this.getStepBurstLabel(burst),
+            netSteps: burst.netSteps,
+            canUndo: burst.swipes > 0 && burst.snapshot !== undefined
+        }
+    }
+
+    protected getStepBurstLabel(burst: StepBurstState): string {
+        if (burst.refused)
+            return LAST_STEP_LABEL
+
+        const steps = Math.abs(burst.netSteps)
+        if (steps === 0)
+            return `Back to step ${(burst.snapshot?.stepIndex ?? 0) + 1}`
+
+        const unit = steps === 1 ? 'step' : 'steps'
+        return burst.netSteps > 0 ? `Skipped ${steps} ${unit}` : `Back ${steps} ${unit}`
+    }
+
+    protected buildLoadBurstProps(): LoadBurstProps | null {
+        const burst = this.loadBurst
+        if (!burst || burst.delta === 0)
+            return null
+
+        const sign = burst.delta > 0 ? '+' : '-'
+        const amount = Math.abs(burst.delta)
+        const label = burst.loadType === 'gear' ? `Gear ${sign}${amount}` : `${sign}${amount} W`
+        return { label, canUndo: true }
     }
 
     // The menu 'Increase Load' action uses the same increment as the swipe gesture
@@ -1187,21 +1475,42 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
      */
     adjustLoad(deltaPct: number): PowerAdjustmentResult | undefined {
         try {
-            const plainErgAdjustment = !this.getWorkoutRide().inUse() && this.getLoadButtonMode()==='power'
+            const workoutInUse = this.getWorkoutRide().inUse()
+            const plainErgAdjustment = !workoutInUse && this.getLoadButtonMode()==='power'
 
-            if (plainErgAdjustment) {
-                const sign = deltaPct >= 0 ? 1 : -1
-                return this.getRideDisplay().adjustDevicePower(sign * this.getNominalErgWatts(deltaPct))
-            }
+            const result = this.applyLoad(deltaPct, plainErgAdjustment)
 
-            return deltaPct >= 0
-                ? this.getWorkoutRide().powerUp(deltaPct)
-                : this.getWorkoutRide().powerDown(-deltaPct)
+            // inside a workout the opposite swipe reverses a load change, only a plain ride gets an undo
+            if (result && !workoutInUse)
+                this.trackLoadBurst(...this.getLoadBurstChange(deltaPct, result, plainErgAdjustment))
+
+            return result
         }
         catch (err: any) {
             this.logError(err, 'adjustLoad')
             return undefined
         }
+    }
+
+    protected applyLoad(deltaPct: number, plainErgAdjustment: boolean): PowerAdjustmentResult | undefined {
+        if (plainErgAdjustment) {
+            const sign = deltaPct >= 0 ? 1 : -1
+            return this.getRideDisplay().adjustDevicePower(sign * this.getNominalErgWatts(deltaPct))
+        }
+
+        return deltaPct >= 0
+            ? this.getWorkoutRide().powerUp(deltaPct)
+            : this.getWorkoutRide().powerDown(-deltaPct)
+    }
+
+    // The quantity a load swipe changed (Watt for a plain ERG ride, gears for a gear shift) - the
+    // result's own value is unknown (NaN) for ERG, as the trainer is only sent a delta
+    protected getLoadBurstChange(deltaPct: number, result: PowerAdjustmentResult, plainErgAdjustment: boolean): ['targetPower' | 'gear', number] {
+        if (result.type === 'gear')
+            return ['gear', result.value]
+
+        const sign = deltaPct >= 0 ? 1 : -1
+        return ['targetPower', plainErgAdjustment ? sign * this.getNominalErgWatts(deltaPct) : 0]
     }
 
     /**
@@ -1658,18 +1967,20 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         const loadControl = this.getLoadControlProps()
         const showRideSettings = !this.isRideType('Workout')
         const videoRemoval = this.buildVideoRemoval()
+        const swipeLock = this.buildMenuSwipeLock()
         return this.isWorkoutAttached()
-            ? { showResume: true, ...this.getStepFlags(), loadControl, showRideSettings, videoRemoval }
-            : { showResume: true, loadControl, showRideSettings, videoRemoval }
+            ? { showResume: true, ...this.getStepFlags(), loadControl, showRideSettings, videoRemoval, swipeLock }
+            : { showResume: true, loadControl, showRideSettings, videoRemoval, swipeLock }
     }
 
     protected buildFinishedMenuProps(): RideMenuProps | WorkoutRideMenuProps {
         const loadControl = this.getLoadControlProps()
         const showRideSettings = !this.isRideType('Workout')
         const videoRemoval = this.buildVideoRemoval()
+        const swipeLock = this.buildMenuSwipeLock()
         return this.isWorkoutAttached()
-            ? { showResume: false, finished: true, canStepBack: false, canStepForward: false, loadControl, showRideSettings, videoRemoval }
-            : { showResume: false, finished: true, loadControl, showRideSettings, videoRemoval }
+            ? { showResume: false, finished: true, canStepBack: false, canStepForward: false, loadControl, showRideSettings, videoRemoval, swipeLock }
+            : { showResume: false, finished: true, loadControl, showRideSettings, videoRemoval, swipeLock }
     }
 
     /**
@@ -1701,7 +2012,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     protected buildBaseDisplayProps() {
         const state = this.getRideDisplay().getState()
         const isStarting = state === 'Idle' || state === 'Starting' || state === 'Error'
-        const startOverlayProps = isStarting ? this.getRideDisplay().getStartOverlayProps() : null
+        const startOverlayProps = isStarting ? this.withGestureLegend(this.getRideDisplay().getStartOverlayProps()) : null
 
         return {
             rideState: state,
@@ -1710,6 +2021,9 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             menuProps: this.menuProps,
             startGateProps: this.startGateProps,
             gestureHint: this.buildGestureHint(startOverlayProps === null),
+            stepBurst: this.buildStepBurstProps(),
+            loadBurst: this.buildLoadBurstProps(),
+            swipeLock: this.buildSwipeLockProps(),
             loadIncrement: this.getLoadIncrement(),
             loadButtonMode: this.getLoadButtonMode(),
             prevRides: this.buildPrevRides(),
@@ -1915,11 +2229,14 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         switch (state) {
             case 'Started':
                 this.latchVideoVisitStarted()
+                this.logRideStarted()
                 break
             case 'Paused':
+                this.closeBursts()
                 this.menuProps = this.buildPausedMenuProps()
                 break
             case 'Finished':
+                this.closeBursts()
                 this.menuProps = this.buildFinishedMenuProps()
                 this.updatePageDisplay()
                 return
@@ -1928,6 +2245,13 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
                 break
         }
         this.updatePageDisplay()
+    }
+
+    protected logRideStarted(): void {
+        if (this.rideStartLogged)
+            return
+        this.rideStartLogged = true
+        this.logEvent({ message: 'ride started', swipesLocked: this.isSwipeLocked() })
     }
 
     protected updatePageDisplay() {
@@ -1973,6 +2297,11 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     @Injectable
     protected getActivityRide() {
         return useActivityRide()
+    }
+
+    @Injectable
+    protected getClock() {
+        return useClock()
     }
 
     @Injectable

@@ -67,6 +67,9 @@ const setupMocks = (rideType: string = 'GPX') => {
         resume: jest.fn(),
         backward: jest.fn(),
         forward: jest.fn(),
+        getWorkoutPosition: jest.fn().mockReturnValue(undefined),
+        restoreWorkoutPosition: jest.fn().mockReturnValue(true),
+        isLastWorkoutStep: jest.fn().mockReturnValue(false),
         stopWorkout: jest.fn(),
         retryStart: jest.fn(),
         startWithMissingSensors: jest.fn(),
@@ -153,6 +156,8 @@ const setupMocks = (rideType: string = 'GPX') => {
     Inject('RouteVideoAvailability', MockRouteVideoAvailability)
     Inject('RouteVideoPageActions', MockRouteVideoPageActions)
     Inject('RouteList', MockRouteList)
+    // the clock follows the (faked) system time
+    Inject('Clock', { getElapsedMs: () => Date.now() })
 }
 
 const resetMocks = () => {
@@ -167,6 +172,7 @@ const resetMocks = () => {
     Inject('RouteVideoAvailability', null)
     Inject('RouteVideoPageActions', null)
     Inject('RouteList', null)
+    Inject('Clock', null)
 }
 
 // flush the microtask queue so that already-settled promises' .then() handlers get to run
@@ -250,7 +256,7 @@ describe('RidePageService', () => {
 
             // the handler bound as part of openPage() must fire on the fresh observer
             freshObserver.emit('state-update', 'Paused')
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
 
             // and must NOT have been (mistakenly) bound to the stale/previous observer
             expect(staleHandler).not.toHaveBeenCalled()
@@ -622,7 +628,7 @@ describe('RidePageService', () => {
 
             expect(props.rideType).toBe('GPX')
             expect(props.rideView).toBe('map')
-            expect(props.startOverlayProps).toEqual({ mode: 'GPX', rideState: 'Idle', devices: [], readyToStart: false })
+            expect(props.startOverlayProps).toEqual({ mode: 'GPX', rideState: 'Idle', devices: [], readyToStart: false, gestureLegend: 'swipes' })
         })
 
         test.each(['Video', 'GPX'])('%s ride: the autosave notice of the ride is passed on', (rideType) => {
@@ -1086,6 +1092,401 @@ describe('RidePageService', () => {
         })
     })
 
+    describe('swipe protection', () => {
+        const snapshot = { manualTimeOffset: 0, trainingTime: 130, stepIndex: 1, workoutId: 'w1' }
+        let logEvent: jest.Mock
+        let store: Record<string, unknown>
+
+        const burstOf = () => (s.getPageDisplayProps() as any).stepBurst
+        const loadBurstOf = () => (s.getPageDisplayProps() as any).loadBurst
+
+        beforeEach(() => {
+            jest.useFakeTimers()
+            logEvent = jest.fn()
+            s.logEvent = logEvent
+            store = {}
+            MockUserSettings.get.mockImplementation((key: string, defValue: unknown) => store[key] ?? defValue)
+            MockUserSettings.set.mockImplementation((key: string, value: unknown) => { store[key] = value })
+        })
+
+        describe('step bursts (Workout ride)', () => {
+            beforeEach(() => {
+                MockRideDisplay.getRideType.mockReturnValue('Workout')
+                MockRideDisplay.getWorkoutPosition.mockReturnValue(snapshot)
+                MockWorkoutRide.getCurrentLimits.mockReturnValue({ duration: 120, remaining: 100 })
+            })
+
+            test('no burst without swipes', () => {
+                expect(burstOf()).toBeNull()
+            })
+
+            test('onStepForward skips the step and opens a burst', () => {
+                s.onStepForward()
+
+                expect(MockRideDisplay.forward).toHaveBeenCalledTimes(1)
+                expect(burstOf()).toEqual({ label: 'Skipped 1 step', netSteps: 1, canUndo: true })
+            })
+
+            test('the snapshot is taken before the first swipe only', () => {
+                s.onStepForward()
+                s.onStepForward()
+
+                expect(MockRideDisplay.getWorkoutPosition).toHaveBeenCalledTimes(1)
+                expect(burstOf()).toEqual({ label: 'Skipped 2 steps', netSteps: 2, canUndo: true })
+            })
+
+            test('onStepBack counts negative', () => {
+                s.onStepBack()
+                s.onStepBack()
+                s.onStepBack()
+                s.onStepForward()
+
+                expect(burstOf()).toEqual({ label: 'Back 2 steps', netSteps: -2, canUndo: true })
+            })
+
+            test('no steps net: back to the step where the burst started', () => {
+                s.onStepForward()
+                s.onStepBack()
+
+                expect(burstOf()).toEqual({ label: 'Back to step 2', netSteps: 0, canUndo: true })
+            })
+
+            test('onStepForward on the last step is refused and never ends the workout', () => {
+                MockRideDisplay.isLastWorkoutStep.mockReturnValue(true)
+
+                s.onStepForward()
+
+                expect(MockRideDisplay.forward).not.toHaveBeenCalled()
+                expect(burstOf()).toEqual({ label: 'Last step - tap Stop to finish', netSteps: 0, canUndo: false })
+                // nothing was skipped, so there is nothing to report as closed burst
+                jest.advanceTimersByTime(4000)
+                expect(burstOf()).toBeNull()
+                expect(logEvent).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'step burst closed' }))
+            })
+
+            test('a refused swipe keeps the undo of the earlier swipes', () => {
+                s.onStepBack()
+                MockRideDisplay.isLastWorkoutStep.mockReturnValue(true)
+                s.onStepForward()
+
+                expect(burstOf()).toEqual({ label: 'Last step - tap Stop to finish', netSteps: -1, canUndo: true })
+            })
+
+            test('a swipe after a refusal shows the steps again', () => {
+                MockRideDisplay.isLastWorkoutStep.mockReturnValue(true)
+                s.onStepForward()
+                s.onStepBack()
+
+                expect(burstOf()).toEqual({ label: 'Back 1 step', netSteps: -1, canUndo: true })
+            })
+
+            test('the burst closes 4s after the last swipe, every swipe extends the window', () => {
+                s.onStepForward()
+                jest.advanceTimersByTime(3000)
+                s.onStepForward()
+                jest.advanceTimersByTime(3000)
+                expect(burstOf()).not.toBeNull()
+
+                jest.advanceTimersByTime(1000)
+                expect(burstOf()).toBeNull()
+                expect(logEvent).toHaveBeenCalledWith({ message: 'step burst closed', steps: 2, burstDuration: 3000 })
+            })
+
+            test('closing the burst emits a page-update', () => {
+                const updateSpy = jest.spyOn(s as any, 'updatePageDisplay')
+                s.onStepForward()
+                updateSpy.mockClear()
+
+                jest.advanceTimersByTime(4000)
+
+                expect(updateSpy).toHaveBeenCalled()
+            })
+
+            test('onUndoStepBurst restores the position of the burst start', () => {
+                s.onStepForward()
+                jest.advanceTimersByTime(1500)
+                s.onStepForward()
+
+                s.onUndoStepBurst()
+
+                expect(MockRideDisplay.restoreWorkoutPosition).toHaveBeenCalledWith(snapshot)
+                expect(burstOf()).toBeNull()
+                expect(logEvent).toHaveBeenCalledWith({ message: 'step burst undone', steps: 2, elapsed: 20, burstDuration: 1500 })
+                // an undone burst is not reported as closed once its window ends
+                jest.advanceTimersByTime(4000)
+                expect(logEvent).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'step burst closed' }))
+            })
+
+            test('onUndoStepBurst: the restore failed', () => {
+                MockRideDisplay.restoreWorkoutPosition.mockReturnValue(false)
+                s.onStepForward()
+
+                s.onUndoStepBurst()
+
+                expect(burstOf()).toBeNull()
+                expect(logEvent).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'step burst undone' }))
+            })
+
+            test('onUndoStepBurst without a burst does nothing', () => {
+                s.onUndoStepBurst()
+                expect(MockRideDisplay.restoreWorkoutPosition).not.toHaveBeenCalled()
+            })
+
+            test('onUndoStepBurst after a refusal only does nothing', () => {
+                MockRideDisplay.isLastWorkoutStep.mockReturnValue(true)
+                s.onStepForward()
+
+                s.onUndoStepBurst()
+
+                expect(MockRideDisplay.restoreWorkoutPosition).not.toHaveBeenCalled()
+            })
+
+            test('pausing the ride closes the burst', () => {
+                s.onStepForward()
+
+                s.onPause()
+
+                expect(burstOf()).toBeNull()
+                expect(logEvent).toHaveBeenCalledWith({ message: 'step burst closed', steps: 1, burstDuration: 0 })
+            })
+
+            test('a pause that was not requested by the rider closes the burst too', () => {
+                const rideObserver = new Observer()
+                MockRideDisplay.getObserver.mockReturnValue(rideObserver);
+                (s as any).isInitialized = true
+                s.openPage()
+                s.onStepForward()
+
+                rideObserver.emit('state-update', 'Paused')
+
+                expect(burstOf()).toBeNull()
+            })
+
+            test('closing the page closes the burst without leaving a timer behind', () => {
+                s.onStepForward()
+
+                s.closePage()
+
+                expect(burstOf()).toBeNull()
+                expect(jest.getTimerCount()).toBe(0)
+            })
+
+            test('the menu step forward also refuses on the last step', () => {
+                MockRideDisplay.isLastWorkoutStep.mockReturnValue(true)
+                s.onMenuOpen()
+
+                s.onStepForward()
+
+                expect(MockRideDisplay.forward).not.toHaveBeenCalled()
+            })
+
+            test('swipes on a ride without workout are ignored', () => {
+                MockRideDisplay.getRideType.mockReturnValue('GPX')
+                MockWorkoutRide.inUse.mockReturnValue(false)
+
+                s.onStepForward()
+
+                expect(MockRideDisplay.forward).not.toHaveBeenCalled()
+                expect(burstOf()).toBeNull()
+            })
+        })
+
+        describe('load bursts (ride without workout)', () => {
+            beforeEach(() => {
+                MockRideDisplay.getRideType.mockReturnValue('GPX')
+                MockWorkoutRide.inUse.mockReturnValue(false)
+            })
+
+            describe('ERG', () => {
+                beforeEach(() => {
+                    MockRideDisplay.adjustDevicePower.mockReturnValue({ type: 'targetPower', value: Number.NaN })
+                })
+
+                test('load swipes are summed up', () => {
+                    s.adjustLoad(1)
+                    s.adjustLoad(5)
+
+                    expect(loadBurstOf()).toEqual({ label: '+55 W', canUndo: true })
+                })
+
+                test('no burst once the swipes cancel each other out', () => {
+                    s.adjustLoad(1)
+                    s.adjustLoad(-1)
+
+                    expect(loadBurstOf()).toBeNull()
+                })
+
+                test('onUndoLoadBurst reverts the net change', () => {
+                    s.adjustLoad(1)
+                    s.adjustLoad(5)
+                    MockRideDisplay.adjustDevicePower.mockClear()
+
+                    s.onUndoLoadBurst()
+
+                    expect(MockRideDisplay.adjustDevicePower).toHaveBeenCalledWith(-55)
+                    expect(loadBurstOf()).toBeNull()
+                    expect(logEvent).toHaveBeenCalledWith({ message: 'load burst undone', loadType: 'targetPower', delta: 55 })
+                })
+
+                test('the burst closes 4s after the last swipe', () => {
+                    s.adjustLoad(1)
+                    jest.advanceTimersByTime(3999)
+                    expect(loadBurstOf()).not.toBeNull()
+
+                    jest.advanceTimersByTime(1)
+                    expect(loadBurstOf()).toBeNull()
+                    expect(jest.getTimerCount()).toBe(0)
+                })
+
+                test('onUndoLoadBurst without a burst does nothing', () => {
+                    s.onUndoLoadBurst()
+                    expect(MockRideDisplay.adjustDevicePower).not.toHaveBeenCalled()
+                })
+
+                test('pausing the ride closes the burst', () => {
+                    s.adjustLoad(1)
+                    s.onPause()
+                    expect(loadBurstOf()).toBeNull()
+                })
+            })
+
+            describe('gear', () => {
+                beforeEach(() => {
+                    MockWorkoutRide.getLoadButtonMode.mockReturnValue('gear')
+                    MockWorkoutRide.powerUp.mockImplementation((delta: number) => ({ type: 'gear', value: delta }))
+                    MockWorkoutRide.powerDown.mockImplementation((delta: number) => ({ type: 'gear', value: -delta }))
+                })
+
+                test('gear shifts are summed up', () => {
+                    s.adjustLoad(1)
+                    s.adjustLoad(1)
+                    s.adjustLoad(-5)
+
+                    expect(loadBurstOf()).toEqual({ label: 'Gear -3', canUndo: true })
+                })
+
+                test('onUndoLoadBurst shifts back by the net change', () => {
+                    s.adjustLoad(1)
+                    s.adjustLoad(1)
+                    MockWorkoutRide.powerUp.mockClear()
+
+                    s.onUndoLoadBurst()
+
+                    expect(MockWorkoutRide.powerDown).toHaveBeenLastCalledWith(2)
+                    expect(loadBurstOf()).toBeNull()
+                    expect(logEvent).toHaveBeenCalledWith({ message: 'load burst undone', loadType: 'gear', delta: 2 })
+                })
+
+                test('the undo itself does not open a new burst', () => {
+                    s.adjustLoad(1)
+                    s.onUndoLoadBurst()
+                    expect(loadBurstOf()).toBeNull()
+                })
+            })
+
+            test('inside a workout, load swipes get no undo', () => {
+                MockWorkoutRide.inUse.mockReturnValue(true)
+                MockWorkoutRide.powerUp.mockReturnValue({ type: 'ftp', value: 220 })
+
+                s.adjustLoad(5)
+
+                expect(loadBurstOf()).toBeNull()
+            })
+        })
+
+        describe('swipe lock', () => {
+            test('unlocked by default', () => {
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: false })
+            })
+
+            test('onToggleSwipeLock persists the lock and logs the source', () => {
+                s.onToggleSwipeLock('menu')
+
+                expect(MockUserSettings.set).toHaveBeenCalledWith('preferences.ride.swipesLocked', true)
+                expect(logEvent).toHaveBeenCalledWith({ message: 'swipe lock changed', locked: true, source: 'menu' })
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: true })
+            })
+
+            test('a second toggle unlocks again', () => {
+                s.onToggleSwipeLock('gesture')
+                s.onToggleSwipeLock('gesture')
+
+                expect(MockUserSettings.set).toHaveBeenLastCalledWith('preferences.ride.swipesLocked', false)
+                expect(logEvent).toHaveBeenLastCalledWith({ message: 'swipe lock changed', locked: false, source: 'gesture' })
+            })
+
+            test('a toggle is emitted as page-update', () => {
+                const updateSpy = jest.spyOn(s as any, 'updatePageDisplay')
+
+                s.onToggleSwipeLock('menu')
+
+                expect(updateSpy).toHaveBeenCalled()
+            })
+
+            test('the menu row shows the lock state, also while the menu is open', () => {
+                s.onMenuOpen()
+                expect(s.getPageDisplayProps().menuProps?.swipeLock).toEqual({ locked: false })
+
+                s.onToggleSwipeLock('menu')
+
+                expect(s.getPageDisplayProps().menuProps?.swipeLock).toEqual({ locked: true })
+            })
+
+            test('the lock is read from the persisted setting', () => {
+                store['preferences.ride.swipesLocked'] = true
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: true })
+            })
+
+            test('start overlay carries the gesture legend', () => {
+                const overlay = () => (s.getPageDisplayProps() as any).startOverlayProps
+                expect(overlay().gestureLegend).toBe('swipes')
+
+                s.onToggleSwipeLock('menu')
+
+                expect(overlay().gestureLegend).toBe('locked')
+            })
+
+            test('chip detail shows the gear of a gear ride', () => {
+                MockRideDisplay.getRideType.mockReturnValue('GPX')
+                MockWorkoutRide.getLoadButtonMode.mockReturnValue('gear')
+                MockActivityRide.getCurrentValues.mockReturnValue({ cadence: 0, gear: '12' })
+                s.onToggleSwipeLock('menu')
+
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: true, chipDetail: 'Gear 12' })
+            })
+
+            test('no chip detail while unlocked', () => {
+                MockWorkoutRide.getLoadButtonMode.mockReturnValue('gear')
+                MockActivityRide.getCurrentValues.mockReturnValue({ cadence: 0, gear: '12' })
+
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: false })
+            })
+
+            test('no chip detail in a workout', () => {
+                MockRideDisplay.getRideType.mockReturnValue('Workout')
+                MockWorkoutRide.getLoadButtonMode.mockReturnValue('gear')
+                MockActivityRide.getCurrentValues.mockReturnValue({ cadence: 0, gear: '12' })
+                s.onToggleSwipeLock('menu')
+
+                expect((s.getPageDisplayProps() as any).swipeLock).toEqual({ locked: true })
+            })
+
+            test('ride started is logged once, with the lock state', () => {
+                const rideObserver = new Observer()
+                MockRideDisplay.getObserver.mockReturnValue(rideObserver);
+                (s as any).isInitialized = true
+                store['preferences.ride.swipesLocked'] = true
+                s.openPage()
+
+                rideObserver.emit('state-update', 'Started')
+                rideObserver.emit('state-update', 'Started')
+
+                const calls = logEvent.mock.calls.filter(c => c[0].message === 'ride started')
+                expect(calls).toEqual([[{ message: 'ride started', swipesLocked: true }]])
+            })
+        })
+    })
+
     describe('getGraphActuals', () => {
 
         test('before the ride is active -> empty series', () => {
@@ -1127,14 +1528,14 @@ describe('RidePageService', () => {
 
             s.onMenuOpen()
 
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
         })
 
         test('onMenuOpen with an Active ride -> showResume false', () => {
             MockRideDisplay.getState.mockReturnValue('Active')
             s.onMenuOpen()
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
         })
 
         test('onMenuClose clears menuProps on a normal (non-finished) ride', () => {
@@ -1180,7 +1581,7 @@ describe('RidePageService', () => {
 
             s.onMenuOpen()
 
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Load' }, showRideSettings: false })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Load' }, showRideSettings: false , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
         })
 
@@ -1265,19 +1666,19 @@ describe('RidePageService', () => {
         test('ERG mode -> visible Load row, even with no workout attached', () => {
             MockWorkoutRide.getLoadButtonMode.mockReturnValue('power')
             s.onMenuOpen()
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
         })
 
         test('SIM mode with virtual shifting -> visible Gear row, even with no workout attached', () => {
             MockWorkoutRide.getLoadButtonMode.mockReturnValue('gear')
             s.onMenuOpen()
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true , swipeLock: { locked: false } })
         })
 
         test('SIM mode without virtual shifting -> row not visible', () => {
             MockWorkoutRide.getLoadButtonMode.mockReturnValue('hidden')
             s.onMenuOpen()
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: false }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: false }, showRideSettings: true , swipeLock: { locked: false } })
         })
     })
 
@@ -1358,7 +1759,7 @@ describe('RidePageService', () => {
 
             jest.advanceTimersByTime(0)
 
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
         })
 
@@ -1386,7 +1787,7 @@ describe('RidePageService', () => {
             listener()
             jest.advanceTimersByTime(0)
 
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: false, loadControl: { visible: false }, showRideSettings: false })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: false, loadControl: { visible: false }, showRideSettings: false , swipeLock: { locked: false } })
         })
 
         // The actual bug found via on-device testing: reading getLoadButtonMode() synchronously
@@ -1417,7 +1818,7 @@ describe('RidePageService', () => {
             s.openPage()
             s.onPause()
             expect(MockRideDisplay.pause).toHaveBeenCalledWith('user')
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
         })
 
         test('onResume resumes the ride and closes the menu', () => {
@@ -1681,13 +2082,13 @@ describe('RidePageService', () => {
 
         test('Paused -> menuProps opens with showResume, page-update', () => {
             rideObserver.emit('state-update', 'Paused')
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
         })
 
         test('Finished -> menuProps set to finished, page-update (no navigation)', () => {
             rideObserver.emit('state-update', 'Finished')
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, finished: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, finished: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
             expect(MockBindings.ui.openPage).not.toHaveBeenCalled()
         })
@@ -1889,7 +2290,7 @@ describe('RidePageService', () => {
             MockWorkoutRide.getDashboardDisplayProperties.mockReturnValue({ canShowBackward: true, canShowForward: true })
             rideObserver.emit('state-update', 'Paused')
 
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Load' }, showRideSettings: false })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Load' }, showRideSettings: false , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
         })
 
@@ -1905,7 +2306,7 @@ describe('RidePageService', () => {
         test('Finished -> menuProps set to finished (with step flags cleared), page-update, no navigation', () => {
             updateSpy.mockClear()
             rideObserver.emit('state-update', 'Finished')
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, finished: true, canStepBack: false, canStepForward: false, loadControl: { visible: true, label: 'Load' }, showRideSettings: false })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, finished: true, canStepBack: false, canStepForward: false, loadControl: { visible: true, label: 'Load' }, showRideSettings: false , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
             expect(MockBindings.ui.openPage).not.toHaveBeenCalled()
         })
@@ -2155,7 +2556,7 @@ describe('RidePageService', () => {
             // confirms a combo ride resolves loadControl exactly like a Workout-only ride would.
             // showRideSettings stays true here (unlike a Workout-only ride) - rideType is still
             // GPX, this ride still has a route.
-            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true })
+            expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, canStepBack: true, canStepForward: true, loadControl: { visible: true, label: 'Gear', buttons: { inc1: '+1', dec1: '-1', inc5: '+5', dec5: '-5' } }, showRideSettings: true , swipeLock: { locked: false } })
         })
 
         test('onStepBack / onStepForward delegate to RideDisplay when a workout is attached to a route ride', () => {
@@ -2235,7 +2636,7 @@ describe('RidePageService', () => {
                 // menu carries no step flags either - identical to today's plain route-ride menu,
                 // but does still carry loadControl/showRideSettings (these are not workout-gated)
                 s.onMenuOpen()
-                expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true })
+                expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: false, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
             })
         })
     })

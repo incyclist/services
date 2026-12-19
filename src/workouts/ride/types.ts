@@ -36,6 +36,19 @@ export interface PowerAdjustmentResult {
     value: number
 }
 
+/** Position within a workout, as captured by `WorkoutRide.getPositionSnapshot()`. Opaque to callers,
+ *  except for `stepIndex` (0-based index within the repeat-expanded step sequence), which can be used for display. */
+export interface WorkoutPositionSnapshot {
+    readonly manualTimeOffset: number
+    /** position (s) within the workout at the time of capture */
+    readonly trainingTime: number
+    readonly stepIndex: number
+    /** id of the workout the snapshot was taken from - a snapshot of another workout is rejected */
+    readonly workoutId: string
+    /** number of step skips done when the snapshot was taken - the skips after that are the ones that an undo reverts */
+    readonly skipCount: number
+}
+
 export interface WorkoutDisplayProperties {
     workout?:Workout,
     title?:string,
