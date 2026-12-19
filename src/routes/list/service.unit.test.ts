@@ -1984,6 +1984,88 @@ describe('RouteListService',()=>{
         })
     })
 
+    describe('preloadDetails - recover interrupted downloads', () => {
+
+        let service:MockeableService
+        let relocate:jest.SpyInstance
+        let recoverDownloads:jest.Mock
+        let download:jest.Mock
+
+        beforeEach(() => {
+            new RouteListService().reset()
+            service = prepareMock(null,{mockLoad:true})
+            ;(service as any).sortOrder = 'name'
+            jest.spyOn(downloadFolder,'getDownloadFolder').mockReturnValue('/videos')
+            getBindings().fs = { readdir: jest.fn().mockResolvedValue(['x.mp4']) } as any
+            relocate = jest.spyOn(RouteCard.prototype,'relocateDownload').mockResolvedValue(true)
+            download = jest.fn().mockReturnValue({})
+            recoverDownloads = jest.fn()
+            Inject('RouteDownload', { recoverDownloads } as any)
+        })
+
+        afterEach(() => {
+            Inject('RouteDownload', null)
+            getBindings().fs = undefined
+            jest.restoreAllMocks()
+            ;(service as any).reset()
+            ;(new RoutesDbLoader() as any).reset()
+        })
+
+        const primeLastCard = ():RouteCard => {
+            const routes = service['routes']
+            const route = routes[routes.length-1]
+            Object.assign(route.description, {
+                title:'zzz-recover-test-route', hasVideo:true, isLocal:false, isDownloaded:undefined, linkShared:undefined,
+                videoUrl:'https://videos.incyclist.com/x.mp4', downloadUrl:'https://videos.incyclist.com/x.mp4'
+            })
+            return service.getCard(route.description.id)
+        }
+
+        test('starts the download through the card of the route',async () => {
+            const card = primeLastCard()
+            card.download = download
+            recoverDownloads.mockImplementation( async start => [await start(card.getId())].map( ()=>card.getId()))
+
+            await (service as any).preloadDetails()
+
+            expect(recoverDownloads).toHaveBeenCalledTimes(1)
+            expect(download).toHaveBeenCalledTimes(1)
+        })
+
+        test('reports a route that does not exist as missing, and one that is not ready as later',async () => {
+            const card = primeLastCard()
+            card.download = jest.fn().mockReturnValue(undefined)
+            const results:Array<string> = []
+            recoverDownloads.mockImplementation( async start => {
+                results.push( await start('unknown-route'), await start(card.getId()))
+                return []
+            })
+
+            await (service as any).preloadDetails()
+
+            expect(results).toEqual(['missing','later'])
+        })
+
+        test('a route whose download was recovered is not checked in the folder',async () => {
+            const card = primeLastCard()
+            recoverDownloads.mockResolvedValue([card.getId()])
+
+            await (service as any).preloadDetails()
+
+            expect(relocate).not.toHaveBeenCalled()
+        })
+
+        test('a failing recovery does not stop the folder recovery',async () => {
+            const card = primeLastCard()
+            recoverDownloads.mockRejectedValue(new Error('boom'))
+
+            await expect((service as any).preloadDetails()).resolves.toBeUndefined()
+
+            expect(relocate).toHaveBeenCalledTimes(1)
+            expect(relocate.mock.contexts[0]).toBe(card)
+        })
+    })
+
     describe('requestRouteDetails',()=>{
 
         let service:MockeableService

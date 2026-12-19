@@ -1,4 +1,6 @@
 import { getBindings } from "../../api";
+import { IDownloadSession, PartState } from "../../api/download";
+import { useAppState } from "../../appstate";
 import { Injectable, Singleton } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
 import { useUserSettings } from "../../settings";
@@ -7,20 +9,34 @@ import { Route } from "../base/model/route";
 import { buildVideoUrl } from "../base/parsers/utils";
 import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
-import { DownloadObserver } from "./types";
+import { ActiveDownload, DownloadObserver, RecoveryStart } from "./types";
 
 const isRemote = (url?:string):url is string => !!url?.startsWith('http')
+
+const DOWNLOADS_STATE_KEY = 'downloads.active'
+const MAX_ACTIVE_DOWNLOADS = 20
+const MAX_DOWNLOAD_AGE_MS = 14*24*3600*1000
+
+const isActiveDownload = (record:any):record is ActiveDownload => 
+    typeof record?.routeId==='string' && typeof record?.file==='string' && typeof record?.url==='string' && typeof record?.started==='number'
+
+type RecoveryPlan = {file:string, url:string, session?:IDownloadSession, path:'continue'|'finalize'|'restart'}
 
 @Singleton
 export class RouteDownloadService extends IncyclistService {
 
     protected downloads: Array< {route:Route,observer:DownloadObserver }>
     protected progressLogTs: Record<string,number>
+    protected pendingRecovery: Record<string,ActiveDownload>
+    protected recovered: Set<string>
+    protected recovering?: Promise<string[]>
 
     constructor() {
         super('Routes')
         this.progressLogTs = {}
         this.downloads = []
+        this.pendingRecovery = {}
+        this.recovered = new Set()
     }
 
     getRepo() {
@@ -51,6 +67,44 @@ export class RouteDownloadService extends IncyclistService {
         return observer
     }
 
+    /**
+     * @returns the downloads that have been started and not finished yet (also those of an earlier app run)
+     */
+    getCurrentDownloads():Array<ActiveDownload> {
+        const stored = this.getAppState().getPersistedState(DOWNLOADS_STATE_KEY)
+        return Array.isArray(stored) ? stored.filter(isActiveDownload).map( record => ({...record})) : []
+    }
+
+    /**
+     * Continues, finalizes or restarts the downloads that were interrupted by an app restart.
+     *
+     * Each download is found by the id of its route, so that this also works if the URL of the video changed in
+     * the meantime. The download itself is started by `startDownload`, so that the route shows its progress and
+     * is linked to the file when it is done. Does nothing unless the feature `DOWNLOAD_RECOVERY` is enabled.
+     *
+     * @param startDownload starts the download of the route with the given id (see RouteCard.download())
+     * @returns the ids of the routes whose download was taken up
+     */
+    recoverDownloads(startDownload:(routeId:string)=>Promise<RecoveryStart>):Promise<string[]> {
+        if (!this.isRecoveryEnabled())
+            return Promise.resolve([])
+        
+        this.recovering ??= this._recoverDownloads(startDownload).finally( ()=>{ this.recovering = undefined })
+        return this.recovering
+    }
+
+    /**
+     * Forgets the download of a route that has been deleted
+     */
+    forgetDownload( route:Route) {
+        const id = route?.description?.id
+        if (!id)
+            return
+        this.stopDownload(route)
+        delete this.pendingRecovery[id]
+        this.removeRecord(id)
+    }
+
     stopDownload( route:Route) {
         const idx= this.downloads.findIndex( d=> d.route.description.id ===route.description.id)
         if (idx===-1)
@@ -73,7 +127,7 @@ export class RouteDownloadService extends IncyclistService {
     protected async deleteIncompleteFile(route:Route, videoDir:string) {
         // the download is written to a temporary file, which the download manager removes itself. The file of the
         // target can only be a video that was downloaded before, and must stay.
-        if (this.getBindings()?.downloadManager?.hasPartFile())
+        if (this.getBindings()?.downloadManager?.hasPartFile?.())
             return
 
         const {file} = await this.getDownloadFileName(route,videoDir)
@@ -195,7 +249,9 @@ export class RouteDownloadService extends IncyclistService {
         let urlLog
         try {
 
-            const {file,url,error} = await this.getDownloadFileName(route,targetDir)
+            const info = await this.getDownloadFileName(route,targetDir)
+            const error = info.error
+            let {file,url} = info
             urlLog =url;
             if (!file||error||!url) {
                 observer.emit('error', new Error(error??'download not supported'))
@@ -216,7 +272,13 @@ export class RouteDownloadService extends IncyclistService {
                 observer.emit('error', new Error('download not supported'))
                 return;
             }
-            const session = downloadManager.createSession(url,file)
+
+            const plan = await this.planRecovery(route, file, url, targetDir)
+            file = plan.file
+            url = plan.url
+            urlLog = url
+
+            const session = plan.session ?? downloadManager.createSession(url,file)
             if (!session) {
                 observer.emit('error', new Error(error??'download not supported'))
                 return;
@@ -225,6 +287,7 @@ export class RouteDownloadService extends IncyclistService {
             observer.setSession(session)
             const onError = (err:any) => { 
                 this.logEvent({message:'download failed ',title, id,url,reason:err.message })
+                this.removeRecord(id)
                 observer.emit('error', err)
             }
 
@@ -235,7 +298,10 @@ export class RouteDownloadService extends IncyclistService {
             session.on('close', ()=> { /*console.log('~~~ CLOSE') */ })
             session.on('progress', onProgress)
             session.on('error', onError)
+            this.addRecord(route, targetDir, file, url, session)
+            observer.once('stopped', ()=>{ this.removeRecord(id) })
             session.once('done', ()=>{
+                this.removeRecord(id)
                 const localUrl = buildVideoUrl(file) 
                 this.logEvent({message:'download finished ',title, id,url,localUrl})
                 observer.emit('done', localUrl)
@@ -248,6 +314,208 @@ export class RouteDownloadService extends IncyclistService {
         }        
 
 
+    }
+
+    protected isRecoveryEnabled():boolean {
+        try {
+            return !!this.getAppState().hasFeature('DOWNLOAD_RECOVERY')
+        }
+        catch {
+            return false
+        }
+    }
+
+    protected saveRecords(records:Array<ActiveDownload>) {
+        this.getAppState().setPersistedState(DOWNLOADS_STATE_KEY, records)
+    }
+
+    protected addRecord(route:Route, targetDir:string, file:string, url:string, session:IDownloadSession) {
+        if (!this.isRecoveryEnabled())
+            return
+
+        try {
+            const routeId = route.description.id
+            const records = this.getCurrentDownloads().filter( r => r.routeId!==routeId)
+            const record:ActiveDownload = { routeId, version:route.description.version, file:this.getRelativeFile(file,targetDir), url, started:Date.now(), sessionId:session.id }
+            records.push(record)
+
+            // a download that was stopped without the app being able to clean up would stay forever otherwise
+            const dropped = records.splice(0, Math.max(0,records.length-MAX_ACTIVE_DOWNLOADS))
+            dropped.forEach( r => { this.logRecordDropped(r,'limit'); this.discardPartial(this.joinPath(targetDir,r.file)).catch( err=>{ this.logError(err,'addRecord') }) })
+
+            this.saveRecords(records)
+            this.logEvent({message:'download record written', routeId, sessionId:session.id})
+        }
+        catch(err:any) {
+            this.logError(err,'addRecord')
+        }
+    }
+
+    protected removeRecord(routeId:string) {
+        try {
+            const records = this.getCurrentDownloads()
+            if (records.some( r => r.routeId===routeId))
+                this.saveRecords( records.filter( r => r.routeId!==routeId))
+        }
+        catch(err:any) {
+            this.logError(err,'removeRecord')
+        }
+    }
+
+    protected joinPath(dir:string, file:string):string {
+        return getBindings().path.join(dir,file)
+    }
+
+    protected getRelativeFile(file:string, targetDir:string):string {
+        const info = getBindings().path.parse(file)
+        return info?.base ?? file.slice(targetDir.length).replace(/^[\\/]+/,'')
+    }
+
+    protected logRecordDropped(record:ActiveDownload, reason:string) {
+        this.logEvent({message:'download record dropped', routeId:record.routeId, reason, ageMs:Date.now()-record.started})
+    }
+
+    protected async _recoverDownloads(startDownload:(routeId:string)=>Promise<RecoveryStart>):Promise<string[]> {
+        const ts = Date.now()
+        const records = this.getCurrentDownloads().filter( r => !this.recovered.has(r.routeId))
+        const taken:Array<string> = []
+        let dropped = 0, failed = 0
+
+        for (const record of records) {
+            try {
+                if (Date.now()-record.started > MAX_DOWNLOAD_AGE_MS) {
+                    await this.dropRecord(record,'expired')
+                    dropped++
+                    continue
+                }
+
+                this.pendingRecovery[record.routeId] = record
+                const result = await startDownload(record.routeId)
+                if (result==='started') {
+                    this.recovered.add(record.routeId)
+                    taken.push(record.routeId)
+                    continue
+                }
+
+                delete this.pendingRecovery[record.routeId]
+                if (result==='missing') {
+                    await this.dropRecord(record,'route-missing')
+                    dropped++
+                }
+            }
+            catch(err:any) {
+                // the record is kept: the route might be available at the next start
+                delete this.pendingRecovery[record.routeId]
+                failed++
+                this.logEvent({message:'download recovery failed', routeId:record.routeId, reason:'start', error:err?.message})
+            }
+        }
+
+        this.logEvent({message:'download recovery summary', records:records.length, recovered:taken.length, dropped, failed, durationMs:Date.now()-ts})
+        return taken
+    }
+
+    protected async dropRecord(record:ActiveDownload, reason:string) {
+        this.removeRecord(record.routeId)
+        this.logRecordDropped(record,reason)
+
+        const videoDir = this.getKnownVideoDir()
+        if (videoDir)
+            await this.discardPartial( this.joinPath(videoDir, record.file))
+    }
+
+    /** the video folder, without asking the user to select it */
+    protected getKnownVideoDir():string|undefined {
+        try {
+            if (this.isMobile())
+                return this.getBindings()?.downloadManager?.getVideoDir?.()
+            return useUserSettings().get('videos.directory',null) ?? undefined
+        }
+        catch {
+            return undefined
+        }
+    }
+
+    /**
+     * Removes what an interrupted download of `file` left behind. A download that has a record is not finished, so
+     * a file at the target of a binding that writes directly to it can only be incomplete.
+     */
+    protected async discardPartial(file:string):Promise<void> {
+        try {
+            const {downloadManager, fs} = this.getBindings()
+            if (downloadManager?.deletePart) {
+                await downloadManager.deletePart(file)
+                return
+            }
+            const partFile = downloadManager?.hasPartFile?.() ? `${file}.part` : file
+            await fs?.unlink(partFile)
+        }
+        catch(err:any) {
+            this.logEvent({message:'could not remove partial download', file, error:err?.message})
+        }
+    }
+
+    protected async getPartState(file:string, url:string):Promise<PartState> {
+        try {
+            const state = await this.getBindings()?.downloadManager?.getPartState?.(file,url)
+            return state ?? 'unknown'
+        }
+        catch {
+            return 'unknown'
+        }
+    }
+
+    /**
+     * Decides how to continue a download that was interrupted by an app restart (only for routes whose
+     * recovery was requested by recoverDownloads()).
+     *
+     * - the URL is unchanged: the session of the earlier run is taken up, or the download is started again for the
+     *   same file (the binding continues or finalizes what it finds)
+     * - the URL changed: a file that was complete is finalized under its original name. Anything else is
+     *   removed and downloaded again from the current URL
+     */
+    protected async planRecovery(route:Route, file:string, url:string, targetDir:string):Promise<RecoveryPlan> {
+        const routeId = route.description.id
+        const record = this.pendingRecovery[routeId]
+        const restart:RecoveryPlan = {file,url,path:'restart'}
+        if (!record)
+            return restart
+        delete this.pendingRecovery[routeId]
+
+        try {
+            const {downloadManager} = this.getBindings()
+            const urlChanged = record.url!==url
+            const recordFile = this.joinPath(targetDir, record.file)
+            const logRecovered = (plan:RecoveryPlan, partState:PartState) => {
+                this.logEvent({message:'download recovered', routeId, path:plan.path, urlChanged, ageMs:Date.now()-record.started, partState})
+                return plan
+            }
+
+            if (!urlChanged && record.sessionId && downloadManager?.supportsResume?.()) {
+                const session = downloadManager.restoreSession?.(record.sessionId, file)
+                if (session)
+                    return logRecovered({file,url,session,path:'continue'},'unknown')
+            }
+
+            const state = await this.getPartState(urlChanged ? recordFile : file, urlChanged ? record.url : url)
+
+            if (state==='complete')
+                return logRecovered( urlChanged ? {file:recordFile, url:record.url, path:'finalize'} : {file,url,path:'finalize'}, state)
+
+            if (!urlChanged) {
+                // the binding continues or finalizes what it finds - unless it can not tell and writes to the target
+                const canContinue = downloadManager?.hasPartFile?.() || state!=='unknown'
+                if (canContinue)
+                    return logRecovered({file,url,path:'continue'}, state)
+            }
+
+            await this.discardPartial(recordFile)
+            return logRecovered(restart, state)
+        }
+        catch(err:any) {
+            this.logEvent({message:'download recovery failed', routeId, reason:'plan', error:err?.message})
+            return restart
+        }
     }
 
     /**
@@ -307,6 +575,11 @@ export class RouteDownloadService extends IncyclistService {
 
     protected isMobile() {
         return this.getBindings()?.appInfo?.getChannel()==='mobile'
+    }
+
+    @Injectable
+    protected getAppState() {
+        return useAppState()
     }
 
     @Injectable
