@@ -1190,7 +1190,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
      * to what it was before the first of the undone skips, so that the display continues in the restored step
      */
     protected onRestore(workoutTime:number, diff:number, stepIndex:number, undone:number) {
-        if (!this.actualWorkout || !(undone>0))
+        if (!this.actualWorkout || !undone || undone<0)
             return
 
         const entry = this.actualWorkoutHistory.splice(-undone,undone)[0]
