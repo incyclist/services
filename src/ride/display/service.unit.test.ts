@@ -1,4 +1,5 @@
 
+import { Step } from "../../workouts";
 import { EventEmitter } from 'node:events'
 import { Device } from 'tcx-builder'
 import { Inject } from '../../base/decorators'
@@ -118,7 +119,7 @@ describe('RideDisplayService', () => {
     describe('workout position (undo of step skips)', () => {
         let service: RideDisplayService
         let workoutRide: Record<string, jest.Mock>
-        const snapshot = { manualTimeOffset: 0, trainingTime: 10, stepIndex: 1, workoutId: 'w1' }
+        const snapshot = { manualTimeOffset: 0, trainingTime: 10, stepIndex: 1, workoutId: 'w1', skipCount: 0 }
 
         beforeEach(() => {
             Inject('UserSettings', { get: jest.fn(), getValue: jest.fn() })
@@ -164,6 +165,47 @@ describe('RideDisplayService', () => {
             service.logError = jest.fn()
             expect(service.restoreWorkoutPosition(snapshot)).toBe(false)
             expect(service.logError).toHaveBeenCalled()
+        })
+
+        test('undo reverts the record of the ride like the skips edited it', () => {
+            const internals = service as any
+            const steps = [{ start: 0, end: 600, duration: 600 }, { start: 600, end: 625, duration: 25 }]
+            internals.actualWorkout = { steps: steps.map(s => new Step({ ...s })), duration: 625 }
+            const activity: any = { time: 6 }
+            Inject('ActivityRide', { getActivity: () => activity })
+
+            // a skip at t=6 shortens the first step and moves the second one forward
+            internals.onForward(6, 594)
+            expect(internals.actualWorkout.steps.map((s: any) => [s.start, s.end])).toEqual([[0, 6], [6, 31]])
+
+            internals.onRestore(6, -594, 0, 1)
+
+            expect(internals.actualWorkout.steps.map((s: any) => [s.start, s.end])).toEqual([[0, 600], [600, 625]])
+            expect(internals.actualWorkout.duration).toBe(625)
+            expect(activity.workout).toBe(internals.actualWorkout)
+            Inject('ActivityRide', null)
+        })
+
+        test('undo of a burst reverts to the record before the first skip', () => {
+            const internals = service as any
+            internals.actualWorkout = { steps: [{ start: 0, end: 10 }, { start: 10, end: 20 }, { start: 20, end: 30 }].map(s => new Step({ ...s })), duration: 30 }
+            const activity: any = { time: 2 }
+            Inject('ActivityRide', { getActivity: () => activity })
+
+            internals.onForward(2, 8)
+            activity.time = 3
+            internals.onForward(3, 1)
+            internals.onRestore(3, -9, 0, 2)
+
+            expect(internals.actualWorkout.steps.map((s: any) => [s.start, s.end])).toEqual([[0, 10], [10, 20], [20, 30]])
+            Inject('ActivityRide', null)
+        })
+
+        test('undo without recorded skips leaves the record unchanged', () => {
+            const internals = service as any
+            internals.actualWorkout = { steps: [new Step({ start: 0, end: 10 })], duration: 10 }
+            internals.onRestore(3, 0, 0, 1)
+            expect(internals.actualWorkout.steps.map((s: any) => [s.start, s.end])).toEqual([[0, 10]])
         })
 
         test('isLastWorkoutStep passes the answer of the workout', () => {

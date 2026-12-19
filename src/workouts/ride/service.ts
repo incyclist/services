@@ -48,7 +48,8 @@ const hasValidDuration = (duration: number | undefined): boolean => {
  *   timers rather than detected on the polling loop, so it isn't subject to that loop's jitter. Not
  *   fired across group/repeat-block boundaries or for a step without a known duration.
  * - 'request-update' - There was an update, which requires to send updated requests to the SmartTrainer
- * - 'restore' - The position was moved back by `restorePosition()` (undo of a step skip)
+ * - 'restore' - The position was moved back by `restorePosition()` (undo of step skips; payload: training time,
+ *   offset change, step index, number of undone skips)
  *
  * - 'started' - The workout has been started
  * - 'paused' - The workout has been paused
@@ -101,6 +102,8 @@ const hasValidDuration = (duration: number | undefined): boolean => {
 export class WorkoutRide extends TimeAwareService{
 
     protected manualTimeOffset:number
+    /** number of step skips (forward/backward) since the workout was initialized */
+    protected skipCount:number = 0
     protected manualPowerOffset:number
     protected workout:Workout
     protected settings:WorkoutSettings
@@ -207,6 +210,7 @@ export class WorkoutRide extends TimeAwareService{
             this.tsCurrent=ts
             this.offset = 0
             this.manualTimeOffset = 0;
+            this.skipCount = 0
             this.currentLimits = undefined
 
             this.emit('started')
@@ -372,6 +376,7 @@ export class WorkoutRide extends TimeAwareService{
             this.update()
             this.resetCountdownProgress()
             this.rescheduleStepCountdown()
+            this.skipCount++
             this.observer.emit('forward',ts,limits.remaining )
         }
         catch(err) {
@@ -438,6 +443,7 @@ export class WorkoutRide extends TimeAwareService{
             this.update()
             this.resetCountdownProgress()
             this.rescheduleStepCountdown()
+            this.skipCount++
             this.observer.emit('backward',ts,diff,jumpType,limits?.step, target )
 
 
@@ -471,7 +477,8 @@ export class WorkoutRide extends TimeAwareService{
                 manualTimeOffset: this.manualTimeOffset??0,
                 trainingTime: this.trainingTime,
                 stepIndex: this.getStepIndex(this.trainingTime),
-                workoutId: this.workout.id
+                workoutId: this.workout.id,
+                skipCount: this.skipCount
             }
         }
         catch(err) {
@@ -512,7 +519,9 @@ export class WorkoutRide extends TimeAwareService{
             this.update()
             this.resetCountdownProgress()
             this.rescheduleStepCountdown()
-            this.observer?.emit('restore',snapshot.trainingTime, offset-prevOffset, snapshot.stepIndex)
+            const undone = this.skipCount-snapshot.skipCount
+            this.skipCount = snapshot.skipCount
+            this.observer?.emit('restore',snapshot.trainingTime, offset-prevOffset, snapshot.stepIndex, undone)
             return true
         }
         catch(err) {
@@ -1242,6 +1251,7 @@ export class WorkoutRide extends TimeAwareService{
 
     protected resetTimes() {
         this.manualTimeOffset= 0
+        this.skipCount = 0
         this.tsStart = undefined
         this.tsCurrent = undefined
         this.tsPauseStart = undefined

@@ -45,6 +45,8 @@ export interface WorkoutPositionSnapshot {
     readonly stepIndex: number
     /** id of the workout the snapshot was taken from - a snapshot of another workout is rejected */
     readonly workoutId: string
+    /** number of step skips done when the snapshot was taken - the skips after that are the ones that an undo reverts */
+    readonly skipCount: number
 }
 
 export interface WorkoutDisplayProperties {

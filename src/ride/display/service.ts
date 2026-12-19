@@ -31,6 +31,7 @@ import { useRideViewRestriction } from "../view-restriction/service";
 import { RideViewNoticeActionId, RideViewRestrictionDialogProps } from "../view-restriction/types";
 
 /** a phase change of the start overlay is only reported after it has been stable for this long (ms) */
+const MAX_SKIP_HISTORY = 50
 const START_PHASE_DELAY = 400
 
 /** time (ms) after which a device, or the content, is reported as "taking longer than usual". Overridable via the `START_SLOW_THRESHOLD` user setting */
@@ -53,6 +54,8 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
     protected displayService: IRideModeService
     protected deviceData: DeviceData
     protected actualWorkout: Workout
+    /** the record of the ride (actualWorkout) as it was before each step skip, so that skips can be undone */
+    protected actualWorkoutHistory: Array<{steps:Step[], duration:number}> = []
     protected hideAll: boolean = false
     /** one-shot: set when the activity could not be stored, cleared after being read by getDisplayProperties() */
     protected autosaveNotice: {ts:number}|undefined
@@ -1166,11 +1169,37 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         if (!currentStep)
             return
 
+        this.rememberActualWorkout()
         const newDuration = time-currentStep.start
         this.adjustCurrentStepDuration(time,newDuration )
 
         this.updateActivityWorkout()
 
+    }
+
+    // keeps the record of the ride as it was before a step skip, so that the skip can be undone
+    protected rememberActualWorkout() {
+        const steps = (this.actualWorkout.steps ?? []).map( s => new Step({...s}) )
+        this.actualWorkoutHistory.push({steps, duration:this.actualWorkout.duration})
+        if (this.actualWorkoutHistory.length>MAX_SKIP_HISTORY)
+            this.actualWorkoutHistory.shift()
+    }
+
+    /**
+     * The workout position was moved back (undo of step skips): the record of the ride has to be reverted
+     * to what it was before the first of the undone skips, so that the display continues in the restored step
+     */
+    protected onRestore(workoutTime:number, diff:number, stepIndex:number, undone:number) {
+        if (!this.actualWorkout || !(undone>0))
+            return
+
+        const entry = this.actualWorkoutHistory.splice(-undone,undone)[0]
+        if (!entry)
+            return
+
+        this.actualWorkout.steps = entry.steps
+        this.actualWorkout.duration = entry.duration
+        this.updateActivityWorkout()
     }
 
     adjustPower( increase:boolean, large:boolean, gearFallback:boolean = true  ) {
@@ -1227,6 +1256,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         if (idx==-1)
             return
 
+        this.rememberActualWorkout()
         const currentStep = this.actualWorkout.steps[idx]
         const currentCopy = new Step({...this.actualWorkout.steps[idx]})
 
@@ -1360,10 +1390,12 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
                 return;
 
             this.actualWorkout = this.createActualWorkout()
+            this.actualWorkoutHistory = []
 
             observer
                 .on( 'forward', this.onForward.bind(this) )
                 .on( 'backward', this.onBackward.bind(this) )
+                .on( 'restore', this.onRestore.bind(this) )
                 .on( 'stopped', this.onWorkoutStopped.bind(this) )
 //                .on( 'request-update', this.onWorkoutRequestUpdate.bind(this) )
                 .once( 'completed', this.onWorkoutCompleted.bind(this) )    

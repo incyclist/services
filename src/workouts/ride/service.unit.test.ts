@@ -560,7 +560,7 @@ describe('WorkoutRide',()=>{
         describe('getPositionSnapshot',()=>{
             test('captures offset, position, step index and workout id',()=>{
                 s.trainingTime = 130
-                expect(service.getPositionSnapshot()).toEqual({manualTimeOffset:0, trainingTime:130, stepIndex:1, workoutId:workout.id})
+                expect(service.getPositionSnapshot()).toEqual({manualTimeOffset:0, trainingTime:130, stepIndex:1, workoutId:workout.id, skipCount:0})
             })
 
             test('no workout in use',()=>{
@@ -584,7 +584,7 @@ describe('WorkoutRide',()=>{
                 expect(s.manualTimeOffset).toBe(0)
                 expect(s.trainingTime).toBeCloseTo(3,0)
                 expect(s.currentLimits.duration).toBe(120)
-                expect(emit).toHaveBeenCalledWith('restore',1,-119,0)
+                expect(emit).toHaveBeenCalledWith('restore',1,-119,0,1)
             })
 
             test('caps the position at 1s before the end of the step',()=>{
