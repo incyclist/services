@@ -531,6 +531,122 @@ describe('WorkoutRide',()=>{
     })
 
 
+    describe('getPositionSnapshot / restorePosition / isLastStep',()=>{
+        const workout = new Workout({type:'workout',name:'Test Workout'})
+        workout.addSegment( {type:'segment', text:'Test Segment', repeat:10, steps: [ 
+            {type:'step', steady:true, work:true, duration:120, power:{min:100,max:100,type:'pct of FTP'}, text:'Test Work'},
+            {type:'step', steady:true, work:false, duration:60, power:{min:50,max:50,type:'pct of FTP'},text:'Test Relax'} 
+        ] })
+
+        let s,service:WorkoutRide
+        beforeEach( ()=>{
+            setupMocks(workout)
+            s = service = new WorkoutRide()
+            s.init()       
+            s.start()    
+            s.tsCurrent = Date.now()
+            s.tsStart = Date.now()-1000
+            s.trainingTime = 1;
+            s.settings.ftp = 100
+        })
+        afterEach( ()=>{
+            s.stopWorker()
+            s.reset()       
+
+            resetMocks()
+            jest.resetAllMocks()
+        })
+
+        describe('getPositionSnapshot',()=>{
+            test('captures offset, position, step index and workout id',()=>{
+                s.trainingTime = 130
+                expect(service.getPositionSnapshot()).toEqual({manualTimeOffset:0, trainingTime:130, stepIndex:1, workoutId:workout.id})
+            })
+
+            test('no workout in use',()=>{
+                service.stop()
+                expect(service.getPositionSnapshot()).toBeUndefined()
+            })
+        })
+
+        describe('restorePosition',()=>{
+            test('resumes the step that was left, with the time ridden since',()=>{
+                const snapshot = service.getPositionSnapshot()
+                service.forward()
+                expect(s.manualTimeOffset).toBe(119)
+                const emit = jest.spyOn(s.observer,'emit')
+
+                // 2s were ridden since the snapshot was taken
+                s.tsStart = Date.now()-3000
+
+                expect(service.restorePosition(snapshot)).toBe(true)
+
+                expect(s.manualTimeOffset).toBe(0)
+                expect(s.trainingTime).toBeCloseTo(3,0)
+                expect(s.currentLimits.duration).toBe(120)
+                expect(emit).toHaveBeenCalledWith('restore',1,-119,0)
+            })
+
+            test('caps the position at 1s before the end of the step',()=>{
+                const snapshot = service.getPositionSnapshot()
+                service.forward()
+
+                // 200s were ridden since the snapshot was taken, i.e. the step would be over
+                s.tsStart = Date.now()-200000
+                s.trainingTime = 200+119
+
+                expect(service.restorePosition(snapshot)).toBe(true)
+
+                expect(s.manualTimeOffset).toBe(-81)
+                expect(s.trainingTime).toBeCloseTo(119,0)
+            })
+
+            test('workout changed',()=>{
+                const snapshot = service.getPositionSnapshot()
+                s.logEvent = jest.fn()
+
+                expect(service.restorePosition({...snapshot, workoutId:'other'})).toBe(false)
+                expect(s.logEvent).toHaveBeenCalledWith({message:'step restore failed', reason:'workout-changed'})
+            })
+
+            test('no workout in use',()=>{
+                const snapshot = service.getPositionSnapshot()
+                service.stop()
+                s.logEvent = jest.fn()
+
+                expect(service.restorePosition(snapshot)).toBe(false)
+                expect(s.logEvent).toHaveBeenCalledWith({message:'step restore failed', reason:'no-workout'})
+            })
+
+            test('error',()=>{
+                const snapshot = service.getPositionSnapshot()
+                // the workout instance is shared between the tests
+                const getLimits = jest.spyOn(s.workout,'getLimits').mockImplementation( ()=>{ throw new Error('boom')})
+                s.logEvent = jest.fn()
+
+                expect(service.restorePosition(snapshot)).toBe(false)
+                getLimits.mockRestore()
+                expect(s.logEvent).toHaveBeenCalledWith({message:'step restore failed', reason:'exception', error:'boom'})
+            })
+        })
+
+        describe('isLastStep',()=>{
+            test('first step',()=>{
+                expect(service.isLastStep()).toBe(false)
+            })
+
+            test('last step',()=>{
+                s.trainingTime = 9*180+130
+                expect(service.isLastStep()).toBe(true)
+            })
+
+            test('no workout in use',()=>{
+                service.stop()
+                expect(service.isLastStep()).toBe(false)
+            })
+        })
+    })
+
     describe('step-countdown scheduling',()=>{
         // Precisely scheduled via wall-clock setTimeout()s (see rescheduleStepCountdown()), not
         // detected reactively on the poll loop - so these tests drive fake timers rather than

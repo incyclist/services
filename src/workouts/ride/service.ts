@@ -8,10 +8,10 @@ import { waitNextTick } from "../../utils";
 import { valid } from "../../utils/valid";
 import { Workout } from "../base/model";
 import { CurrentStep, PowerLimit, StepDefinition } from "../base/model/types";
-import { getStepDuration, getStepTargetText } from "../base/graph";
+import { getFlattenedSteps, getStepDuration, getStepTargetText } from "../base/graph";
 import { WorkoutListService, useWorkoutList } from "../list";
 import { WorkoutSettings } from "../list/cards/types";
-import { ActiveWorkoutLimit, LoadButtonMode, PowerAdjustmentResult, WorkoutDisplayProperties } from "./types";
+import { ActiveWorkoutLimit, LoadButtonMode, PowerAdjustmentResult, WorkoutDisplayProperties, WorkoutPositionSnapshot } from "./types";
 import { Injectable } from "../../base/decorators";
 import { useRideDisplay } from "../../ride/display/service";
 import { TimeAwareService } from "../../clock";
@@ -48,7 +48,8 @@ const hasValidDuration = (duration: number | undefined): boolean => {
  *   timers rather than detected on the polling loop, so it isn't subject to that loop's jitter. Not
  *   fired across group/repeat-block boundaries or for a step without a known duration.
  * - 'request-update' - There was an update, which requires to send updated requests to the SmartTrainer
- *  
+ * - 'restore' - The position was moved back by `restorePosition()` (undo of a step skip)
+ *
  * - 'started' - The workout has been started
  * - 'paused' - The workout has been paused
  * - 'resumed' - The workout has been resumed
@@ -453,6 +454,102 @@ export class WorkoutRide extends TimeAwareService{
             this.logError(err,'backward',{ts,limits})
         }
 
+    }
+
+    /**
+     * Captures the current position within the workout, so that a later `restorePosition()` can undo
+     * a step skip (`forward()`/`backward()`).
+     *
+     * @returns an opaque snapshot, or _undefined_ if no workout is in use
+     */
+    getPositionSnapshot():WorkoutPositionSnapshot|undefined {
+        try {
+            if (!this.inUse() || !this.workout || !valid(this.trainingTime))
+                return undefined
+
+            return {
+                manualTimeOffset: this.manualTimeOffset??0,
+                trainingTime: this.trainingTime,
+                stepIndex: this.getStepIndex(this.trainingTime),
+                workoutId: this.workout.id
+            }
+        }
+        catch(err) {
+            this.logError(err,'getPositionSnapshot')
+            return undefined
+        }
+    }
+
+    /**
+     * Moves the workout back to the position captured by `getPositionSnapshot()`, plus the time that was
+     * ridden since then (i.e. a step that was left at 15:00 is resumed at 15:03 after 3s). If that
+     * position would be at or beyond the end of the captured step, it is capped at 1s before the end.
+     *
+     * Only the plan cursor moves - the total workout duration and the ride time of the activity are untouched.
+     *
+     * @param snapshot the snapshot returned by `getPositionSnapshot()`
+     * @returns true if the position was restored, false if no workout is in use or it is not the workout that the snapshot was taken from
+     */
+    restorePosition(snapshot:WorkoutPositionSnapshot):boolean {
+        try {
+            if (!this.inUse() || !this.workout)
+                return this.restoreFailed('no-workout')
+            if (snapshot?.workoutId!==this.workout.id)
+                return this.restoreFailed('workout-changed')
+
+            const prevOffset = this.manualTimeOffset??0
+            const position = this.trainingTime - prevOffset + snapshot.manualTimeOffset
+            const limits = this.workout.getLimits(snapshot.trainingTime)
+
+            let offset = snapshot.manualTimeOffset
+            if (limits) {
+                const latest = snapshot.trainingTime + limits.remaining - 1
+                if (position>latest)
+                    offset -= position-latest
+            }
+
+            this.manualTimeOffset = offset
+            this.update()
+            this.resetCountdownProgress()
+            this.rescheduleStepCountdown()
+            this.observer?.emit('restore',snapshot.trainingTime, offset-prevOffset, snapshot.stepIndex)
+            return true
+        }
+        catch(err) {
+            return this.restoreFailed('exception', err?.message)
+        }
+    }
+
+    /**
+     * Tells if the current step is the last step of the workout, i.e. skipping forward would end the workout
+     *
+     * @returns true if there is no step after the current one (or no workout is in use)
+     */
+    isLastStep():boolean {
+        try {
+            if (!this.inUse() || !this.workout || !valid(this.trainingTime))
+                return false
+
+            const limits = this.workout.getLimits(this.trainingTime)
+            if (!limits)
+                return true
+            return !this.workout.getLimits(this.trainingTime+limits.remaining+0.01)
+        }
+        catch(err) {
+            this.logError(err,'isLastStep')
+            return false
+        }
+    }
+
+    private restoreFailed(reason:'no-workout'|'workout-changed'|'exception', error?:string):false {
+        this.logEvent({message:'step restore failed', reason, ...(error===undefined ? {} : {error})})
+        return false
+    }
+
+    private getStepIndex(time:number):number {
+        const steps = getFlattenedSteps(this.workout)
+        const index = steps.findIndex( s => s.start<=time && s.end>time)
+        return Math.max(index,0)
     }
 
     /**

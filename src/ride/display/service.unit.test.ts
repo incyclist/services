@@ -115,6 +115,63 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('workout position (undo of step skips)', () => {
+        let service: RideDisplayService
+        let workoutRide: Record<string, jest.Mock>
+        const snapshot = { manualTimeOffset: 0, trainingTime: 10, stepIndex: 1, workoutId: 'w1' }
+
+        beforeEach(() => {
+            Inject('UserSettings', { get: jest.fn(), getValue: jest.fn() })
+            workoutRide = {
+                inUse: jest.fn().mockReturnValue(true),
+                getPositionSnapshot: jest.fn().mockReturnValue(snapshot),
+                restorePosition: jest.fn().mockReturnValue(true),
+                isLastStep: jest.fn().mockReturnValue(false)
+            }
+            Inject('WorkoutRide', workoutRide)
+            service = new RideDisplayService()
+        })
+
+        afterEach(() => {
+            service.reset()
+            Inject('WorkoutRide', null)
+            Inject('UserSettings', null)
+        })
+
+        test('getWorkoutPosition returns the snapshot of the workout', () => {
+            expect(service.getWorkoutPosition()).toBe(snapshot)
+        })
+
+        test('getWorkoutPosition without a workout in use', () => {
+            workoutRide.inUse.mockReturnValue(false)
+            expect(service.getWorkoutPosition()).toBeUndefined()
+            expect(workoutRide.getPositionSnapshot).not.toHaveBeenCalled()
+        })
+
+        test('restoreWorkoutPosition restores the position', () => {
+            expect(service.restoreWorkoutPosition(snapshot)).toBe(true)
+            expect(workoutRide.restorePosition).toHaveBeenCalledWith(snapshot)
+        })
+
+        test('restoreWorkoutPosition without a workout in use', () => {
+            workoutRide.inUse.mockReturnValue(false)
+            expect(service.restoreWorkoutPosition(snapshot)).toBe(false)
+            expect(workoutRide.restorePosition).not.toHaveBeenCalled()
+        })
+
+        test('restoreWorkoutPosition error', () => {
+            workoutRide.restorePosition.mockImplementation(() => { throw new Error('boom') })
+            service.logError = jest.fn()
+            expect(service.restoreWorkoutPosition(snapshot)).toBe(false)
+            expect(service.logError).toHaveBeenCalled()
+        })
+
+        test('isLastWorkoutStep passes the answer of the workout', () => {
+            workoutRide.isLastStep.mockReturnValue(true)
+            expect(service.isLastWorkoutStep()).toBe(true)
+        })
+    })
+
     // Regression: RidePageService.adjustLoad() needed a plain (no-workout) power/gear adjustment
     // that returns a PowerAdjustmentResult (devicePowerUp() itself is void, fire-and-forget) -
     // adjustDevicePower() is the same branching devicePowerUp() already performed, factored out so

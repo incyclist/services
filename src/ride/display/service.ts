@@ -21,7 +21,7 @@ import { WorkoutDisplayService } from "../workout/WorkoutDisplayService";
 import { INativeUI } from "../../api/ui";
 import { getBindings } from "../../api";
 import { CurrentRideDisplayProps, ICurrentRideService, PrevRidesDisplayProps, StartOverlayProps } from "../base/types";
-import { PowerAdjustmentResult } from "../../workouts/ride/types";
+import { PowerAdjustmentResult, WorkoutPositionSnapshot } from "../../workouts/ride/types";
 import { RouteSettings } from "../../routes/list/cards/types";
 import { FreeRideOption } from "../../routes/list/types";
 import { RLVDisplayService } from "../route/RLVDisplayService";
@@ -428,6 +428,52 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             this.logError(err,'backward')
         }
 
+    }
+
+    /**
+     * Captures the current workout position (undo of `forward()`/`backward()`)
+     *
+     * @returns the snapshot, or _undefined_ if no workout is in use
+     */
+    getWorkoutPosition():WorkoutPositionSnapshot|undefined {
+        try {
+            if (!this.getWorkoutRide().inUse())
+                return undefined
+            return this.getWorkoutRide().getPositionSnapshot()
+        }
+        catch(err) {
+            this.logError(err,'getWorkoutPosition')
+        }
+    }
+
+    /**
+     * Moves the workout back to a position captured with `getWorkoutPosition()`
+     *
+     * @returns true if the position was restored
+     */
+    restoreWorkoutPosition(snapshot:WorkoutPositionSnapshot):boolean {
+        try {
+            if (!this.getWorkoutRide().inUse())
+                return false
+            return this.getWorkoutRide().restorePosition(snapshot)
+        }
+        catch(err) {
+            this.logError(err,'restoreWorkoutPosition')
+            return false
+        }
+    }
+
+    /**
+     * Tells if the current workout step is the last one (skipping forward would end the workout)
+     */
+    isLastWorkoutStep():boolean {
+        try {
+            return this.getWorkoutRide().isLastStep()
+        }
+        catch(err) {
+            this.logError(err,'isLastWorkoutStep')
+            return false
+        }
     }
 
     async stop(exit:boolean = false) {
