@@ -1,6 +1,5 @@
 import { CyclingMode } from "incyclist-devices";
 import { getBindings } from "../../api";
-import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Observer } from "../../base/types/observer";
 import { DeviceRideService, getLoadButtonMode, useDeviceRide } from "../../devices/ride";
@@ -15,7 +14,7 @@ import { WorkoutSettings } from "../list/cards/types";
 import { ActiveWorkoutLimit, LoadButtonMode, PowerAdjustmentResult, WorkoutDisplayProperties } from "./types";
 import { Injectable } from "../../base/decorators";
 import { useRideDisplay } from "../../ride/display/service";
-import { useClock } from "../../clock";
+import { TimeAwareService } from "../../clock";
 
 const PINNED_OVERLAY_ID = 'workout-control'
 
@@ -98,7 +97,7 @@ const hasValidDuration = (duration: number | undefined): boolean => {
  */
 
 @Singleton
-export class WorkoutRide extends IncyclistService{
+export class WorkoutRide extends TimeAwareService{
 
     protected manualTimeOffset:number
     protected manualPowerOffset:number
@@ -1350,18 +1349,6 @@ export class WorkoutRide extends IncyclistService{
             return 'SIM'
         if (mode.isSIM()) 
             return  'ERG'
-    }
-
-    @Injectable
-    protected getClock() {
-        return useClock()
-    }
-
-    /**
-     * Time base for the workout progress: ms since app launch, not affected by changes of the system clock
-     */
-    protected now():number {
-        return this.getClock().getElapsedMs()
     }
 
     @Injectable

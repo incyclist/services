@@ -139,8 +139,9 @@ export, register it there.** Anything not exported from `src/index.ts` is intern
 
 The system clock can change during a ride (a laptop without a working RTC battery syncing its time,
 manual changes, ...). Anything that measures a duration or a timeout (distance from speed and time,
-ride/workout time, pause time, inactivity and health timeouts) must use `ClockService.getElapsedMs()`
-(via an `@Injectable` `getClock()`), never differences of `Date.now()`. `Date.now()` stays for
+ride/workout time, pause time, inactivity and health timeouts) must use `ClockService.getElapsedMs()`,
+never differences of `Date.now()`. A service that measures durations extends `TimeAwareService`
+(instead of `IncyclistService`) and uses `this.now()` / `this.msSince(ts)`. `Date.now()` stays for
 timestamps that are stored or shown, and for ids. `incyclist-devices` cannot use the `ClockService`
 (it sits below this library), its own timers are not protected.
 

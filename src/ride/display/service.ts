@@ -1,9 +1,8 @@
 import { ActivityDetails, ActivityUser } from "../../activities/base/model";
 import { useActivityRide } from "../../activities/ride/service";
-import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators";
-import { useClock } from "../../clock";
+import { TimeAwareService } from "../../clock";
 import { Segment, Step, useWorkoutList, useWorkoutRide, Workout } from "../../workouts";
 import { useRouteList } from "../../routes";
 import { Route } from "../../routes/base/model/route";
@@ -43,7 +42,7 @@ const CANCEL_DEVICE_STOP_TIMEOUT = 5000
 type StartSlowCause = 'devices' | 'content' | 'convert-stall' | 'streetview'
 
 @Singleton
-export class RideDisplayService extends IncyclistService implements ICurrentRideService {
+export class RideDisplayService extends TimeAwareService implements ICurrentRideService {
 
     protected observer: Observer
     protected type: RideType
@@ -2176,18 +2175,6 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     
     
 
-
-    @Injectable
-    protected getClock() {
-        return useClock()
-    }
-
-    /**
-     * Time base for all durations/timeouts: ms since app launch, not affected by changes of the system clock
-     */
-    protected now():number {
-        return this.getClock().getElapsedMs()
-    }
 
     @Injectable
     protected getActivityRide() {

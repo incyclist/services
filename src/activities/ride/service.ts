@@ -1,4 +1,3 @@
-import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Observer, PromiseObserver } from "../../base/types/observer";
 import { useRouteList } from "../../routes";
@@ -32,7 +31,7 @@ import { Injectable } from "../../base/decorators";
 import { useUnitConverter } from "../../i18n";
 import { createUIActivityDetails } from "../list/utils";
 import { sleep } from "../../utils/sleep";
-import { useClock } from "../../clock";
+import { TimeAwareService } from "../../clock";
 
 const SAVE_INTERVAL = 5000;
 
@@ -111,7 +110,7 @@ const DONATE_MIN_ACTIVITIES = 10    // rides over the min. distance within the l
 
 
 @Singleton
-export class ActivityRideService extends IncyclistService { 
+export class ActivityRideService extends TimeAwareService { 
 
     protected observer: Observer
     protected activity: ActivityDetails
@@ -1973,18 +1972,6 @@ export class ActivityRideService extends IncyclistService {
         const C = c.convert.bind(c)
         const U = c.getUnit.bind(c)
         return [C,U]
-    }
-
-    @Injectable
-    protected getClock() {
-        return useClock()
-    }
-
-    /**
-     * Time base for all durations of the activity: ms since app launch, not affected by changes of the system clock
-     */
-    protected now():number {
-        return this.getClock().getElapsedMs()
     }
 
     @Injectable

@@ -6,10 +6,9 @@ import clone from "../../utils/clone";
 import { useUserSettings } from "../../settings";
 import { getLegacyInterface } from "../../utils/logging";
 import { AdapterFactory, CyclingMode, DeviceData, DeviceProperties, DeviceSettings, ICyclingMode, IncyclistCapability, IncyclistDeviceAdapter, IncyclistInterface, InterfaceFactory, ITrainer, ModeReplacedInfo, SerialIncyclistDevice, Sport, UpdateRequest } from "incyclist-devices";
-import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators/Injection";
-import { useClock } from "../../clock";
+import { TimeAwareService } from "../../clock";
 import { Route } from "../../routes/base/model/route";
 import { useGoogleMaps } from "../../apps";
 import { RouteApiDetail } from "../../routes/base/api/types";
@@ -47,7 +46,7 @@ type DuplicateInfo = {
  * 
  */
 @Singleton
-export class DeviceRideService  extends IncyclistService{
+export class DeviceRideService  extends TimeAwareService{
 
     protected initizialized: boolean
     protected adapters:AdapterRideInfo[]
@@ -2420,18 +2419,6 @@ export class DeviceRideService  extends IncyclistService{
         }
     }
 
-
-    @Injectable
-    protected getClock() {
-        return useClock()
-    }
-
-    /**
-     * Time base for all durations/timeouts: ms since app launch, not affected by changes of the system clock
-     */
-    protected now():number {
-        return this.getClock().getElapsedMs()
-    }
 
     /**
      * Converts a timestamp of the clock service into the (current) wall-clock time, for logging only
