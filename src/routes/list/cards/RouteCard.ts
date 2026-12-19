@@ -1573,6 +1573,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
     }
 
     protected async deleteRoute():Promise<void> {
+        this.getRouteDownload().forgetDownload(this.route)
         await this.getRepo().delete(this.route)
         await this.getPreviewStore().release(this.route.description.id)
         await this.getRouteShapeStore().delete(this.route.description.id)

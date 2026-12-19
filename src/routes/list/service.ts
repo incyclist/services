@@ -31,6 +31,7 @@ import { settleWithLimit } from "../../utils/settleWithLimit";
 import { RouteDetailsQueue } from "./detailsQueue";
 import { useAppsService } from "../../apps";
 import { useAppState } from "../../appstate";
+import { useRouteDownload } from "../download/service";
 import { useUnitConverter } from "../../i18n";
 import clone from "../../utils/clone";
 import { IObserver } from "../../types";
@@ -2101,6 +2102,26 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     }
 
     /**
+     * Continues the downloads that were interrupted by an app restart (see RouteDownloadService.recoverDownloads()).
+     * The download is started through the card of the route, which then shows the progress and is linked to the
+     * video file when it is done. The folder recovery skips these routes.
+     */
+    protected async recoverActiveDownloads():Promise<void> {
+        try {
+            const started = await this.getRouteDownload().recoverDownloads( async routeId => {
+                const card = this.getCard(routeId)
+                if (!card)
+                    return 'missing'
+                return card.download() ? 'started' : 'later'
+            })
+            started.forEach( id => this.folderChecked.add(id))
+        }
+        catch(err:any) {
+            this.logError(err,'recoverActiveDownloads')
+        }
+    }
+
+    /**
      * Restores the download of routes that lost it (e.g. because the route was replaced by a new version of
      * the route) while the video is still in the download folder.
      *
@@ -2225,6 +2246,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         
         await Promise.allSettled( promises)
         await this.recoverDownloadStates(cards)
+        await this.recoverActiveDownloads()
         await this.recoverDownloadsFromFolder(cards)
 
     }
@@ -2960,6 +2982,11 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     @Injectable
     protected getAppState() {
         return useAppState()
+    }
+
+    @Injectable
+    protected getRouteDownload() {
+        return useRouteDownload()
     }
 
 
