@@ -80,15 +80,12 @@ export class RouteDownloadService extends IncyclistService {
      *
      * Each download is found by the id of its route, so that this also works if the URL of the video changed in
      * the meantime. The download itself is started by `startDownload`, so that the route shows its progress and
-     * is linked to the file when it is done. Does nothing unless the feature `DOWNLOAD_RECOVERY` is enabled.
+     * is linked to the file when it is done.
      *
      * @param startDownload starts the download of the route with the given id (see RouteCard.download())
      * @returns the ids of the routes whose download was taken up
      */
     recoverDownloads(startDownload:(routeId:string)=>Promise<RecoveryStart>):Promise<string[]> {
-        if (!this.isRecoveryEnabled())
-            return Promise.resolve([])
-        
         this.recovering ??= this._recoverDownloads(startDownload).finally( ()=>{ this.recovering = undefined })
         return this.recovering
     }
@@ -260,6 +257,14 @@ export class RouteDownloadService extends IncyclistService {
             
             const {id,title} = route.description;
 
+            const {downloadManager} = this.getBindings()
+
+            // a download that has a record was interrupted: a file at its target is not a finished download
+            const plan = await this.planRecovery(route, file, url, targetDir)
+            file = plan.file
+            url = plan.url
+            urlLog = url
+
             if (await this.fileExists(file)) {
                 const localUrl = buildVideoUrl(file)
                 this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
@@ -267,16 +272,10 @@ export class RouteDownloadService extends IncyclistService {
                 return;
             }
 
-            const {downloadManager} = this.getBindings()
             if (!downloadManager) {
                 observer.emit('error', new Error('download not supported'))
                 return;
             }
-
-            const plan = await this.planRecovery(route, file, url, targetDir)
-            file = plan.file
-            url = plan.url
-            urlLog = url
 
             const session = plan.session ?? downloadManager.createSession(url,file)
             if (!session) {
@@ -316,23 +315,11 @@ export class RouteDownloadService extends IncyclistService {
 
     }
 
-    protected isRecoveryEnabled():boolean {
-        try {
-            return !!this.getAppState().hasFeature('DOWNLOAD_RECOVERY')
-        }
-        catch {
-            return false
-        }
-    }
-
     protected saveRecords(records:Array<ActiveDownload>) {
         this.getAppState().setPersistedState(DOWNLOADS_STATE_KEY, records)
     }
 
     protected addRecord(route:Route, targetDir:string, file:string, url:string, session:IDownloadSession) {
-        if (!this.isRecoveryEnabled())
-            return
-
         try {
             const routeId = route.description.id
             const records = this.getCurrentDownloads().filter( r => r.routeId!==routeId)
@@ -502,12 +489,10 @@ export class RouteDownloadService extends IncyclistService {
             if (state==='complete')
                 return logRecovered( urlChanged ? {file:recordFile, url:record.url, path:'finalize'} : {file,url,path:'finalize'}, state)
 
-            if (!urlChanged) {
-                // the binding continues or finalizes what it finds - unless it can not tell and writes to the target
-                const canContinue = downloadManager?.hasPartFile?.() || state!=='unknown'
-                if (canContinue)
-                    return logRecovered({file,url,path:'continue'}, state)
-            }
+            // a binding that writes to a temporary file continues or finalizes what it finds. One that writes to the
+            // target directly leaves an incomplete video there, which must not be taken for a finished download
+            if (!urlChanged && downloadManager?.hasPartFile?.())
+                return logRecovered({file,url,path:'continue'}, state)
 
             await this.discardPartial(recordFile)
             return logRecovered(restart, state)

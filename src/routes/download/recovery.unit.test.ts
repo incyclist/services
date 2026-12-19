@@ -15,13 +15,11 @@ describe('RouteDownloadService: download recovery', () => {
 
     let service: RouteDownloadService
     let persisted: Record<string, any>
-    let features: Record<string, boolean>
     let session: EventEmitter & { start: jest.Mock, stop: jest.Mock, id?: string }
     let downloadManager: Record<string, jest.Mock>
     let unlink: jest.Mock
 
     const AppStateMock = {
-        hasFeature: (name: string) => !!features[name],
         getPersistedState: (key: string) => persisted[key],
         setPersistedState: (key: string, value: any) => { persisted[key] = value },
     }
@@ -47,7 +45,6 @@ describe('RouteDownloadService: download recovery', () => {
 
     beforeEach(() => {
         persisted = {}
-        features = { DOWNLOAD_RECOVERY: true }
         session = new EventEmitter() as any
         session.start = jest.fn()
         session.stop = jest.fn()
@@ -84,13 +81,6 @@ describe('RouteDownloadService: download recovery', () => {
             expect(service.getCurrentDownloads()).toEqual([
                 { routeId: 'r1', version: 2, file: 'FR_Galibier_v2.mp4', url: newUrl, started: expect.any(Number), sessionId: 'task-1' }
             ])
-        })
-
-        test('nothing is recorded with the feature switched off', async () => {
-            features.DOWNLOAD_RECOVERY = false
-            await download(createRoute('r1'))
-
-            expect(persisted['downloads.active']).toBeUndefined()
         })
 
         test('the record is removed when the download is done', async () => {
@@ -159,15 +149,6 @@ describe('RouteDownloadService: download recovery', () => {
     })
 
     describe('recoverDownloads', () => {
-
-        test('does nothing with the feature switched off', async () => {
-            features.DOWNLOAD_RECOVERY = false
-            persisted['downloads.active'] = [createRecord()]
-            const { start, done } = recover()
-
-            await expect(done).resolves.toEqual([])
-            expect(start).not.toHaveBeenCalled()
-        })
 
         test('starts the download of the route of each record', async () => {
             persisted['downloads.active'] = [createRecord(), createRecord({ routeId: 'r2', file: 'b.mp4' })]
@@ -312,6 +293,28 @@ describe('RouteDownloadService: download recovery', () => {
 
             expect(unlink).toHaveBeenCalledWith('/videos/FR_Galibier_v2.mp4')
             expect(downloadManager.createSession).toHaveBeenCalledWith(newUrl, '/videos/FR_Galibier_v2.mp4')
+        })
+
+        test('a binding that writes to the target directly: an incomplete file at the target is removed, not taken as a finished download', async () => {
+            downloadManager.hasPartFile = jest.fn(() => false)
+            const existsFile = jest.fn().mockResolvedValue(true)
+            getBindings().fs = { existsFile, unlink: unlink.mockImplementation(async () => { existsFile.mockResolvedValue(false) }) } as any
+            session.start = jest.fn(() => { session.emit('done') })
+
+            const { emit } = await recovering(createRecord({ url: newUrl, file: 'FR_Galibier_v2.mp4' }))
+
+            expect(unlink).toHaveBeenCalledWith('/videos/FR_Galibier_v2.mp4')
+            expect(downloadManager.createSession).toHaveBeenCalledWith(newUrl, '/videos/FR_Galibier_v2.mp4')
+            expect(emit).toHaveBeenCalledWith('done', 'video:///videos/FR_Galibier_v2.mp4')
+        })
+
+        test('a file at the target without a record is still taken as a finished download', async () => {
+            getBindings().fs = { existsFile: jest.fn().mockResolvedValue(true), unlink } as any
+
+            const { emit } = await download(createRoute('r1'))
+
+            expect(downloadManager.createSession).not.toHaveBeenCalled()
+            expect(emit).toHaveBeenCalledWith('done', 'video:///videos/FR_Galibier_v2.mp4')
         })
 
         test('a binding without hasPartFile does not crash a download that is stopped', async () => {
