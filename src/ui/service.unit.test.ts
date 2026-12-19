@@ -386,6 +386,7 @@ describe('UserInterfaceServcie - onAppLaunch idempotency', () => {
         ;(service as any).bindings = { secret: { init: jest.fn().mockResolvedValue(undefined) } }
         ;(service as any).initUser = jest.fn()
         ;(service as any).initLogging = jest.fn()
+        ;(service as any).initClock = jest.fn()
         ;(service as any).createUserStats = jest.fn()
         ;(service as any).initPairingVisits = jest.fn()
         ;(service as any).initDeviceServices = jest.fn().mockResolvedValue(undefined)
@@ -402,7 +403,7 @@ describe('UserInterfaceServcie - onAppLaunch idempotency', () => {
         // these in place would make later blocks call these stubs instead of the real
         // implementation they depend on (e.g. 'pairing visit hooks' calling initPairingVisits()
         // for real). Delete the own-properties so prototype methods take over again.
-        for (const key of ['initUserSettings', 'initUser', 'initLogging', 'createUserStats',
+        for (const key of ['initUserSettings', 'initUser', 'initLogging', 'initClock', 'createUserStats',
             'initPairingVisits', 'initDeviceServices', 'preloadData', 'onSessionStart',
             'getAppState', 'logEvent', 'logError', 'sendAppExitMessage', 'closePairingVisitOnExit']) {
             delete (service as any)[key]
@@ -421,6 +422,17 @@ describe('UserInterfaceServcie - onAppLaunch idempotency', () => {
         expect((service as any).initDeviceServices).toHaveBeenCalledTimes(1)
         expect((service as any).onSessionStart).toHaveBeenCalledTimes(1)
         expect((service as any).logEvent).toHaveBeenCalledWith({ message: 'onAppLaunch skipped', reason: 'already-launched' })
+    })
+
+    test('the clock is started once at launch, after the logging was initialized', async () => {
+        const order:string[] = []
+        ;(service as any).initLogging = jest.fn(()=>order.push('logging'))
+        ;(service as any).initClock = jest.fn(()=>order.push('clock'))
+
+        await service.onAppLaunch('mobile', '1.0.0')
+        await service.onAppLaunch('mobile', '1.0.0')
+
+        expect(order).toEqual(['logging','clock'])
     })
 
     test('onAppExit resets isLaunched, so a genuine relaunch after exit runs again', async () => {
