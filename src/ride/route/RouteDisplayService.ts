@@ -112,9 +112,9 @@ export class RouteDisplayService extends RideModeService {
     onActivityUpdate(activityPos:ActivityUpdate,data:CurrentActivityData):void {
 
         if ((data.power??0)>0)
-            this.prevPowerTs = Date.now()
+            this.prevPowerTs = this.now()
 
-        if (data.power===0 && (data.speed===0 ||  (data.speed??0)<5 && (Date.now()-(this.prevPowerTs??0))>MAX_INACTIVITY)) {
+        if (data.power===0 && (data.speed===0 ||  (data.speed??0)<5 && this.msSince(this.prevPowerTs)>MAX_INACTIVITY)) {
             return
         }
 

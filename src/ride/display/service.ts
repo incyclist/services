@@ -3,6 +3,7 @@ import { useActivityRide } from "../../activities/ride/service";
 import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators";
+import { useClock } from "../../clock";
 import { Segment, Step, useWorkoutList, useWorkoutRide, Workout } from "../../workouts";
 import { useRouteList } from "../../routes";
 import { Route } from "../../routes/base/model/route";
@@ -316,7 +317,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
 
             this.logDeviceButton('Ignore device', device)
 
-            this.ignoredDevices.set(udid, Date.now())
+            this.ignoredDevices.set(udid, this.now())
             this.clearStartTimer(this.getDeviceTimerKey(udid))
             this.deviceAttempts.delete(udid)
             this.checkStartStatus()
@@ -1595,7 +1596,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
             return
 
         const device = this.deviceInfo?.find( d=> d.udid===udid)
-        this.logEvent({ message:'ignored sensor connected', device:device?.name, ignoredForMs: Date.now()-ts, afterStart: this.state!=='Starting' })
+        this.logEvent({ message:'ignored sensor connected', device:device?.name, ignoredForMs: this.now()-ts, afterStart: this.state!=='Starting' })
     }
 
     protected enforceSimulator() {
@@ -1923,7 +1924,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     }
 
     protected getStartElapsed():number {
-        return Date.now() - (this.tsStart ?? Date.now())
+        return this.now() - (this.tsStart ?? this.now())
     }
 
     protected getMissingSensors():CurrentRideDeviceInfo[] {
@@ -1932,7 +1933,7 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
 
     protected resetStartTracking() {
         this.clearStartTimers()
-        this.tsStart = Date.now()
+        this.tsStart = this.now()
         this.reportedPhase = undefined
         this.pendingPhase = undefined
         this.slowFlags = { devices:false, content:false, stall:false }
@@ -2175,6 +2176,18 @@ export class RideDisplayService extends IncyclistService implements ICurrentRide
     
     
 
+
+    @Injectable
+    protected getClock() {
+        return useClock()
+    }
+
+    /**
+     * Time base for all durations/timeouts: ms since app launch, not affected by changes of the system clock
+     */
+    protected now():number {
+        return this.getClock().getElapsedMs()
+    }
 
     @Injectable
     protected getActivityRide() {

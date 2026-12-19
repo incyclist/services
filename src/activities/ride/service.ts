@@ -32,6 +32,7 @@ import { Injectable } from "../../base/decorators";
 import { useUnitConverter } from "../../i18n";
 import { createUIActivityDetails } from "../list/utils";
 import { sleep } from "../../utils/sleep";
+import { useClock } from "../../clock";
 
 const SAVE_INTERVAL = 5000;
 
@@ -249,13 +250,13 @@ export class ActivityRideService extends IncyclistService {
             if (this.state==='active')
                 return;
     
-            this.tsStart= Date.now()
-            this.activity.startTime = new Date(this.tsStart).toISOString()
+            this.tsStart= this.now()
+            this.activity.startTime = new Date().toISOString()
             this.current.tsUpdate = this.tsStart        
             this.statsCalculator = new ActivityStatsCalculator(this.activity,this.logger)
             this._save().catch( err=>{ this.logError(err,'start') })
             this.state = 'active'
-            this.tsStart = Date.now()
+            this.tsStart = this.now()
             this.tsPauseStart = undefined
             this.isSaveDone = false
             this.saveError = undefined
@@ -301,10 +302,10 @@ export class ActivityRideService extends IncyclistService {
             return;
 
         if (this.state==='paused')  {
-            const pauseDuration = (Date.now()-this.tsPauseStart)/1000;
+            const pauseDuration = (this.now()-this.tsPauseStart)/1000;
             this.activity.timeTotal += pauseDuration
             this.activity.timePause=(this.activity.timePause??0)+pauseDuration
-            this.current.tsUpdate = Date.now()
+            this.current.tsUpdate = this.now()
 
 
         }
@@ -345,7 +346,7 @@ export class ActivityRideService extends IncyclistService {
         this.state = 'paused'
         this.emit('paused')
 
-        this.tsPauseStart = Date.now()
+        this.tsPauseStart = this.now()
         this.current.isAutoResume = autoResume
         this.logEvent({message:'activity paused', autoResume })
 
@@ -363,12 +364,12 @@ export class ActivityRideService extends IncyclistService {
             return;
         }
 
-        const pauseDuration = (Date.now()-this.tsPauseStart)/1000;
+        const pauseDuration = (this.now()-this.tsPauseStart)/1000;
         this.tsPauseStart = undefined
         this.current.isAutoResume = false
 
         this.activity.timePause=(this.activity.timePause??0)+pauseDuration
-        this.current.tsUpdate = Date.now()
+        this.current.tsUpdate = this.now()
 
         this.state = 'active'
         this.emit('resumed')
@@ -1312,7 +1313,7 @@ export class ActivityRideService extends IncyclistService {
         try {
             const summary = buildSummary(this.activity)
             const info = {summary,details:this.activity}
-            this.tsPrevSave = Date.now()
+            this.tsPrevSave = this.now()
             const result = await this.getRepo().save(info,true)
             this.onSaveResult(result)
             return result ?? 'saved'
@@ -1373,7 +1374,7 @@ export class ActivityRideService extends IncyclistService {
     }
 
     protected async updateRepo():Promise<void> {
-        if (!this.tsPrevSave || (Date.now()-this.tsPrevSave)>this.getSaveInterval()) {
+        if (!this.tsPrevSave || (this.now()-this.tsPrevSave)>this.getSaveInterval()) {
             try {
                 await this._save()   
             }
@@ -1515,8 +1516,8 @@ export class ActivityRideService extends IncyclistService {
 
 
 
-        this.tsStart= Date.now()
-        const startTime = new Date(this.tsStart).toISOString()
+        this.tsStart= this.now()
+        const startTime = new Date().toISOString()
         this.current = {deviceData:{},dataState:{}}
 
         let startPos = 0;
@@ -1601,7 +1602,7 @@ export class ActivityRideService extends IncyclistService {
         this.current.elevationGain = 0
         this.current.elevationGainDisplay = 0
         this.current.elevationGainAtPos = realityFactor>0 ? getElevationGainAt(selectedRoute,startPos) : 0
-        this.current.tsUpdate = Date.now()
+        this.current.tsUpdate = this.now()
         
 
         const activity:ActivityDetails =  { 
@@ -1643,7 +1644,7 @@ export class ActivityRideService extends IncyclistService {
         if (this.state!=='active')
             return;
 
-        const tsNow = Date.now()
+        const tsNow = this.now()
         const t = (tsNow-this.current.tsUpdate)/1000
         this.updateActivityTime()
 
@@ -1847,7 +1848,7 @@ export class ActivityRideService extends IncyclistService {
         if (!this.activity)
             return;
 
-        this.activity.timeTotal = (Date.now() - this.tsStart)/1000;
+        this.activity.timeTotal = (this.now() - this.tsStart)/1000;
         this.activity.time = this.activity.timeTotal - (this.activity.timePause ?? 0);
     }
 
@@ -1972,6 +1973,18 @@ export class ActivityRideService extends IncyclistService {
         const C = c.convert.bind(c)
         const U = c.getUnit.bind(c)
         return [C,U]
+    }
+
+    @Injectable
+    protected getClock() {
+        return useClock()
+    }
+
+    /**
+     * Time base for all durations of the activity: ms since app launch, not affected by changes of the system clock
+     */
+    protected now():number {
+        return this.getClock().getElapsedMs()
     }
 
     @Injectable

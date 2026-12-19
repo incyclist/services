@@ -15,6 +15,7 @@ import { WorkoutSettings } from "../list/cards/types";
 import { ActiveWorkoutLimit, LoadButtonMode, PowerAdjustmentResult, WorkoutDisplayProperties } from "./types";
 import { Injectable } from "../../base/decorators";
 import { useRideDisplay } from "../../ride/display/service";
+import { useClock } from "../../clock";
 
 const PINNED_OVERLAY_ID = 'workout-control'
 
@@ -201,7 +202,7 @@ export class WorkoutRide extends IncyclistService{
             }
             this.state = 'active'
 
-            const ts = Date.now();
+            const ts = this.now();
             this.tsStart=ts 
             this.tsCurrent=ts
             this.offset = 0
@@ -244,7 +245,7 @@ export class WorkoutRide extends IncyclistService{
                 return
             }
 
-            const ts = Date.now();
+            const ts = this.now();
             this.tsPauseStart=ts
             this.tsCurrent=ts
             this.state='paused'
@@ -279,7 +280,7 @@ export class WorkoutRide extends IncyclistService{
             if (this.state!=='paused')
                 return;
     
-            const ts = Date.now();       
+            const ts = this.now();       
     
             if (valid(this.tsPauseStart)) {
                 this.offset += (ts-this.tsPauseStart)
@@ -1071,7 +1072,7 @@ export class WorkoutRide extends IncyclistService{
                 return // already past this threshold (e.g. a step shorter than the threshold) - nothing to schedule
 
             const wallClockDeadline = this.tsStart + (this.offset??0) + (targetTrainingTime - (this.manualTimeOffset??0)) * 1000
-            const delayMs = wallClockDeadline - Date.now()
+            const delayMs = wallClockDeadline - this.now()
             if (delayMs < 0)
                 return
 
@@ -1084,7 +1085,7 @@ export class WorkoutRide extends IncyclistService{
     }
 
     private checkIfDone() {
-        const time = (Date.now() -this.tsStart-(this.offset??0)) / 1000 +  (this.manualTimeOffset??0);
+        const time = (this.now() -this.tsStart-(this.offset??0)) / 1000 +  (this.manualTimeOffset??0);
         const end = this.workout.getEnd();
 
         if ( time>=end) {
@@ -1349,6 +1350,18 @@ export class WorkoutRide extends IncyclistService{
             return 'SIM'
         if (mode.isSIM()) 
             return  'ERG'
+    }
+
+    @Injectable
+    protected getClock() {
+        return useClock()
+    }
+
+    /**
+     * Time base for the workout progress: ms since app launch, not affected by changes of the system clock
+     */
+    protected now():number {
+        return this.getClock().getElapsedMs()
     }
 
     @Injectable

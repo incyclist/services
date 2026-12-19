@@ -48,6 +48,7 @@ describe( 'RouteDisplayService', () => {
             getStartSettings: jest.fn().mockReturnValue(options.startSettings??defaultStartSettings)
         }
         Inject('RouteList', mockRouteList)
+        Inject('Clock', { getElapsedMs: ()=>Date.now() })  // follows the (faked) system time
 
         mockActiveRides = {
             get: jest.fn().mockReturnValue(options.activeRides??[]),
@@ -216,6 +217,26 @@ describe( 'RouteDisplayService', () => {
             service['prevPowerTs'] = Date.now() - 6000
             service.onActivityUpdate({time:1, speed:3, routeDistance:10,distance:10},{power:0, speed:3})
             expect(mockObserver.emit).not.toHaveBeenCalled()
+        })
+
+        test('system clock jumping forward is not treated as inactivity', async () => {
+            const startSettings = { ...defaultStartSettings}
+            setupMocks(service,{mockRideService:true,startSettings})
+
+            let elapsed = 100000
+            Inject('Clock', { getElapsedMs: ()=>elapsed })
+            try {
+                service['prevPowerTs'] = elapsed - 1000
+                jest.useFakeTimers().setSystemTime(new Date('2020-01-01'))
+                jest.setSystemTime(new Date('2020-01-03'))   // clock jumps 2 days, no time elapsed for the clock service
+
+                service.onActivityUpdate({time:1, speed:3, routeDistance:10,distance:10},{power:0, speed:3})
+                expect(mockObserver.emit).toHaveBeenCalled()
+            }
+            finally {
+                jest.useRealTimers()
+                Inject('Clock', { getElapsedMs: ()=>Date.now() })
+            }
         })
 
         test('records power timestamp on activity with power', async () => {

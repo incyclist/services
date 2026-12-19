@@ -41,9 +41,9 @@ export class WorkoutDisplayService extends RideModeService {
         try {
 
             if (data.power>0)
-                this.prevPowerTs = Date.now()
+                this.prevPowerTs = this.now()
 
-            if (data.power===0 && (Date.now()-(this.prevPowerTs??0))>MAX_INACTIVITY) {
+            if (data.power===0 && this.msSince(this.prevPowerTs)>MAX_INACTIVITY) {
                 this.service.pause('device')
                 return
             }

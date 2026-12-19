@@ -8,6 +8,7 @@ import { Injectable } from "../../base/decorators";
 import type { ScreenShotInfo,ActivityUpdate } from "../../activities/types";
 import { Route } from "../../routes/base/model/route";
 import { sleep } from "../../utils/sleep";
+import { useClock } from "../../clock";
 
 /**
  * Base implementation of ride mode service for handling ride lifecycle and device/activity updates.
@@ -398,6 +399,25 @@ export class RideModeService extends IncyclistService implements IRideModeServic
         const enabled = virtshift!==undefined && virtshift!==null && virtshift!=='Disabled'
 
         return enabled ? 8 : 7;
+    }
+
+    @Injectable
+    protected getClock() {
+        return useClock()
+    }
+
+    /**
+     * Time base for all durations/timeouts: ms since app launch, not affected by changes of the system clock
+     */
+    protected now():number {
+        return this.getClock().getElapsedMs()
+    }
+
+    /**
+     * ms since the given timestamp (taken from now()), Infinity if no timestamp has been recorded yet
+     */
+    protected msSince(ts?:number):number {
+        return ts===undefined ? Infinity : this.now()-ts
     }
 
     @Injectable
