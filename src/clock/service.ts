@@ -38,7 +38,7 @@ export class ClockService extends IncyclistService implements IClockService {
         this.source = monotonic===undefined ? 'timer' : 'monotonic'
         this.tsOrigin = monotonic ?? 0
         this.tsPrevWall = Date.now()
-        this.tsPrevCheck = monotonic ?? 0
+        this.tsPrevCheck = 0    // elapsed time starts at 0, independent of the origin of the monotonic clock
 
         if (this.source==='timer')
             this.startTimer()

@@ -51,6 +51,20 @@ describe('ClockService', () => {
             expect(clock.getElapsedMs()).toBe(2000)
         })
 
+        test('does not log a jump when the monotonic clock did not start at 0', () => {
+            // performance.now() counts from page load, the service was created some time later
+            const origin = 28000
+            const perfNow = jest.spyOn(globalThis.performance, 'now').mockReturnValue(origin)
+            create()
+            const logEvent = jest.spyOn(clock as any, 'logEvent').mockImplementation(() => {})
+
+            jest.advanceTimersByTime(1000)
+            perfNow.mockReturnValue(origin + 1000)
+
+            expect(clock.getElapsedMs()).toBe(1000)
+            expect(logEvent).not.toHaveBeenCalled()
+        })
+
         test('logs a system clock jump', () => {
             create()
             const logEvent = jest.spyOn(clock as any, 'logEvent').mockImplementation(() => {})
