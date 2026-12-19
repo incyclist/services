@@ -211,6 +211,9 @@ export interface FreeRideDisplayProps extends GpxDisplayProps {
 }
 
 
+/** What the start overlay tells about the swipe gestures: the legend of the gestures ('swipes') or the reminder that they are locked ('locked') */
+export type GestureLegend = 'swipes' | 'locked'
+
 export interface StartOverlayProps {
     mode: RideType,
     rideState: CurrentRideState,
@@ -221,6 +224,8 @@ export interface StartOverlayProps {
     startSlow?: boolean
     startContent?: StartContentInfo
     startReadyInfo?: StartReadyInfo
+    /** provided by the ride page: legend of the swipe gestures, or the reminder that swipes are locked */
+    gestureLegend?: GestureLegend
 }
 
 export interface OverlayDisplayProps {

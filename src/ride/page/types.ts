@@ -2,7 +2,7 @@ import { IPageService } from "../../base/pages"
 import { Route } from "../../routes/base/model/route"
 import { IObserver, RideType } from "../../types"
 import { CurrentPosition, CurrentRideState, GPXStartOverlayProps, RideViewType, StartOverlayProps, StreetViewEvent, SvFallbackCause, VideoDisplayProps, VideoStartOverlayProps } from "../types"
-import type { LoadButtonMode, PowerAdjustmentResult } from "../../workouts/ride/types"
+import type { LoadButtonMode, PowerAdjustmentResult, WorkoutPositionSnapshot } from "../../workouts/ride/types"
 import type { WorkoutGraphPlanBar } from "../../workouts/base/graph/types"
 import type { Avatar } from "../../avatars"
 import type { ActiveRideListAvatar } from "../../activities"
@@ -54,6 +54,59 @@ export interface RideMenuProps {
     // it instead. Absent means there is nothing to say - the normal case, and always the case on
     // platforms without the fileAccess binding.
     videoRemoval?: { pending: boolean, kept: boolean }
+
+    // State of the "lock swipes" toggle row. Always populated whenever menuProps itself is.
+    swipeLock?: { locked: boolean }
+}
+
+/** Where a change of the swipe lock was requested: the Ride Menu toggle or the two-finger hold gesture */
+export type SwipeLockSource = 'menu' | 'gesture'
+
+/** The burst of workout step swipes that is currently open (see RidePageService.onUndoStepBurst()) */
+export interface StepBurstProps {
+    /** text for the toast, e.g. "Skipped 2 steps" or "Last step - tap Stop to finish" */
+    label: string
+    /** net number of steps skipped within the burst: positive forward, negative back */
+    netSteps: number
+    /** true if the UNDO button is to be shown */
+    canUndo: boolean
+}
+
+/** The burst of load swipes (ride without workout) that is currently open (see RidePageService.onUndoLoadBurst()) */
+export interface LoadBurstProps {
+    /** text for the toast, e.g. "+10 W" or "Gear +2" */
+    label: string
+    canUndo: boolean
+}
+
+/** Internal bookkeeping of RidePageService for the open burst of step swipes */
+export interface StepBurstState {
+    /** position before the first swipe of the burst. Undefined if the burst so far consists of refused swipes only */
+    snapshot?: WorkoutPositionSnapshot
+    netSteps: number
+    /** number of swipes that moved the workout */
+    swipes: number
+    /** true if the last swipe was refused (last step) */
+    refused: boolean
+    startedAt: number
+    lastSwipeAt: number
+    timer?: ReturnType<typeof setTimeout>
+}
+
+/** Internal bookkeeping of RidePageService for the open burst of load swipes */
+export interface LoadBurstState {
+    loadType: 'targetPower' | 'gear'
+    /** net change within the burst (Watt for targetPower, gears for gear) */
+    delta: number
+    startedAt: number
+    timer?: ReturnType<typeof setTimeout>
+}
+
+/** State of the swipe lock, for the lock chip */
+export interface SwipeLockProps {
+    locked: boolean
+    /** what the locked state holds, e.g. "Gear 12" or "180 W". Omitted in a workout (the graph shows it) */
+    chipDetail?: string
 }
 
 // Base -- common to all ride types. Workout-only fields (graph/steps/dashboard/title/gestureHint/
@@ -76,6 +129,13 @@ export interface RidePageDisplayProps {
     title?:            string
     gestureHint?:       WorkoutGestureHint | null
     loadIncrement?:    number
+
+    // Burst of step swipes (workout) / load swipes (ride without workout) that can still be undone.
+    // null or undefined: no burst is open. Closed automatically 4s after the last swipe.
+    stepBurst?:        StepBurstProps | null
+    loadBurst?:        LoadBurstProps | null
+    // persisted (preferences.ride.swipesLocked) lock for the swipe gestures
+    swipeLock?:        SwipeLockProps
 
     // Always true for a 'Workout' ride; for 'Video'/'GPX' it is the combo flag the ride screen and
     // the Wave-3 overlay-arrangement hook branch on. Absent/false = render exactly as today.
@@ -244,6 +304,12 @@ interface RidePageCallbacks {
 
     onStepBack    (): void
     onStepForward (): void
+    /** restores the workout position from before the currently open burst of step swipes */
+    onUndoStepBurst(): void
+    /** reverts the load change of the currently open burst of load swipes (ride without workout) */
+    onUndoLoadBurst(): void
+    /** toggles the swipe lock (persisted). `source` is only used for analytics */
+    onToggleSwipeLock(source: SwipeLockSource): void
     onIncreaseLoad(): void
     onDecreaseLoad(): void
     onSetLoadIncrement(value: number): void
