@@ -5,6 +5,7 @@ import { Injectable, Singleton } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
 import { useUserSettings } from "../../settings";
 import { waitNextTick } from "../../utils";
+import { sleep } from "../../utils/sleep";
 import { Route } from "../base/model/route";
 import { buildVideoUrl } from "../base/parsers/utils";
 import { RoutesApiLoader } from "../list/loaders/api";
@@ -16,6 +17,9 @@ const isRemote = (url?:string):url is string => !!url?.startsWith('http')
 const DOWNLOADS_STATE_KEY = 'downloads.active'
 const MAX_ACTIVE_DOWNLOADS = 20
 const MAX_DOWNLOAD_AGE_MS = 14*24*3600*1000
+const INCOMPLETE_FILES_STATE_KEY = 'downloads.incomplete'
+const MAX_INCOMPLETE_FILES = 20
+const DELETE_RETRY_DELAY_MS = 2000
 
 const isActiveDownload = (record:any):record is ActiveDownload => 
     typeof record?.routeId==='string' && typeof record?.file==='string' && typeof record?.url==='string' && typeof record?.started==='number'
@@ -128,15 +132,83 @@ export class RouteDownloadService extends IncyclistService {
             return
 
         const {file} = await this.getDownloadFileName(route,videoDir)
-        if (file) {
-            try {
-                const fs = getBindings().fs
-                await fs?.unlink(file)
-            }
-            catch(err:any) {
-                this.logError(err, 'deleteIncompleteFile')
-            }
+        if (!file)
+            return
 
+        if (await this.tryUnlink(file))
+            return
+
+        // The file can still be held open by the stream of the failed download (e.g. on a network share), which
+        // is released shortly after
+        await sleep(DELETE_RETRY_DELAY_MS)
+        if (await this.tryUnlink(file))
+            return
+
+        // A file that stays behind must not be taken for a finished download
+        this.markIncomplete(file)
+    }
+
+    /**
+     * @returns true if the file is gone afterwards
+     */
+    protected async tryUnlink(file:string):Promise<boolean> {
+        try {
+            await getBindings().fs?.unlink(file)
+            this.clearIncomplete(file)
+            return true
+        }
+        catch(err:any) {
+            if (err?.code==='ENOENT')
+                return true
+            this.logEvent({message:'could not remove incomplete download', file, error:err?.message})
+            return false
+        }
+    }
+
+    protected getIncompleteFiles():Array<string> {
+        const stored = this.getAppState().getPersistedState(INCOMPLETE_FILES_STATE_KEY)
+        return Array.isArray(stored) ? stored.filter( f => typeof f==='string') : []
+    }
+
+    protected getFileKey(file:string):string {
+        const info = getBindings()?.path?.parse(file)
+        return info?.base ?? file
+    }
+
+    /**
+     * Whether the file is the left-over of a download that failed or was stopped and could not be removed.
+     * Such a file is not a finished video
+     */
+    isIncomplete(file:string):boolean {
+        try {
+            return this.getIncompleteFiles().includes(this.getFileKey(file))
+        }
+        catch {
+            return false
+        }
+    }
+
+    protected markIncomplete(file:string) {
+        try {
+            const key = this.getFileKey(file)
+            const files = this.getIncompleteFiles().filter( f => f!==key)
+            files.push(key)
+            this.getAppState().setPersistedState(INCOMPLETE_FILES_STATE_KEY, files.slice(-MAX_INCOMPLETE_FILES))
+        }
+        catch(err:any) {
+            this.logError(err,'markIncomplete')
+        }
+    }
+
+    protected clearIncomplete(file:string) {
+        try {
+            const key = this.getFileKey(file)
+            const files = this.getIncompleteFiles()
+            if (files.includes(key))
+                this.getAppState().setPersistedState(INCOMPLETE_FILES_STATE_KEY, files.filter( f => f!==key))
+        }
+        catch(err:any) {
+            this.logError(err,'clearIncomplete')
         }
     }
 
@@ -265,7 +337,7 @@ export class RouteDownloadService extends IncyclistService {
             url = plan.url
             urlLog = url
 
-            if (await this.fileExists(file)) {
+            if (!this.isIncomplete(file) && await this.fileExists(file)) {
                 const localUrl = buildVideoUrl(file)
                 this.logEvent({message:'download skipped, file exists',title, id,url,localUrl})
                 observer.emit('done', localUrl)
@@ -301,6 +373,7 @@ export class RouteDownloadService extends IncyclistService {
             observer.once('stopped', ()=>{ this.removeRecord(id) })
             session.once('done', ()=>{
                 this.removeRecord(id)
+                this.clearIncomplete(file)
                 const localUrl = buildVideoUrl(file) 
                 this.logEvent({message:'download finished ',title, id,url,localUrl})
                 observer.emit('done', localUrl)

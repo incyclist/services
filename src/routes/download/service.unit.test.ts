@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import path from 'path'
 import { getBindings } from '../../api'
+import { Inject } from '../../base/decorators'
 import { Route } from '../base/model/route'
 import { RouteDownloadService } from './service'
 import { DownloadObserver } from './types'
@@ -170,6 +171,69 @@ describe('RouteDownloadService', () => {
             await service['deleteIncompleteFile'](route, './videos')
 
             expect(unlink).not.toHaveBeenCalled()
+        })
+
+        describe('a file that cannot be removed', () => {
+            const persisted:Record<string,any> = {}
+
+            beforeEach(() => {
+                jest.useFakeTimers()
+                Object.keys(persisted).forEach( k => delete persisted[k] )
+                Inject('AppState', { getPersistedState: (k:string) => persisted[k], setPersistedState: (k:string,v:any) => { persisted[k] = v } })
+                getBindings().downloadManager = { createSession: jest.fn(), hasPartFile: () => false } as any
+            })
+
+            afterEach(() => {
+                jest.useRealTimers()
+                Inject('AppState', null)
+            })
+
+            const run = async () => {
+                const promise = service['deleteIncompleteFile'](route, './videos')
+                await jest.runAllTimersAsync()
+                await promise
+            }
+
+            test('is removed by a second attempt', async () => {
+                unlink.mockRejectedValueOnce(Object.assign(new Error('EPERM'), {code:'EPERM'}))
+
+                await run()
+
+                expect(unlink).toHaveBeenCalledTimes(2)
+                expect(service.isIncomplete('videos/a.mp4')).toBe(false)
+            })
+
+            test('is remembered as incomplete if it stays', async () => {
+                unlink.mockRejectedValue(Object.assign(new Error('EPERM'), {code:'EPERM'}))
+                const logError = jest.spyOn(service as any, 'logError')
+
+                await run()
+
+                expect(unlink).toHaveBeenCalledTimes(2)
+                expect(service.isIncomplete('videos/a.mp4')).toBe(true)
+                expect(logError).not.toHaveBeenCalled()
+                unlink.mockResolvedValue(undefined)
+            })
+
+            test('a file that is already gone is not remembered', async () => {
+                unlink.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), {code:'ENOENT'}))
+
+                await run()
+
+                expect(unlink).toHaveBeenCalledTimes(1)
+                expect(service.isIncomplete('videos/a.mp4')).toBe(false)
+            })
+
+            test('a download does not take over such a file as a finished video', async () => {
+                persisted['downloads.incomplete'] = ['a.mp4']
+                const createSession = jest.fn(() => { const s = new EventEmitter() as any; s.start = jest.fn(); return s })
+                getBindings().downloadManager = { createSession, hasPartFile: () => false } as any
+                getBindings().fs = { existsFile: jest.fn().mockResolvedValue(true), unlink } as any
+
+                await service['downloadRoute'](route, './videos', new DownloadObserver(Promise.resolve()))
+
+                expect(createSession).toHaveBeenCalled()
+            })
         })
     })
 

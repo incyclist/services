@@ -55,6 +55,9 @@ import { getDownloadFolder } from "../download/folder";
 import { useContainerPaths } from "../../fileaccess/container/service";
 import { containerMigration } from "../../fileaccess/container/migration";
 
+const isMissingFolderError = (err:any):boolean => 
+    err?.code==='ENOENT' || /ENOENT|does not exist/i.test(err?.message ?? '')
+
 
 const SYNC_INTERVAL = 5* 60*1000
 // routes of a removed server that are deleted at the same time
@@ -2135,6 +2138,11 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             if (!folder || !fs?.readdir)
                 return
 
+            // the folder is only created by the first download, or is on a drive that is not connected: nothing to recover
+            if (fs.existsDir && !(await fs.existsDir(folder)))
+                return
+
+            const download = this.getRouteDownload()
             const names = new Set( await fs.readdir(folder) )
             const candidates = cards.filter( card => {
                 const id = card?.getId()
@@ -2142,13 +2150,17 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                 if (!name || !names.has(name) || this.folderChecked.has(id))
                     return false
                 this.folderChecked.add(id)
-                return true
+                // left over from a download that failed and could not be removed: not a finished video
+                return !download.isIncomplete(name)
             })
 
             this.logEvent({message:'recover downloads from folder', files:names.size, candidates:candidates.length})
             await Promise.allSettled( candidates.map( card => this.relocateDownload(card,folder)) )
         }
         catch(err:any) {
+            // the folder can disappear between the check and reading it
+            if (isMissingFolderError(err))
+                return
             this.logError(err,'recoverDownloadsFromFolder')
         }
     }

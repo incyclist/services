@@ -1982,6 +1982,48 @@ describe('RouteListService',()=>{
 
             await expect((service as any).preloadDetails()).resolves.toBeUndefined()
         })
+
+        test('a folder that does not exist is not an error and is not read',async () => {
+            primeLastCard(lostDownload)
+            const readdir = jest.fn()
+            getBindings().fs = { existsDir: jest.fn().mockResolvedValue(false), readdir } as any
+            const logError = jest.spyOn(service as any,'logError')
+
+            await (service as any).preloadDetails()
+
+            expect(readdir).not.toHaveBeenCalled()
+            expect(relocate).not.toHaveBeenCalled()
+            expect(logError).not.toHaveBeenCalled()
+        })
+
+        test('a folder that vanishes while it is read is not an error',async () => {
+            primeLastCard(lostDownload)
+            getBindings().fs = { existsDir: jest.fn().mockResolvedValue(true), readdir: jest.fn().mockRejectedValue(new Error("ENOENT: no such file or directory, scandir '/videos'")) } as any
+            const logError = jest.spyOn(service as any,'logError')
+
+            await (service as any).preloadDetails()
+
+            expect(logError).not.toHaveBeenCalled()
+        })
+
+        test('another error while reading the folder is logged',async () => {
+            primeLastCard(lostDownload)
+            getBindings().fs = { existsDir: jest.fn().mockResolvedValue(true), readdir: jest.fn().mockRejectedValue(new Error('EACCES: permission denied')) } as any
+            const logError = jest.spyOn(service as any,'logError')
+
+            await (service as any).preloadDetails()
+
+            expect(logError).toHaveBeenCalledWith(expect.anything(),'recoverDownloadsFromFolder')
+        })
+
+        test('leaves a file alone that is the left-over of a failed download',async () => {
+            primeLastCard(lostDownload)
+            jest.spyOn(service as any,'getRouteDownload').mockReturnValue({ isIncomplete: (name:string) => name==='x.mp4', recoverDownloads: jest.fn().mockResolvedValue([]) })
+
+            await (service as any).preloadDetails()
+
+            expect(relocate).not.toHaveBeenCalled()
+        })
     })
 
     describe('preloadDetails - recover interrupted downloads', () => {
@@ -2000,7 +2042,7 @@ describe('RouteListService',()=>{
             relocate = jest.spyOn(RouteCard.prototype,'relocateDownload').mockResolvedValue(true)
             download = jest.fn().mockReturnValue({})
             recoverDownloads = jest.fn()
-            Inject('RouteDownload', { recoverDownloads } as any)
+            Inject('RouteDownload', { recoverDownloads, isIncomplete: () => false } as any)
         })
 
         afterEach(() => {
