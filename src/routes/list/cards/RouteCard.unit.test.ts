@@ -1006,3 +1006,66 @@ describe('RouteCard for routes shared by a computer', () => {
         expect(own.canDelete()).toBe(true)
     })
 })
+
+describe('RouteCard: download completion without loaded route details', () => {
+
+    const local = 'video:///docs/videos/a.mp4'
+    const remote = 'https://videos.example.com/a.mp4'
+
+    afterEach(() => { jest.restoreAllMocks() })
+
+    // a card whose details are not loaded, as for a download that is recovered after an app restart
+    const setup = (loaded?: any, info: Partial<RouteInfo> = {}) => {
+        const card = new RouteCard(new Route({ id: 'r1', title: 'Menorca', hasVideo: true, videoUrl: remote, ...info } as RouteInfo)) as any
+        const getRouteDetails = jest.fn().mockImplementation(async () => { card.route.details = loaded })
+        const addCardAgain = jest.fn()
+        jest.spyOn(RouteListModule, 'getRouteList').mockReturnValue({ logEvent: jest.fn(), getRouteDetails, addCardAgain } as any)
+        const list = { getId: () => 'selected', remove: jest.fn() }
+        card.list = list
+        jest.spyOn(card, 'save').mockResolvedValue(undefined)
+        jest.spyOn(card, 'updateRoute').mockImplementation(() => {})
+        const logError = jest.spyOn(card, 'logError')
+        return { card, list, getRouteDetails, addCardAgain, logError }
+    }
+
+    test('loads the details, stores the local file in them and moves the route', async () => {
+        const { card, list, getRouteDetails, addCardAgain, logError } = setup({ video: { url: remote, file: 'a.mp4' } })
+
+        await card.onDownloadCompleted(local)
+
+        expect(getRouteDetails).toHaveBeenCalledWith('r1')
+        expect(card.route.details.video).toEqual({ url: local, file: undefined })
+        expect(card.route.description).toMatchObject({ videoUrl: local, originalVideoUrl: remote, downloadUrl: remote, isDownloaded: true })
+        expect(list.remove).toHaveBeenCalled()
+        expect(addCardAgain).toHaveBeenCalled()
+        expect(logError).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['cannot be loaded', undefined],
+        ['have no video', {}],
+    ])('completes the download if the details %s', async (_name, loaded) => {
+        const { card, list, logError } = setup(loaded)
+
+        await card.onDownloadCompleted(local)
+
+        expect(card.route.description.isDownloaded).toBe(true)
+        expect(card.updateRoute).toHaveBeenCalled()
+        expect(list.remove).toHaveBeenCalled()
+        expect(logError).not.toHaveBeenCalled()
+    })
+
+    test.each([
+        ['loaded details', { video: { url: local } }],
+        ['details without a video', {}],
+        ['no details', undefined],
+    ])('resetDownload() works with %s', async (_name, loaded: any) => {
+        const { card } = setup(loaded, { videoUrl: local, originalVideoUrl: remote, isDownloaded: true })
+
+        await card.resetDownload()
+
+        expect(card.route.description).toMatchObject({ videoUrl: remote, isDownloaded: false })
+        expect(card.route.details?.video?.url).toBe(loaded?.video ? remote : undefined)
+        expect(card.save).toHaveBeenCalled()
+    })
+})
