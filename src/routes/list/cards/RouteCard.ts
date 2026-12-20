@@ -1287,6 +1287,10 @@ export class RouteCard extends BaseCard implements Card<Route> {
         try {
             getRouteList().logEvent({message:'download completed', route:this.route?.description?.title})
 
+            // loaded before the description is changed: a download recovered after an app restart can finish
+            // for a route whose details are not loaded yet
+            await this.ensureRouteDetails()
+
             // save original video URL, in case we delete at a later point in time
             this.saveOriginalVideoUrl();
 
@@ -1295,9 +1299,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
             descr.isDownloaded = true;
             descr.tsImported = Date.now()
 
-
-            this.route.details.video.file = undefined
-            this.route.details.video.url = url;
+            this.setDetailsVideoUrl(url)
 
             this.updateRoute( this.route)
             sleep(5).then( ()=>{
@@ -1314,6 +1316,21 @@ export class RouteCard extends BaseCard implements Card<Route> {
         catch(err:any) {
             this.logError(err,'onDownloadComplete')
         }
+    }
+
+    // if they cannot be loaded, only the description of the route gets updated
+    private async ensureRouteDetails():Promise<void> {
+        if (!this.getRouteData())
+            await getRouteList().getRouteDetails(this.getRouteDescription().id)
+    }
+
+    // the stored details have to be changed as well: when they are loaded, their url wins over the description
+    private setDetailsVideoUrl(url:string|undefined) {
+        const video = this.getRouteData()?.video
+        if (!video)
+            return
+        video.file = undefined
+        video.url = url
     }
 
     private saveOriginalVideoUrl() {
@@ -1550,6 +1567,8 @@ export class RouteCard extends BaseCard implements Card<Route> {
     }
 
     async resetDownload():Promise<void> {
+        await this.ensureRouteDetails()
+
         const descr = this.getRouteDescription()
         descr.isDownloaded = false
 
@@ -1558,8 +1577,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
         // a route that exists because of a computer keeps its place in the list
         if (!descr.linkShared)
             descr.tsImported = null
-        this.route.details.video.file = undefined
-        this.route.details.video.url = descr.videoUrl
+        this.setDetailsVideoUrl(descr.videoUrl)
 
 
         if (this.downloadObserver) {
