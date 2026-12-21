@@ -63,6 +63,13 @@ export type KomootTourSummary = {
     potential_route_update: boolean
 }
 
+export type KomootTourPage = {
+    /** the tours of the page that match the filters */
+    tours: Array<KomootTourSummary>,
+    /** the number of tours of the page before the filters were applied */
+    received: number
+}
+
 export type KommotPageInfo = {   
     size: number,
     totalElements: number,

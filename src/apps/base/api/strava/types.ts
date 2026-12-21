@@ -107,6 +107,13 @@ export type GetRoutesByAthleteIdProps = {
     per_page?: number    /** Number of items per page. Defaults to 30. */
 }
 
+export type StravaRoutePage = {
+    /** the routes of the page that match the filters */
+    routes: Array<StravaRoute>,
+    /** the number of routes of the page before the filters were applied */
+    received: number
+}
+
 export type StravaRoutesFilters = {
     sport?:string,
     after?:Date,

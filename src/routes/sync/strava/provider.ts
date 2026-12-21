@@ -62,13 +62,14 @@ export class StravaSyncProvider
         while (!done && !this.stopRequested) {
             try {
                 const filters = {sport:this.getSportFilter()}
-                const pageRoutes = await api.getLoggedInAthleteRoutes({page,per_page:PAGE_LIMIT},filters)
-                if (Array.isArray(pageRoutes) && pageRoutes.length>0) {
-                    routes.push(...pageRoutes)
-                    page++
-                }
-                else  {
+                const result = await api.getLoggedInAthleteRoutePage({page,per_page:PAGE_LIMIT},filters)
+                if ('error' in result) {
                     done = true
+                }
+                else {
+                    routes.push(...result.routes)
+                    page++
+                    done = result.received===0   // a page can be empty after filtering, while more pages follow
                 }
 
                 await sleep(100)

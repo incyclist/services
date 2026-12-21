@@ -67,13 +67,10 @@ export class KomootSyncProvider
         while (!done && !this.stopRequested) {
             try {
                 const filters = {/*lastUpdateAfter: this.getLastSyncTime(), */sport:this.getSportFilter() , after:this.getCreatedFilter()}
-                const pageTours = await api.getTours({type:'tour_planned',page,limit:PAGE_LIMIT},filters)
-                if (pageTours.length>0)  {
-                    routes.push(...pageTours)
-                    page++
-                }
-                else 
-                    done = true
+                const {tours,received} = await api.getTourPage({type:'tour_planned',page,limit:PAGE_LIMIT},filters)
+                routes.push(...tours)
+                page++
+                done = received===0   // a page can be empty after filtering, while more pages follow
 
                 await sleep(100)
 

@@ -1,7 +1,7 @@
 import { Observer } from "../../../../base/types/observer"
 import { valid } from "../../../../utils/valid"
 import { AppApiBase } from "../base"
-import { ActivityStreamEntry, DetailedActivity, DuplicateError, getLoggedInAthleteActivitiesProps, GetRoutesByAthleteIdProps, StravaApiErrorResponse, StravaAthleteResponse, StravaConfig, StravaRefreshTokenResponse, StravaRoute, StravaRoutesFilters, StravaRouteType, StravaStreamType, StravaUploadProps, StravaUploadRequest, StravaUploadResponse, StravaUploadResult, SummaryActivity } from "./types"
+import { ActivityStreamEntry, DetailedActivity, DuplicateError, getLoggedInAthleteActivitiesProps, GetRoutesByAthleteIdProps, StravaApiErrorResponse, StravaAthleteResponse, StravaConfig, StravaRefreshTokenResponse, StravaRoute, StravaRoutePage, StravaRoutesFilters, StravaRouteType, StravaStreamType, StravaUploadProps, StravaUploadRequest, StravaUploadResponse, StravaUploadResult, SummaryActivity } from "./types"
 import { EventLogger} from 'gd-eventlog'
 import { AxiosInstance, AxiosResponse } from "axios"
 import { sleep } from "../../../../utils/sleep"
@@ -138,6 +138,18 @@ export class StravaApi extends AppApiBase implements IExternalAppApi{
     }
 
     async getLoggedInAthleteRoutes(props:GetRoutesByAthleteIdProps={}, filters?:StravaRoutesFilters):Promise<Array<StravaRoute>|StravaApiErrorResponse<GetRoutesByAthleteIdProps>> {
+        const page = await this.getLoggedInAthleteRoutePage(props,filters)
+        return 'error' in page ? page : page.routes
+    }
+
+    /**
+     * Like `getLoggedInAthleteRoutes`, but also tells how many routes Strava sent before the filters were applied.
+     * Only `received` can tell whether the last page was reached.
+     * @param props paging parameters
+     * @param filters optional additional filters
+     * @returns the matching routes and the number of received routes, or an error response
+     */
+    async getLoggedInAthleteRoutePage(props:GetRoutesByAthleteIdProps={}, filters?:StravaRoutesFilters):Promise<StravaRoutePage|StravaApiErrorResponse<GetRoutesByAthleteIdProps>> {
         await this.verifyAuthentication()
 
         try {
@@ -148,8 +160,9 @@ export class StravaApi extends AppApiBase implements IExternalAppApi{
             const response =  await this.get( url)
             const all:Array<StravaRoute> = response.data as Array<StravaRoute>            
             
-            this.logger.logEvent({message:'getLoggedInAthleteRoutes success', routes:all.length})
-            return this.applyFilter(all,filters)
+            const routes = this.applyFilter(all,filters)
+            this.logger.logEvent({message:'getLoggedInAthleteRoutes success', routes:routes.length, received:all.length})
+            return {routes, received:all.length}
            
         }
         catch(err) {
