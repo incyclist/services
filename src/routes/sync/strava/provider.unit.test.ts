@@ -5,6 +5,7 @@ import { StravaSyncProvider } from './provider'
 import { UserSettingsService } from '../../../settings'
 import { Route } from '../../base/model/route'
 import { StravaRoute } from '../../../apps/base/api/strava/types'
+import { StravaApi } from '../../../apps/base/api/strava/api'
 
 const gpxContent = readFileSync(join(__dirname, '../../../../__tests__/data/routes/Etzelbergrennen.gpx'), 'utf-8')
 
@@ -131,11 +132,11 @@ describe('Strava Route Sync Provider', () => {
         })
 
         test('reports the athlete routes as added', async () => {
-            const getLoggedInAthleteRoutes = jest.fn()
-                .mockResolvedValueOnce([stravaRoute(1, 'First'), stravaRoute(2, 'Second')])
-                .mockResolvedValueOnce([])
+            const getLoggedInAthleteRoutePage = jest.fn()
+                .mockResolvedValueOnce({ routes: [stravaRoute(1, 'First'), stravaRoute(2, 'Second')], received: 2 })
+                .mockResolvedValueOnce({ routes: [], received: 0 })
             setupMocks(syncProvider, {
-                api: { getLoggedInAthleteRoutes },
+                api: { getLoggedInAthleteRoutePage },
                 connection: connectionMock
             })
 
@@ -146,7 +147,7 @@ describe('Strava Route Sync Provider', () => {
                 observer.on('done', () => done(added))
             }) as Array<any>
 
-            expect(getLoggedInAthleteRoutes).toHaveBeenCalledWith({ page: 1, per_page: 50 }, { sport: 'ride' })
+            expect(getLoggedInAthleteRoutePage).toHaveBeenCalledWith({ page: 1, per_page: 50 }, { sport: 'ride' })
             expect(res).toHaveLength(2)
             expect(res[0]).toMatchObject({
                 id: 'strava:1',
@@ -161,10 +162,33 @@ describe('Strava Route Sync Provider', () => {
             expect(userSettingsSet).toHaveBeenCalledWith('apps.strava.lastSync', expect.any(Number))
         })
 
+        test('continues after a page without any matching route', async () => {
+            const run = { ...stravaRoute(1, 'Run'), type: 2 } as StravaRoute
+            const ride = { ...stravaRoute(2, 'Ride'), type: 1 } as StravaRoute
+            const get = jest.fn()
+                .mockResolvedValueOnce({ data: [run] })
+                .mockResolvedValueOnce({ data: [ride] })
+                .mockResolvedValueOnce({ data: [] })
+            const api = new StravaApi()
+            api['verifyAuthentication'] = jest.fn()
+            api['get'] = get
+            setupMocks(syncProvider, { api, connection: connectionMock })
+
+            const res = await new Promise(done => {
+                const added: Array<any> = []
+                const observer = syncProvider.sync()
+                observer.on('added', routes => added.push(...routes))
+                observer.on('done', () => done(added))
+            }) as Array<any>
+
+            expect(res).toEqual([expect.objectContaining({ id: 'strava:2' })])
+            expect(get).toHaveBeenCalledTimes(3)
+        })
+
         test('does not sync when the app is disabled', async () => {
-            const getLoggedInAthleteRoutes = jest.fn()
+            const getLoggedInAthleteRoutePage = jest.fn()
             setupMocks(syncProvider, {
-                api: { getLoggedInAthleteRoutes },
+                api: { getLoggedInAthleteRoutePage },
                 connection: connectionMock
             }, { enabled: false })
 
@@ -176,7 +200,7 @@ describe('Strava Route Sync Provider', () => {
             }) as Array<any>
 
             expect(res).toHaveLength(0)
-            expect(getLoggedInAthleteRoutes).not.toHaveBeenCalled()
+            expect(getLoggedInAthleteRoutePage).not.toHaveBeenCalled()
             expect(userSettingsSet).not.toHaveBeenCalledWith('apps.strava.lastSync', expect.any(Number))
         })
     })
