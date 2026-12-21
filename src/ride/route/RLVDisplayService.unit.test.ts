@@ -1,3 +1,4 @@
+import { StartBufferGate } from '../../video/StartBufferGate'
 import { Inject } from '../../base/decorators';
 import { Observer } from '../../base/types';
 import { RLVDisplayService } from './RLVDisplayService';
@@ -842,6 +843,77 @@ describe('RLVDisplayService', () => {
       service.onStarted()
 
       expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'video start ready', bufferedAhead: 7 }))
+    })
+  })
+
+  describe('buffered start', () => {
+    let logEvent: jest.SpyInstance
+    let emit: jest.SpyInstance
+    let hasFeature: jest.Mock
+    let channel: string
+
+    const createVideo = (source = 'https://example.com/video.mp4', playback = 'native') => {
+      const video: any = { isInitial: true, playback, source, tsAdded: Date.now(), syncHelper: { setBufferedTime: jest.fn(), stop: jest.fn() } }
+      if ((service as any).useStartBuffer(video))
+        video.startGate = new StartBufferGate(() => { service.emit('state-update') }, () => (service as any).tsDevicesReady)
+      ;(service as any).currentVideo = video
+      ;(service as any).videos = [video]
+      return video
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      channel = 'desktop'
+      hasFeature = jest.fn().mockReturnValue(true)
+      ;(service as any).getBindings = () => ({ appInfo: { getChannel: () => channel } })
+      ;(service as any).getAppState = () => ({ hasFeature })
+      ;(service as any).prepareActiveRides = jest.fn()
+      ;(service as any).isInitialized = true
+      logEvent = jest.spyOn(service as any, 'logEvent')
+      emit = jest.spyOn(service, 'emit')
+    })
+
+    afterEach(() => {
+      ;(service as any).videos?.forEach((v: any) => v.startGate?.stop())
+      jest.useRealTimers()
+    })
+
+    test('waits for the buffer of a streamed video', () => {
+      const video = createVideo()
+      ;(service as any).onVideoLoaded(2, video)
+
+      expect(service.isStartRideCompleted()).toBe(false)
+      expect(service.getStartContentInfo()).toEqual(expect.objectContaining({ state: 'loading', buffering: expect.objectContaining({ bufferedSeconds: 2, targetSeconds: 10 }) }))
+
+      emit.mockClear()
+      ;(service as any).onVideoBufferUpdate(11, false, video)
+
+      expect(emit).toHaveBeenCalledWith('state-update')
+      expect(service.isStartRideCompleted()).toBe(true)
+      expect(service.getStartContentInfo()).toEqual({ kind: 'video', label: 'Video', state: 'ready' })
+    })
+
+    test('logs why the ride started and how long the rider waited for the buffer', () => {
+      const video = createVideo()
+      service.onStartDevicesReady()
+      ;(service as any).onVideoLoaded(2, video)
+      jest.advanceTimersByTime(6000)
+      service.skipStartBuffer()
+      service.onStarted()
+
+      expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'video start ready', reason: 'skipped', msWaitedForCushion: 6000 }))
+    })
+
+    test.each([
+      ['a local video', () => createVideo('video:///home/rider/video.mp4')],
+      ['a converted video', () => createVideo(undefined, 'converted')],
+      ['mobile', () => { channel = 'mobile'; return createVideo() }],
+      ['a disabled feature', () => { hasFeature.mockReturnValue(false); return createVideo() }],
+    ])('does not wait for %s', (_name, create) => {
+      const video = create()
+      ;(service as any).onVideoLoaded(0, video)
+
+      expect(service.isStartRideCompleted()).toBe(true)
     })
   })
 

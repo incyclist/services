@@ -1,3 +1,4 @@
+import type { StartBufferInfo } from "../../video/StartBufferGate";
 import { DeviceData, UpdateRequest } from "incyclist-devices"
 import { ExtendedIncyclistCapability, HealthStatus } from "../../devices"
 import { ActivityUpdate } from "../../activities/ride/types"
@@ -56,6 +57,8 @@ export type StartContentInfo = {
     state: 'waiting' | 'loading' | 'ready' | 'unavailable' | 'failed'
     /** AVI conversion only */
     progress?: { convertPct?: number, convertSeconds?: number }
+    /** video only: the ride waits for the video buffer */
+    buffering?: StartBufferInfo
 }
 
 /** Details for the helper line of the 'ready' phase */
@@ -151,6 +154,8 @@ export interface VideoDisplayProps  {
     onWaiting?,
     onEnded?: () => void
     onConvertUpdate?: (progress:number) => void
+    /** buffer beyond the playback position, reported while the player is loading */
+    onBufferUpdate?: (bufferedAhead:number, complete?:boolean) => void
 
 }
 
@@ -280,6 +285,8 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
     onStartDevicesReady(): void
     /** Street View only: switch this ride to Map after the rider presses "Start with Map". */
     startWithMapFallback?(): void
+    /** Video only: start without waiting for the video buffer any longer. */
+    skipStartBuffer?(): void
 
     getScreenshotInfo(fileName:string, time:number):ScreenShotInfo
     sendUpdate(request?:UpdateRequest)
@@ -291,6 +298,7 @@ export interface ICurrentRideService {
     start(): void;
     startWithMissingSensors(): void;
     startWithMapFallback(): void;
+    skipStartBuffer(): void;
     retryStart(): void;
     retryStartDevice(udid:string): void;
     ignoreStartDevice(udid:string): void;

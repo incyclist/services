@@ -254,6 +254,18 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         }
     }
 
+    /** The rider pressing "Start now" while the ride waits for the video buffer */
+    skipStartBuffer() {
+        try {
+            const props = this.getStartOverlayProps()
+            this.logEvent({message:'button clicked',overlay:'start overlay',button:'Start now',state:props,eventSource:'user'})
+            this.getRideModeService()?.skipStartBuffer?.()
+        }
+        catch(err) {
+            this.logError(err,'skipStartBuffer')
+        }
+    }
+
     retryStart() {
         try {
             const props = this.getStartOverlayProps()

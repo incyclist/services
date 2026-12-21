@@ -13,6 +13,8 @@ import { distanceBetween } from "../../utils/geo";
 import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSourceLostProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
+import { useAppState } from '../../appstate'
+import { StartBufferGate } from '../../video/StartBufferGate'
 import { scrubTokens } from '../../utils/scrub'
 
 /**
@@ -29,6 +31,8 @@ type VideoState = {
     tsLoaded?: number
     /** seconds of video buffered beyond the playback position, as last reported by the player */
     bufferedAhead?: number
+    /** holds back the start of the ride until enough video is buffered */
+    startGate?: StartBufferGate
     loaded?: boolean
     route?: Route
     syncHelper?: VideoSyncHelper
@@ -73,6 +77,7 @@ export class RLVDisplayService extends RouteDisplayService {
     protected videosInitialized: boolean = false
     protected startTime: number
     protected isVideoPaused: boolean = false
+    protected tsDevicesReady?: number
 
     
     
@@ -133,6 +138,8 @@ export class RLVDisplayService extends RouteDisplayService {
             if (this.canUseLinkSource(video))
                 await this.applyLinkSource(video)
             this.initVideoSource(video)    
+            if (isCurrent && this.useStartBuffer(video))
+                video.startGate = new StartBufferGate( ()=>{ this.emit('state-update') }, ()=>this.tsDevicesReady)
 
             
             const loopMode = isCurrent && this.isLoopEnabled()       
@@ -264,7 +271,8 @@ export class RLVDisplayService extends RouteDisplayService {
                 onStalled: this.onVideoStalled.bind(this),
                 onWaiting: this.onVideoWaiting.bind(this),
                 onEnded: this.onVideoEnded.bind(this),
-                onConvertUpdate: this.onConvertUpdate.bind(this)
+                onConvertUpdate: this.onConvertUpdate.bind(this),
+                onBufferUpdate: this.onVideoBufferUpdate.bind(this)
             }
 
             return {
@@ -295,7 +303,8 @@ export class RLVDisplayService extends RouteDisplayService {
                     onLoadError: (error:MediaError) => { this.onVideoLoadError(error,video)},
                     onPlaybackError: (error:MediaError) => { this.onVideoPlaybackError(error,video) },
                     onPlaybackUpdate: (time:number, rate:number,e) => { this.onVideoPlayBackUpdate(time, rate,e,video) },
-                    onEnded: () => { this.onVideoEnded(video) }                    
+                    onEnded: () => { this.onVideoEnded(video) },
+                    onBufferUpdate: (bufferedAhead:number, complete?:boolean) => { this.onVideoBufferUpdate(bufferedAhead,complete,video) }
                 }
             })
             return {
@@ -486,17 +495,42 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     /**
-     * Checks if the ride has successfully started and video is loaded.
+     * Checks if the ride can start: the video is loaded and, if required, enough of it is buffered.
      *
-     * @returns True if current video is loaded, false or undefined otherwise
+     * @returns True if the ride can start, false or undefined otherwise
      */
     isStartRideCompleted(): boolean {
-        return this.currentVideo?.loaded
+        const video = this.currentVideo
+        if (video?.loaded && video.startGate)
+            return video.startGate.isOpen()
+        return video?.loaded
+    }
+
+    onStartDevicesReady(): void {
+        super.onStartDevicesReady()
+        this.tsDevicesReady = Date.now()
+    }
+
+    /** the rider does not want to wait for the video buffer any longer */
+    skipStartBuffer():void {
+        if (this.currentVideo?.startGate?.skip())
+            this.emit('state-update')
+    }
+
+    /** the buffered start is only used on desktop, where the player reports its buffer while paused */
+    protected useStartBuffer(video:VideoState):boolean {
+        return video.playback!=='converted'
+            && this.getBindings()?.appInfo?.getChannel()==='desktop'
+            && this.getAppState().hasFeature('VIDEO_START_CUSHION')
+    }
+
+    protected isLocalSource(video:VideoState):boolean {
+        return typeof video.source==='string' && !video.source.startsWith('http')
     }
 
     /**
-     * Logs how much of the video was buffered when the ride started.
-     * The ride does not wait for a buffer yet, so the reason is always 'none'.
+     * Logs how much of the video was buffered when the ride started, and why it started.
+     * The reason is 'none' if the ride did not have to wait for a buffer.
      */
     onStarted():void {
         super.onStarted()
@@ -505,7 +539,10 @@ export class RLVDisplayService extends RouteDisplayService {
         if (!video)
             return
 
-        this.logEvent({message:'video start ready', reason:'none', msWaitedForCushion:0,
+        const result = video.startGate?.getResult()
+        video.startGate?.stop()
+
+        this.logEvent({message:'video start ready', reason:result?.reason??'none', msWaitedForCushion:result?.msWaited??0,
             bufferedAhead:video.bufferedAhead, msSinceLoaded:this.getElapsed(video.tsLoaded), playback:video.playback})
     }
 
@@ -523,6 +560,8 @@ export class RLVDisplayService extends RouteDisplayService {
     async stop() {
         try {
             this.currentVideo?.syncHelper.stop()
+            this.videos?.forEach( v=>v.startGate?.stop() )
+            delete this.tsDevicesReady
             this.clearSourceLost()
             delete this.startTime
             await super.stop()
@@ -575,6 +614,9 @@ export class RLVDisplayService extends RouteDisplayService {
             state = 'failed'
 
         const info: StartContentInfo = { kind:'video', label:'Video', state }
+        const buffering = this.currentVideo?.startGate?.getInfo()
+        if (buffering && state==='loading')
+            info.buffering = buffering
         if (this.currentVideo?.playback==='converted') {
             info.progress = { convertPct: this.currentVideo.convertPct, convertSeconds: this.currentVideo.convertSeconds }
         }
@@ -617,6 +659,8 @@ export class RLVDisplayService extends RouteDisplayService {
         video.bufferedAhead = bufferedTime
         video.syncHelper.setBufferedTime(bufferedTime)
         video.loaded = true
+        video.startGate?.onBufferUpdate(bufferedTime)
+        video.startGate?.onLoaded(this.isLocalSource(video))
         if (video.isInitial)
             this.emit('state-update')
     }
@@ -753,6 +797,14 @@ export class RLVDisplayService extends RouteDisplayService {
         if (!video)
             return
         this.onVideoLoadError({message} as unknown as MediaError, video)
+    }
+
+    /** buffer reported by the player while it is loading, also while the video is paused */
+    protected onVideoBufferUpdate(bufferedAhead:number, complete?:boolean, video:VideoState = this.currentVideo) {
+        if (!video)
+            return
+        video.bufferedAhead = bufferedAhead
+        video.startGate?.onBufferUpdate(bufferedAhead, complete)
     }
 
     protected onVideoStalled(time:number, bufferedTime:number, buffers:Array<{start:number,end:number}>,video:VideoState = this.currentVideo ) {
@@ -1091,6 +1143,12 @@ export class RLVDisplayService extends RouteDisplayService {
     @Injectable
     protected getBindings() {
         return getBindings()
+    }
+
+    /* istanbul ignore next */
+    @Injectable
+    protected getAppState() {
+        return useAppState()
     }
 
     /* istanbul ignore next */
