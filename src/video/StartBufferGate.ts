@@ -76,6 +76,8 @@ export class StartBufferGate {
 
         this.tsLoaded = Date.now()
         this.tsGrowth = this.tsLoaded
+        // what was buffered before (e.g. before the player moved to the start position) is no reference for growth
+        this.maxBuffered = this.buffered??0
 
         if (isLocal) {
             this.open('local')

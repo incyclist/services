@@ -90,6 +90,20 @@ describe('StartBufferGate', () => {
         expect(gate.getInfo()).toBeUndefined()
     })
 
+    test('a higher buffer reported before loaded does not hide the growth afterwards', () => {
+        gate.onBufferUpdate(3)
+        gate.onBufferUpdate(0)
+        gate.onLoaded(false)
+        for (let i = 1; i <= 14; i++) {
+            jest.advanceTimersByTime(1000)
+            gate.onBufferUpdate(i * 0.6)
+        }
+        expect(gate.isOpen()).toBe(false)
+
+        jest.advanceTimersByTime(1000)
+        expect(gate.getResult()?.reason).toBe('timeout')
+    })
+
     test('progress follows buffer or time, and never goes backwards', () => {
         gate.onBufferUpdate(0)
         gate.onLoaded(false)
