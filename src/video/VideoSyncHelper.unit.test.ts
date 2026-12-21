@@ -264,4 +264,47 @@ describe('VideoSyncHelper',()=>{
             expect(sh.logEvent).toHaveBeenCalledWith({message:'video rate update timeout'})
         })
     })
+
+    describe('stall detection',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = () => {
+            const sh:any = new VideoSyncHelper(route,0)
+            sh.logEvent = jest.fn()
+            sh.onActivityUpdate(0.1,1)      // starts the playback
+            return sh
+        }
+        const stalls = (sh:any) => sh.logEvent.mock.calls.filter( c => c[0].message==='video stalled')
+
+        beforeEach(()=>{ jest.useFakeTimers() })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('a position step shortly after the previous one counts as progress', () => {
+            const sh = setup()
+            const video = (time:number) => sh.onVideoPlaybackUpdate(time, 0.2, {})
+
+            jest.advanceTimersByTime(1100)
+            video(0.25)
+            jest.advanceTimersByTime(600)
+            video(0.5)                          // only 600ms after the previous step
+            jest.advanceTimersByTime(1500)
+            video(0.5)
+            sh.onActivityUpdate(1,2)            // 2.1s after the first, 1.5s after the second step
+
+            expect(stalls(sh)).toHaveLength(0)
+        })
+
+        test('a video which stops progressing is reported as stalled', () => {
+            const sh = setup()
+            sh.onVideoPlaybackUpdate(0.2, 0.2, {})
+
+            for (let i=1;i<=5;i++) {
+                jest.advanceTimersByTime(1000)
+                sh.onVideoPlaybackUpdate(0.2, 0.2, {})
+                sh.onActivityUpdate(i,1+i*0.01)
+            }
+
+            expect(stalls(sh)).toHaveLength(1)
+        })
+    })
 })

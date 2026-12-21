@@ -18,6 +18,8 @@ export type RLVPlaybackStatus = {
     /** ts of last update*/
     ts: number,
     tsVideoUpdate?: number
+    /** ts of the last update in which the video position advanced */
+    tsProgress?: number
     tsResume?: number
 
     lap: number

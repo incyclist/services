@@ -259,6 +259,8 @@ export class VideoSyncHelper extends IncyclistService{
             this.rlvStatus.time = time
             this.rlvStatus.rate = rate
             this.freezeMonitor.onProgress(time)
+            if (this.rlvStatus.tsProgress===undefined || time>prevTime)
+                this.rlvStatus.tsProgress = Date.now()
 
             if ( this.isNextLap(time) ) {
                 const vt = this.getLapTime(time)
@@ -998,16 +1000,16 @@ export class VideoSyncHelper extends IncyclistService{
     }
 
     protected checkIfStalled() {
-        if ( this.rlvStatus.tsVideoUpdate===undefined || this.rlvStatus.tsVideoUpdate===null)
+        if ( this.rlvStatus.tsProgress===undefined)
             return 
 
-        const timeSinceLastUpdate = Date.now()-this.rlvStatus.tsVideoUpdate
+        const timeSinceLastUpdate = Date.now()-this.rlvStatus.tsProgress
         const timeSinceLastResume = Date.now()-(this.rlvStatus.tsResume??0)
 
         const timeToCheck = Math.min(timeSinceLastUpdate,timeSinceLastResume)
         if (timeToCheck>2000 && !this.rlvStatus.isStalled && this.rlvStatus.rate>0.1 && !this.isPaused && !this.isStopped) { 
             this.rlvStatus.isStalled = true
-            this.rlvStatus.tsStalled = timeToCheck===timeSinceLastUpdate ? this.rlvStatus.tsVideoUpdate : this.rlvStatus.tsResume
+            this.rlvStatus.tsStalled = timeToCheck===timeSinceLastUpdate ? this.rlvStatus.tsProgress : this.rlvStatus.tsResume
             this.logEvent( {message:'video stalled', time:this.rlvStatus.time,source:'timeout' })
         }
     }
