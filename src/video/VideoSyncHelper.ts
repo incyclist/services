@@ -169,7 +169,7 @@ export class VideoSyncHelper extends IncyclistService{
 
         const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
         const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
-        if (timeSinceLastIssue<=5 || timeSinceLastRateIncrease<=1 || !(this.bufferedTime>=0.75))
+        if (timeSinceLastIssue<=5 || timeSinceLastRateIncrease<=1 || !Number.isFinite(this.bufferedTime) || this.bufferedTime<0.75)
             return
 
         this.maxRate = Math.min(this.maxRate+0.2, MAX_PLAYBACK_RATE)
