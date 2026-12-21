@@ -199,6 +199,81 @@ describe('ActiveRides',()=>{
         })
     })
 
+    describe('update throttling', () => {
+
+        let s:any
+        let emit: jest.Mock
+        let riders: string[]
+
+        beforeEach(() => {
+            jest.useFakeTimers()
+            service = useActiveRides()
+            setupMocks(service)
+            s = service
+            emit = jest.fn()
+            riders = ['A']
+            s.observer = { emit, stop: jest.fn() }
+            s.getDisplayProps = jest.fn(() => [...riders])
+            s.tsLastEmit = 0
+            delete s.pendingEmit
+            s.getAppState = jest.fn().mockReturnValue({ hasFeature: jest.fn().mockReturnValue(true) })
+        })
+
+        afterEach(() => {
+            jest.useRealTimers()
+        })
+
+        test('without the toggle every change is sent immediately', () => {
+            s.getAppState = jest.fn().mockReturnValue({ hasFeature: jest.fn().mockReturnValue(false) })
+
+            s.emitUpdate()
+            s.emitUpdate()
+            s.emitUpdate()
+
+            expect(emit).toHaveBeenCalledTimes(3)
+        })
+
+        test('the first change is sent immediately', () => {
+            s.emitUpdate()
+
+            expect(emit).toHaveBeenCalledWith('update', ['A'])
+        })
+
+        test('changes within a second are sent once, with the latest data', () => {
+            s.emitUpdate()
+            jest.advanceTimersByTime(200)
+            riders = ['A','B']
+            s.emitUpdate()
+            riders = ['A','B','C']
+            s.emitUpdate()
+
+            expect(emit).toHaveBeenCalledTimes(1)
+            jest.advanceTimersByTime(800)
+            expect(emit).toHaveBeenCalledTimes(2)
+            expect(emit).toHaveBeenLastCalledWith('update', ['A','B','C'])
+        })
+
+        test('frequent changes result in one update per second', () => {
+            for (let i=0; i<50; i++) {
+                s.emitUpdate()
+                jest.advanceTimersByTime(100)
+            }
+
+            expect(emit).toHaveBeenCalledTimes(6)
+        })
+
+        test('nothing is sent after the ride has been stopped', () => {
+            s.getMessageQueue = jest.fn().mockReturnValue({ unsubscribeAll: jest.fn() })
+            s.emitUpdate()
+            s.emitUpdate()
+
+            s.cleanup()
+            jest.advanceTimersByTime(2000)
+
+            expect(emit).toHaveBeenCalledTimes(1)
+        })
+    })
+
     describe('MQTT activity event handlers emit update', () => {
 
         let observerEmit: jest.Mock

@@ -1,3 +1,4 @@
+import { useAppState } from "../../appstate";
 import { useAvatars } from "../../avatars";
 import { Injectable } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
@@ -43,6 +44,7 @@ import { ActiveRideBike, ActiveRideEntry, ActiveRideListDisplayItem, ActiveRideL
 
 const LOOKUP_BACKOFF_START = 30_000
 const LOOKUP_BACKOFF_MAX = 300_000
+const UPDATE_INTERVAL = 1000
 
 @Singleton
 export class ActiveRidesService extends IncyclistService {
@@ -59,6 +61,8 @@ export class ActiveRidesService extends IncyclistService {
     protected apiState: {busy:boolean, promise?: Promise<ActiveRideEntry[]>} = {busy:false}
     protected mq: ActiveRideListMessageQueue
     protected prevLogTS:number = 0 
+    protected tsLastEmit:number = 0
+    protected pendingEmit: ReturnType<typeof setTimeout> | undefined
     protected isStarted = false
 
     protected routeListObserver: Observer
@@ -385,7 +389,7 @@ export class ActiveRidesService extends IncyclistService {
 
         const displayProps = this.getDisplayProps()
 
-        this.observer.emit('update', displayProps)
+        this.emitUpdate()
 
 
         this.publishUpdateEvent(payload)
@@ -955,10 +959,10 @@ export class ActiveRidesService extends IncyclistService {
             }
 
             if (!payload.user) {
-                this.lookupRemoteRider(session).then( resolved=>{ if (resolved) this.observer?.emit('update', this.getDisplayProps()) }).catch( err=>{ this.logError(err,'onActivityStartEvent') })
+                this.lookupRemoteRider(session).then( resolved=>{ if (resolved) this.emitUpdate() }).catch( err=>{ this.logError(err,'onActivityStartEvent') })
             }
 
-            this.observer.emit('update', this.getDisplayProps())
+            this.emitUpdate()
         }
         catch(err) {
             this.logError(err,'onActivityStartEvent')
@@ -1025,12 +1029,12 @@ export class ActiveRidesService extends IncyclistService {
             if (isNew)
                 this.logJoined(prevActive, { session })
 
-            this.observer.emit('update', this.getDisplayProps())
+            this.emitUpdate()
 
             if (!existing.user) {
                 const resolved = await this.lookupRemoteRider(session)
                 if (resolved)
-                    this.observer.emit('update', this.getDisplayProps())
+                    this.emitUpdate()
             }
 
         }
@@ -1122,7 +1126,7 @@ export class ActiveRidesService extends IncyclistService {
 
         this.others = remaining
         this.lookupBackoff.delete(session)
-        this.observer.emit('update', this.getDisplayProps())
+        this.emitUpdate()
 
         if (!this.isStarted)
             return
@@ -1172,7 +1176,41 @@ export class ActiveRidesService extends IncyclistService {
     }
 
 
+    /**
+     * Informs the consumers about changes. With the NEARBY_RIDERS_THROTTLE toggle this happens
+     * at most once per UPDATE_INTERVAL, changes within the interval are sent together when it ends.
+     */
+    protected emitUpdate() {
+        if (this.pendingEmit)
+            return
+
+        const interval = this.getAppState().hasFeature('NEARBY_RIDERS_THROTTLE') ? UPDATE_INTERVAL : 0
+        const wait = this.tsLastEmit + interval - Date.now()
+        if (wait<=0) {
+            this.sendUpdate()
+            return
+        }
+
+        this.pendingEmit = setTimeout( ()=>{
+            delete this.pendingEmit
+            try {
+                this.sendUpdate()
+            }
+            catch(err) {
+                this.logError(err,'emitUpdate')
+            }
+        }, wait)
+    }
+
+    protected sendUpdate() {
+        this.tsLastEmit = Date.now()
+        this.observer?.emit('update', this.getDisplayProps())
+    }
+
     protected cleanup()  {
+        clearTimeout(this.pendingEmit)
+        delete this.pendingEmit
+        this.tsLastEmit = 0
         delete this.current
         delete this.others
         delete this.coaches
@@ -1196,6 +1234,11 @@ export class ActiveRidesService extends IncyclistService {
     @Injectable
     protected getIncyclistActiveRidesApi():IncyclistActiveRidesApi {
         return new IncyclistActiveRidesApi()
+    }
+
+    @Injectable
+    protected getAppState() {
+        return useAppState()
     }
 
     @Injectable
