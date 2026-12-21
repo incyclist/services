@@ -154,8 +154,8 @@ export interface VideoDisplayProps  {
     onWaiting?,
     onEnded?: () => void
     onConvertUpdate?: (progress:number) => void
-    /** buffer beyond the playback position, reported while the player is loading */
-    onBufferUpdate?: (bufferedAhead:number, complete?:boolean) => void
+    /** buffer beyond the playback position; idle: the player has stopped loading on purpose */
+    onBufferUpdate?: (bufferedAhead:number, complete?:boolean, idle?:boolean) => void
 
 }
 

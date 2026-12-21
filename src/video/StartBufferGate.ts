@@ -10,7 +10,7 @@ export const START_BUFFER_SKIP_AFTER_MS = 5000
 const TICK_MS = 1000
 const MIN_GROWTH_S = 0.5
 
-export type StartBufferReason = 'cushion'|'local'|'complete'|'timeout'|'stalled'|'skipped'|'no-report'
+export type StartBufferReason = 'cushion'|'local'|'complete'|'timeout'|'stalled'|'skipped'|'no-report'|'player-full'
 
 export type StartBufferResult = {
     reason: StartBufferReason
@@ -24,8 +24,6 @@ export type StartBufferInfo = {
     targetSeconds: number
     /** 0..1, progress towards the start of the ride - never goes backwards */
     progress: number
-    /** it is measured that the video is loaded slower than it is played */
-    slow: boolean
     canSkip: boolean
 }
 
@@ -40,6 +38,7 @@ export class StartBufferGate {
     protected buffered?: number
     protected maxBuffered = 0
     protected complete = false
+    protected idle = false
     protected progress = 0
     protected result?: StartBufferResult
     protected timer?: ReturnType<typeof setInterval>
@@ -47,18 +46,18 @@ export class StartBufferGate {
     /**
      * @param onChange - called whenever the waiting info changed or the gate opened on its own
      * @param getTsDevicesReady - time at which the control devices were ready
-     * @param getLoadRate - measured seconds of video loaded per second, undefined if not measured
      */
-    constructor( protected onChange:()=>void, protected getTsDevicesReady:()=>number|undefined,
-                 protected getLoadRate:()=>number|undefined = ()=>undefined) {}
+    constructor( protected onChange:()=>void, protected getTsDevicesReady:()=>number|undefined) {}
 
-    onBufferUpdate(bufferedAhead?:number, complete?:boolean):void {
+    onBufferUpdate(bufferedAhead?:number, complete?:boolean, idle?:boolean):void {
         if (typeof bufferedAhead!=='number' || Number.isNaN(bufferedAhead))
             return
 
         this.buffered = bufferedAhead
         if (complete)
             this.complete = true
+        if (idle!==undefined)
+            this.idle = idle
 
         if (bufferedAhead>=this.maxBuffered+MIN_GROWTH_S) {
             this.maxBuffered = bufferedAhead
@@ -117,16 +116,11 @@ export class StartBufferGate {
         const byTime = (now-this.tsLoaded)/START_BUFFER_TIMEOUT_MS
         this.progress = Math.max(this.progress, Math.min(1, Math.max(byBuffer,byTime)))
 
-        const loadRate = this.getLoadRate()
-        const slow = loadRate!==undefined && loadRate<1
-
         return {
             bufferedSeconds: this.buffered,
             targetSeconds: START_BUFFER_TARGET_S,
             progress: this.progress,
-            slow,
-            // with a connection that is too slow, waiting does not help
-            canSkip: this.getVisibleWait()>=START_BUFFER_SKIP_AFTER_MS || (slow && this.getTsDevicesReady()!==undefined)
+            canSkip: this.getVisibleWait()>=START_BUFFER_SKIP_AFTER_MS
         }
     }
 
@@ -158,6 +152,9 @@ export class StartBufferGate {
             return 'no-report'
         if (this.buffered>=START_BUFFER_TARGET_S)
             return 'cushion'
+        // the player has stopped loading on its own: it will not buffer more while we wait
+        if (this.idle && this.buffered>0)
+            return 'player-full'
         if (now-this.tsLoaded>=START_BUFFER_TIMEOUT_MS)
             return 'timeout'
         if (now-this.tsGrowth>=START_BUFFER_STALLED_MS)

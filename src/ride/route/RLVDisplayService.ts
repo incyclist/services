@@ -144,7 +144,7 @@ export class RLVDisplayService extends RouteDisplayService {
                 await this.applyLinkSource(video)
             this.initVideoSource(video)    
             if (isCurrent && this.useStartBuffer(video))
-                video.startGate = new StartBufferGate( ()=>{ this.emit('state-update') }, ()=>this.tsDevicesReady, ()=>video.loadMeter?.getRate())
+                video.startGate = new StartBufferGate( ()=>{ this.emit('state-update') }, ()=>this.tsDevicesReady)
 
             
             const loopMode = isCurrent && this.isLoopEnabled()       
@@ -313,7 +313,7 @@ export class RLVDisplayService extends RouteDisplayService {
                     onPlaybackError: (error:MediaError) => { this.onVideoPlaybackError(error,video) },
                     onPlaybackUpdate: (time:number, rate:number,e) => { this.onVideoPlayBackUpdate(time, rate,e,video) },
                     onEnded: () => { this.onVideoEnded(video) },
-                    onBufferUpdate: (bufferedAhead:number, complete?:boolean) => { this.onVideoBufferUpdate(bufferedAhead,complete,video) }
+                    onBufferUpdate: (bufferedAhead:number, complete?:boolean, idle?:boolean) => { this.onVideoBufferUpdate(bufferedAhead,complete,idle,video) }
                 }
             })
             return {
@@ -809,15 +809,15 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     /** buffer reported by the player while it is loading, also while the video is paused */
-    protected onVideoBufferUpdate(bufferedAhead:number, complete?:boolean, video:VideoState = this.currentVideo) {
+    protected onVideoBufferUpdate(bufferedAhead:number, complete?:boolean, idle?:boolean, video:VideoState = this.currentVideo) {
         if (!video)
             return
         video.bufferedAhead = bufferedAhead
-        if (complete)
+        if (complete || idle)
             video.loadMeter?.reset()
         else
             video.loadMeter?.update(bufferedAhead, video.position)
-        video.startGate?.onBufferUpdate(bufferedAhead, complete)
+        video.startGate?.onBufferUpdate(bufferedAhead, complete, idle)
     }
 
     protected onVideoStalled(time:number, bufferedTime:number, buffers:Array<{start:number,end:number}>,video:VideoState = this.currentVideo ) {

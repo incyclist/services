@@ -886,7 +886,7 @@ describe('RLVDisplayService', () => {
       expect(service.getStartContentInfo()).toEqual(expect.objectContaining({ state: 'loading', buffering: expect.objectContaining({ bufferedSeconds: 2, targetSeconds: 10 }) }))
 
       emit.mockClear()
-      ;(service as any).onVideoBufferUpdate(11, false, video)
+      ;(service as any).onVideoBufferUpdate(11, false, false, video)
 
       expect(emit).toHaveBeenCalledWith('state-update')
       expect(service.isStartRideCompleted()).toBe(true)

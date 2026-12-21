@@ -88,17 +88,15 @@ describe('StartBufferGate', () => {
         expect(gate.getInfo()).toBeUndefined()
     })
 
-    test.each([
-        ['not measured', undefined, false],
-        ['fast enough', 1.4, false],
-        ['slower than the playback', 0.7, true],
-    ])('reports a slow connection only if measured: %s', (_name, rate, slow) => {
-        gate = new StartBufferGate(onChange, () => tsDevicesReady, () => rate)
-        tsDevicesReady = Date.now()
-        gate.onBufferUpdate(2)
+    test('does not wait any longer once the player has stopped loading', () => {
+        gate.onBufferUpdate(0.6, false, false)
         gate.onLoaded(false)
+        expect(gate.isOpen()).toBe(false)
 
-        expect(gate.getInfo()).toEqual(expect.objectContaining({ slow, canSkip: slow }))
+        gate.onBufferUpdate(2.4, false, true)
+
+        expect(gate.getResult()?.reason).toBe('player-full')
+        expect(onChange).toHaveBeenCalled()
     })
 
     test('a higher buffer reported before loaded does not hide the growth afterwards', () => {

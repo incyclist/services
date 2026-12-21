@@ -49,7 +49,7 @@ export class LoadRateMeter {
         this.prune()
     }
 
-    /** nothing more to load: there is no rate to be measured */
+    /** the player does not load on purpose (buffer full or video complete): there is no rate to be measured */
     reset():void {
         delete this.last
         this.intervals = []
