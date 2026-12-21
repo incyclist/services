@@ -812,6 +812,39 @@ describe('RLVDisplayService', () => {
     });
   });
 
+  describe('video start logging', () => {
+    let logEvent: jest.SpyInstance
+    let video: any
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      video = { isInitial: false, playback: 'native', tsAdded: Date.now(), syncHelper: { setBufferedTime: jest.fn(), onVideoPlaybackUpdate: jest.fn() } }
+      ;(service as any).currentVideo = video
+      ;(service as any).prepareActiveRides = jest.fn()
+      logEvent = jest.spyOn(service as any, 'logEvent')
+    })
+
+    afterEach(() => { jest.useRealTimers() })
+
+    test('logs the loading time and the buffer at the start of the ride', () => {
+      jest.advanceTimersByTime(3000)
+      ;(service as any).onVideoLoaded(2, video)
+      jest.advanceTimersByTime(5000)
+      ;(service as any).onVideoPlayBackUpdate(0, 0, { bufferedTime: 14 }, video)
+      service.onStarted()
+
+      expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'video loaded', bufferedTime: 2, msToLoaded: 3000 }))
+      expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'video start ready', reason: 'none', msWaitedForCushion: 0, bufferedAhead: 14, msSinceLoaded: 5000, playback: 'native' }))
+    })
+
+    test('keeps the buffer reported when loaded, if the player reports nothing afterwards', () => {
+      ;(service as any).onVideoLoaded(7, video)
+      service.onStarted()
+
+      expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'video start ready', bufferedAhead: 7 }))
+    })
+  })
+
   describe('Multiple Videos Scenario', () => {
     test('getDisplayProperties returns videos array for multiple videos', async () => {
       if (!service) return;
