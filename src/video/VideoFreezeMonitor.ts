@@ -135,7 +135,8 @@ export class VideoFreezeMonitor {
 
     private tick(): void {
         const now = Date.now()
-        const duration = Math.min(Math.max(now - this.tsTick, 0), MAX_TICK_DURATION)
+        const elapsed = Math.max(now - this.tsTick, 0)
+        const duration = Math.min(elapsed, MAX_TICK_DURATION)
         this.tsTick = now
 
         const state = this.getState()
@@ -147,6 +148,10 @@ export class VideoFreezeMonitor {
         this.playingMs += duration
         if (this.freeze)
             this.addFrozenTime(duration)
+        else if (elapsed > MAX_TICK_DURATION)
+            // the app itself did not run (blocked event loop, sleeping device): the player reports are
+            // late for the same reason, so the missing progress is no evidence for a frozen video
+            this.tsProgress = now
         else if (now - this.tsProgress >= FREEZE_AFTER)
             this.startFreeze(now, state)
     }

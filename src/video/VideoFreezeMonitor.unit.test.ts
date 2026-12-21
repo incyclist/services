@@ -47,6 +47,37 @@ describe('VideoFreezeMonitor', () => {
         expect(events('video freeze')).toEqual([expect.objectContaining({ freezeNo: 1, trigger: 'rate-change' })])
     })
 
+    describe('when the app itself was stalled', () => {
+
+        // the timer and the player reports are delivered by the same event loop: if it is blocked,
+        // everything arrives late together, which says nothing about the video
+        const stall = (ms: number) => {
+            jest.setSystemTime(Date.now() + ms)
+            time += ms / 1000
+        }
+
+        test('late reports of a video that kept playing are no freeze', () => {
+            play(5)
+            stall(3200)
+            monitor.onProgress(time)
+            play(5)
+            monitor.finish()
+
+            expect(events('video freeze')).toHaveLength(0)
+            expect(events('video freeze end')).toHaveLength(0)
+            expect(events('video session summary')[0]).toMatchObject({ freezeCount: 0, frozenMs: 0 })
+        })
+
+        test('a freeze after the stall is still detected', () => {
+            play(5)
+            stall(3200)
+            monitor.onProgress(time)
+            jest.advanceTimersByTime(10000)
+
+            expect(events('video freeze')).toHaveLength(1)
+        })
+    })
+
     test('a small blip does not end a freeze', () => {
         play(5)
         jest.advanceTimersByTime(10000)
