@@ -76,18 +76,29 @@ describe('StartBufferGate', () => {
         expect(gate.getResult()?.reason).toBe('timeout')
     })
 
-    test('tells that the connection is slow after 5s without growth and gives up after 8s', () => {
+    test('gives up after 8s without growth', () => {
         gate.onBufferUpdate(2)
         gate.onLoaded(false)
 
-        jest.advanceTimersByTime(4000)
-        expect(gate.getInfo()?.slow).toBe(false)
+        jest.advanceTimersByTime(7000)
+        expect(gate.isOpen()).toBe(false)
         jest.advanceTimersByTime(1000)
-        expect(gate.getInfo()?.slow).toBe(true)
 
-        jest.advanceTimersByTime(3000)
         expect(gate.getResult()?.reason).toBe('stalled')
         expect(gate.getInfo()).toBeUndefined()
+    })
+
+    test.each([
+        ['not measured', undefined, false],
+        ['fast enough', 1.4, false],
+        ['slower than the playback', 0.7, true],
+    ])('reports a slow connection only if measured: %s', (_name, rate, slow) => {
+        gate = new StartBufferGate(onChange, () => tsDevicesReady, () => rate)
+        tsDevicesReady = Date.now()
+        gate.onBufferUpdate(2)
+        gate.onLoaded(false)
+
+        expect(gate.getInfo()).toEqual(expect.objectContaining({ slow, canSkip: slow }))
     })
 
     test('a higher buffer reported before loaded does not hide the growth afterwards', () => {

@@ -14,6 +14,7 @@ import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } f
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSourceLostProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
 import { useAppState } from '../../appstate'
+import { LoadRateMeter } from '../../video/LoadRateMeter'
 import { StartBufferGate } from '../../video/StartBufferGate'
 import { scrubTokens } from '../../utils/scrub'
 
@@ -31,6 +32,10 @@ type VideoState = {
     tsLoaded?: number
     /** seconds of video buffered beyond the playback position, as last reported by the player */
     bufferedAhead?: number
+    /** measures how fast the video is loaded; desktop only, where the buffer is reported precisely */
+    loadMeter?: LoadRateMeter
+    /** last playback position reported by the player */
+    position?: number
     /** holds back the start of the ride until enough video is buffered */
     startGate?: StartBufferGate
     loaded?: boolean
@@ -139,7 +144,7 @@ export class RLVDisplayService extends RouteDisplayService {
                 await this.applyLinkSource(video)
             this.initVideoSource(video)    
             if (isCurrent && this.useStartBuffer(video))
-                video.startGate = new StartBufferGate( ()=>{ this.emit('state-update') }, ()=>this.tsDevicesReady)
+                video.startGate = new StartBufferGate( ()=>{ this.emit('state-update') }, ()=>this.tsDevicesReady, ()=>video.loadMeter?.getRate())
 
             
             const loopMode = isCurrent && this.isLoopEnabled()       
@@ -152,6 +157,10 @@ export class RLVDisplayService extends RouteDisplayService {
             }
 
             video.syncHelper = new VideoSyncHelper(videoRoute, startPos,{loopMode,observer} )
+            if (this.getBindings()?.appInfo?.getChannel()==='desktop') {
+                video.loadMeter = new LoadRateMeter()
+                video.syncHelper.setLoadRateProvider?.( ()=>video.loadMeter.getRate())
+            }
             this.videos.push(video)
 
             if (isCurrent) {
@@ -543,7 +552,7 @@ export class RLVDisplayService extends RouteDisplayService {
         video.startGate?.stop()
 
         this.logEvent({message:'video start ready', reason:result?.reason??'none', msWaitedForCushion:result?.msWaited??0,
-            bufferedAhead:video.bufferedAhead, msSinceLoaded:this.getElapsed(video.tsLoaded), playback:video.playback})
+            bufferedAhead:video.bufferedAhead, loadRate:video.loadMeter?.getRate(), msSinceLoaded:this.getElapsed(video.tsLoaded), playback:video.playback})
     }
 
     protected getElapsed(since?:number):number|undefined {
@@ -804,6 +813,10 @@ export class RLVDisplayService extends RouteDisplayService {
         if (!video)
             return
         video.bufferedAhead = bufferedAhead
+        if (complete)
+            video.loadMeter?.reset()
+        else
+            video.loadMeter?.update(bufferedAhead, video.position)
         video.startGate?.onBufferUpdate(bufferedAhead, complete)
     }
 
@@ -892,6 +905,8 @@ export class RLVDisplayService extends RouteDisplayService {
 
     protected onVideoPlayBackUpdate(time:number, rate:number,e, video:VideoState = this.currentVideo) {
         video.bufferedAhead = e?.bufferedTime ?? video.bufferedAhead
+        video.position = time
+        video.loadMeter?.update(e?.bufferedTime, time)
         video.syncHelper.onVideoPlaybackUpdate(time,rate,e)
         this.checkInfotextDisplayProps(time)
         if (video===this.currentVideo)

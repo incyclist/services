@@ -2,8 +2,6 @@
 export const START_BUFFER_TARGET_S = 10
 /** the ride starts after this time (counted from 'loaded'), whatever the buffer is */
 export const START_BUFFER_TIMEOUT_MS = 15000
-/** the buffer did not grow for this time: the rider is told that the connection is slow */
-export const START_BUFFER_SLOW_MS = 5000
 /** the buffer did not grow for this time: waiting longer is pointless */
 export const START_BUFFER_STALLED_MS = 8000
 /** visible waiting time after which the rider may skip the wait */
@@ -26,7 +24,7 @@ export type StartBufferInfo = {
     targetSeconds: number
     /** 0..1, progress towards the start of the ride - never goes backwards */
     progress: number
-    /** the buffer is not growing */
+    /** it is measured that the video is loaded slower than it is played */
     slow: boolean
     canSkip: boolean
 }
@@ -49,8 +47,10 @@ export class StartBufferGate {
     /**
      * @param onChange - called whenever the waiting info changed or the gate opened on its own
      * @param getTsDevicesReady - time at which the control devices were ready
+     * @param getLoadRate - measured seconds of video loaded per second, undefined if not measured
      */
-    constructor( protected onChange:()=>void, protected getTsDevicesReady:()=>number|undefined) {}
+    constructor( protected onChange:()=>void, protected getTsDevicesReady:()=>number|undefined,
+                 protected getLoadRate:()=>number|undefined = ()=>undefined) {}
 
     onBufferUpdate(bufferedAhead?:number, complete?:boolean):void {
         if (typeof bufferedAhead!=='number' || Number.isNaN(bufferedAhead))
@@ -117,12 +117,16 @@ export class StartBufferGate {
         const byTime = (now-this.tsLoaded)/START_BUFFER_TIMEOUT_MS
         this.progress = Math.max(this.progress, Math.min(1, Math.max(byBuffer,byTime)))
 
+        const loadRate = this.getLoadRate()
+        const slow = loadRate!==undefined && loadRate<1
+
         return {
             bufferedSeconds: this.buffered,
             targetSeconds: START_BUFFER_TARGET_S,
             progress: this.progress,
-            slow: now-this.tsGrowth>=START_BUFFER_SLOW_MS,
-            canSkip: this.getVisibleWait()>=START_BUFFER_SKIP_AFTER_MS
+            slow,
+            // with a connection that is too slow, waiting does not help
+            canSkip: this.getVisibleWait()>=START_BUFFER_SKIP_AFTER_MS || (slow && this.getTsDevicesReady()!==undefined)
         }
     }
 

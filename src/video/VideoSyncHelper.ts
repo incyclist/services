@@ -39,6 +39,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected maxSuccessRate: number
     protected tsLastIssue: number
     protected bufferedTime: number
+    protected getLoadRate?: ()=>number|undefined
     protected tsLastRateIncrease: number
     protected bufferedTimeIssue: number
     protected bufferedTimePrevIncrease: number
@@ -79,6 +80,9 @@ export class VideoSyncHelper extends IncyclistService{
         const route = this.route?.details?.title        
         const syncId = this.id
         const logEvent = { message:event.message,route, syncId, ...event }
+        const loadRate = this.getLoadRate?.()
+        if (loadRate!==undefined)
+            logEvent.loadRate = loadRate
         super.logEvent(logEvent)
     }
 
@@ -118,6 +122,11 @@ export class VideoSyncHelper extends IncyclistService{
         delete this.endTime
         delete this.prevDelta
         this.logPlaybackSummary()
+    }
+
+    /** the measured load rate is logged with every event, to tell apart slow loading from playback problems */
+    setLoadRateProvider(getLoadRate:()=>number|undefined) {
+        this.getLoadRate = getLoadRate
     }
 
     setBufferedTime(time:number) {
