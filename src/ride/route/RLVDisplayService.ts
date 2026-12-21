@@ -25,6 +25,10 @@ type VideoState = {
     source?: string|VideoConversion
     error?: string
     playback?: 'native' | 'converted'
+    tsAdded?: number
+    tsLoaded?: number
+    /** seconds of video buffered beyond the playback position, as last reported by the player */
+    bufferedAhead?: number
     loaded?: boolean
     route?: Route
     syncHelper?: VideoSyncHelper
@@ -124,7 +128,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
             const videoRoute = route.clone()
             const observer = new Observer()
-            const video:VideoState = {isCurrent,isInitial:isCurrent,route:videoRoute, loaded:false,observer}
+            const video:VideoState = {isCurrent,isInitial:isCurrent,route:videoRoute, loaded:false,observer, tsAdded:Date.now()}
 
             if (this.canUseLinkSource(video))
                 await this.applyLinkSource(video)
@@ -491,6 +495,25 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     /**
+     * Logs how much of the video was buffered when the ride started.
+     * The ride does not wait for a buffer yet, so the reason is always 'none'.
+     */
+    onStarted():void {
+        super.onStarted()
+
+        const video = this.currentVideo
+        if (!video)
+            return
+
+        this.logEvent({message:'video start ready', reason:'none', msWaitedForCushion:0,
+            bufferedAhead:video.bufferedAhead, msSinceLoaded:this.getElapsed(video.tsLoaded), playback:video.playback})
+    }
+
+    protected getElapsed(since?:number):number|undefined {
+        return since===undefined ? undefined : Date.now()-since
+    }
+
+    /**
      * Stops video playback and cleans up resources.
      *
      * Stops the current video's synchronization helper and clears start time.
@@ -589,7 +612,9 @@ export class RLVDisplayService extends RouteDisplayService {
 
 
     protected onVideoLoaded(bufferedTime: number, video:VideoState = this.currentVideo) {
-        this.logEvent({message: 'video loaded',bufferedTime})
+        this.logEvent({message: 'video loaded',bufferedTime, msToLoaded:this.getElapsed(video.tsAdded)})
+        video.tsLoaded = Date.now()
+        video.bufferedAhead = bufferedTime
         video.syncHelper.setBufferedTime(bufferedTime)
         video.loaded = true
         if (video.isInitial)
@@ -814,6 +839,7 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     protected onVideoPlayBackUpdate(time:number, rate:number,e, video:VideoState = this.currentVideo) {
+        video.bufferedAhead = e?.bufferedTime ?? video.bufferedAhead
         video.syncHelper.onVideoPlaybackUpdate(time,rate,e)
         this.checkInfotextDisplayProps(time)
         if (video===this.currentVideo)
