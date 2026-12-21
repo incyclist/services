@@ -18,6 +18,8 @@ export type RLVPlaybackStatus = {
     /** ts of last update*/
     ts: number,
     tsVideoUpdate?: number
+    /** ts of the last update in which the video position advanced */
+    tsProgress?: number
     tsResume?: number
 
     lap: number
@@ -68,4 +70,17 @@ export type ConversionInfo = {
     cpu?: ConversionCpuInfo
     priority?:number
 
+}
+export type VideoSourceType = 'local' | 'remote' | 'converted'
+
+export type FreezeMonitorState = {
+    /** playback is not paused or stopped, a rate >= 0.1 was requested and no seek is pending */
+    expectedPlaying: boolean
+    videoTime?: number
+    requestedRate?: number
+    playerRate?: number
+    bufferedAhead?: number
+    readyState?: number
+    networkState?: number
+    videoSource?: VideoSourceType
 }
