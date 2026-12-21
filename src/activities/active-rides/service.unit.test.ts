@@ -216,10 +216,21 @@ describe('ActiveRides',()=>{
             s.getDisplayProps = jest.fn(() => [...riders])
             s.tsLastEmit = 0
             delete s.pendingEmit
+            s.getAppState = jest.fn().mockReturnValue({ hasFeature: jest.fn().mockReturnValue(true) })
         })
 
         afterEach(() => {
             jest.useRealTimers()
+        })
+
+        test('without the toggle every change is sent immediately', () => {
+            s.getAppState = jest.fn().mockReturnValue({ hasFeature: jest.fn().mockReturnValue(false) })
+
+            s.emitUpdate()
+            s.emitUpdate()
+            s.emitUpdate()
+
+            expect(emit).toHaveBeenCalledTimes(3)
         })
 
         test('the first change is sent immediately', () => {

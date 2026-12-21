@@ -1,3 +1,4 @@
+import { useAppState } from "../../appstate";
 import { useAvatars } from "../../avatars";
 import { Injectable } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
@@ -1176,14 +1177,15 @@ export class ActiveRidesService extends IncyclistService {
 
 
     /**
-     * Informs the consumers about changes, at most once per UPDATE_INTERVAL.
-     * Changes within the interval are sent together when it ends.
+     * Informs the consumers about changes. With the NEARBY_RIDERS_THROTTLE toggle this happens
+     * at most once per UPDATE_INTERVAL, changes within the interval are sent together when it ends.
      */
     protected emitUpdate() {
         if (this.pendingEmit)
             return
 
-        const wait = this.tsLastEmit + UPDATE_INTERVAL - Date.now()
+        const interval = this.getAppState().hasFeature('NEARBY_RIDERS_THROTTLE') ? UPDATE_INTERVAL : 0
+        const wait = this.tsLastEmit + interval - Date.now()
         if (wait<=0) {
             this.sendUpdate()
             return
@@ -1232,6 +1234,11 @@ export class ActiveRidesService extends IncyclistService {
     @Injectable
     protected getIncyclistActiveRidesApi():IncyclistActiveRidesApi {
         return new IncyclistActiveRidesApi()
+    }
+
+    @Injectable
+    protected getAppState() {
+        return useAppState()
     }
 
     @Injectable
