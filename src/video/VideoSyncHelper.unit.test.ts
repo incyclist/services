@@ -200,4 +200,68 @@ describe('VideoSyncHelper',()=>{
             expect(sh.updateRate).toHaveBeenCalled()
         })
     })
+
+    describe('freeze robustness',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = (rlvStatus:Record<string,any>={}, activityStatus:Record<string,any>={}) => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true})
+            sh.logEvent = jest.fn()
+            sh.send = jest.fn()
+            sh.isPaused = false
+            sh.rlvStatus = { ...sh.rlvStatus, routeDistance:100, rate:1, speed:30, time:50, ts:Date.now(), ...rlvStatus}
+            sh.activityStatus = { ...sh.activityStatus, routeDistance:100, speed:30, ts:Date.now(), ...activityStatus}
+            return sh
+        }
+
+        beforeEach(()=>{ jest.useFakeTimers() })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('a frozen video does not hide the gap to the rider', () => {
+            const sh = setup({}, {routeDistance:100})
+            jest.advanceTimersByTime(30000)     // video reports nothing, rider moves 250m
+
+            sh.onUpdate(['activity:distance'])
+
+            expect(sh.send).toHaveBeenCalledWith('time-update', expect.any(Number))
+        })
+
+        test('rate stays at 4x or below when the recorded speed is close to zero', () => {
+            const sh = setup({speed:0.5})
+            sh.onUpdate(['activity:speed'])
+
+            expect(sh.send).toHaveBeenCalledWith('rate-update', 4)
+        })
+
+        test('the recorded speed used for the rate has a floor of 5 km/h', () => {
+            const sh = setup({speed:1}, {speed:10})
+            expect(sh.getKeepPaceRate()).toBe(2)
+        })
+
+        test('a seek that does not complete is retried once and then given up', () => {
+            const sh = setup()
+            sh.updateTime(600)
+
+            jest.advanceTimersByTime(5000)
+            sh.checkSeekTimeout()
+            expect(sh.send).toHaveBeenCalledTimes(2)
+            expect(sh.rlvStatus.timeRequested).toBe(600)
+
+            jest.advanceTimersByTime(5000)
+            sh.checkSeekTimeout()
+            expect(sh.rlvStatus.timeRequested).toBeUndefined()
+        })
+
+        test('a pending rate request is kept for 2s', () => {
+            const sh = setup()
+            sh.updateRate(2)
+
+            sh.onVideoPlaybackUpdate(50.2, 1, {})
+            expect(sh.rlvStatus.rateRequested).toBe(2)
+
+            jest.advanceTimersByTime(2100)
+            sh.onVideoPlaybackUpdate(52.3, 1, {})
+            expect(sh.logEvent).toHaveBeenCalledWith({message:'video rate update timeout'})
+        })
+    })
 })

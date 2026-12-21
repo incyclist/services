@@ -69,3 +69,16 @@ export type ConversionInfo = {
     priority?:number
 
 }
+export type VideoSourceType = 'local' | 'remote' | 'converted'
+
+export type FreezeMonitorState = {
+    /** playback is not paused or stopped, a rate >= 0.1 was requested and no seek is pending */
+    expectedPlaying: boolean
+    videoTime?: number
+    requestedRate?: number
+    playerRate?: number
+    bufferedAhead?: number
+    readyState?: number
+    networkState?: number
+    videoSource?: VideoSourceType
+}

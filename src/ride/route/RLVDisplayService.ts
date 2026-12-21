@@ -11,6 +11,7 @@ import { useRouteVideoResolver } from "../../routes/sharing/client/resolver";
 import { RouteInfoText, RoutePoint } from "../../routes/base/types";
 import { distanceBetween } from "../../utils/geo";
 import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
+import { VideoSourceType } from "../../video/types";
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSourceLostProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
 import { scrubTokens } from '../../utils/scrub'
@@ -140,7 +141,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
             }
 
-            video.syncHelper = new VideoSyncHelper(videoRoute, startPos,{loopMode,observer} )
+            video.syncHelper = new VideoSyncHelper(videoRoute, startPos,{loopMode,observer, videoSource:this.getVideoSourceType(video)} )
             this.videos.push(video)
 
             if (isCurrent) {
@@ -878,6 +879,12 @@ export class RLVDisplayService extends RouteDisplayService {
             return this.initAviVideoSource(video)
         }
         this.initMp4VideoSource(video)
+    }
+
+    protected getVideoSourceType(video:VideoState):VideoSourceType {
+        if (video.playback==='converted')
+            return 'converted'
+        return typeof video.source==='string' && video.source.startsWith('http') ? 'remote' : 'local'
     }
 
     protected initMp4VideoSource(video:VideoState):void {
