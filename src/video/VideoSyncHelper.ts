@@ -162,6 +162,30 @@ export class VideoSyncHelper extends IncyclistService{
         this.isStopped = true
     }
 
+    /** raises the rate limit step by step, once the player copes again after it had to wait for data */
+    protected recoverRateLimit() {
+        if (this.tsLastIssue===undefined)
+            return
+
+        const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
+        const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
+        if (timeSinceLastIssue<=5 || timeSinceLastRateIncrease<=1 || !(this.bufferedTime>=0.75))
+            return
+
+        this.maxRate = Math.min(this.maxRate+0.2, MAX_PLAYBACK_RATE)
+        this.tsLastRateIncrease = Date.now()
+        this.bufferedTimePrevIncrease = this.bufferedTime
+
+        if (timeSinceLastIssue>10 && this.bufferedTime>=2.5)
+            this.maxRate = MAX_PLAYBACK_RATE
+
+        if (this.maxRate===MAX_PLAYBACK_RATE) {
+            delete this.tsLastIssue
+            delete this.bufferedTimePrevIncrease
+            delete this.bufferedTimeIssue
+        }
+    }
+
     onVideoPlaybackUpdate(time:number,rate:number,e:{readyState?:number, networkState?:number, bufferedTime?:number} ) {
 
         try {
@@ -208,31 +232,7 @@ export class VideoSyncHelper extends IncyclistService{
                 delete this.rlvStatus.rateRequested 
                 delete this.rlvStatus.tsLastRateRequest
 
-                if (this.tsLastIssue!==undefined) {
-                    const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
-                    const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
-
-                    if (timeSinceLastIssue>5 && timeSinceLastRateIncrease>1 && this.bufferedTime>=0.75 ) {
-
-                        this.maxRate= this.maxRate +  0.2
-                        this.tsLastRateIncrease = Date.now()
-                        this.bufferedTimePrevIncrease = this.bufferedTime
-                        
-                        if (timeSinceLastIssue>10 && this.bufferedTime>=2.5) {
-                            this.maxRate=MAX_PLAYBACK_RATE
-                        }
-                        
-                        if (this.maxRate===MAX_PLAYBACK_RATE) {
-                            delete this.tsLastIssue
-                            delete this.bufferedTimePrevIncrease
-                            delete this.bufferedTimeIssue
-
-                        }
-
-                        //console.log('# video playback issue fixed', this.maxSuccessRate,this.maxRate, timeSinceLastIssue, this.bufferedTime, timeSinceLastRateIncrease)
-
-                    }
-                }
+                this.recoverRateLimit()
                 if (this.bufferedTime>1) {
                     this.maxSuccessRate = Math.max(this.maxSuccessRate, rate)                 
                 }
@@ -241,6 +241,11 @@ export class VideoSyncHelper extends IncyclistService{
                 delete this.rlvStatus.rateRequested
                 this.logEvent({message:'video rate update timeout'})
                 
+            }
+            // a limited rate, which is too close to the current one, is never requested. The limit
+            // therefore also has to recover while the player just keeps playing
+            else if (this.rlvStatus.rateRequested===undefined && rate>0 && !this.rlvStatus.isStalled) {
+                this.recoverRateLimit()
             }
 
             this.checkIfStalledEnded(time)

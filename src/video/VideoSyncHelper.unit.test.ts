@@ -252,6 +252,29 @@ describe('VideoSyncHelper',()=>{
             expect(sh.rlvStatus.timeRequested).toBeUndefined()
         })
 
+        test('the rate limit recovers after a waiting event, also if the limited rate is too close to the current one to be requested', () => {
+            // a player that buffers 2.3s, plays at 1.25x and waits for data once - the rider needs more
+            const sh = setup({rate:1.25, speed:30}, {speed:48})
+            let playerRate = 1.25
+            let time = 50
+            let highestRate = 0
+            sh.send = jest.fn( (key:string, value:number) => { if (key==='rate-update') { playerRate = value; highestRate = Math.max(highestRate, value) } })
+            sh.maxSuccessRate = 1.37
+            sh.rlvStatus.rateRequested = 1.25
+            sh.onVideoWaiting(time, 1.25, 2.3, [])
+            expect(sh.maxRate).toBe(1)
+
+            for (let i=0;i<60;i++) {
+                jest.advanceTimersByTime(500)
+                time += 0.5*playerRate
+                sh.onVideoPlaybackUpdate(time, playerRate, {bufferedTime:2.3})
+                sh.updateRate(1.6)
+            }
+
+            expect(sh.maxRate).toBeGreaterThan(2)
+            expect(highestRate).toBeCloseTo(1.6)
+        })
+
         test('a pending rate request is kept for 2s', () => {
             const sh = setup()
             sh.updateRate(2)
