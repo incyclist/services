@@ -5,6 +5,7 @@ import coordinates from '../../../../__tests__/data/apps/komoot/coordinates.json
 import { RouteInfo } from '../../base/types'
 import { UserSettingsService } from '../../../settings'
 import { Route } from '../../base/model/route'
+import { KomootApi } from '../../../apps/base/api'
 
 
 
@@ -68,9 +69,9 @@ describe( 'Komoot Route Sync Provider ',()=>{
             
             setupMocks(syncProvider, {
                     api: {
-                        getTours: jest.fn()
-                            .mockResolvedValueOnce(tours)
-                            .mockResolvedValueOnce([]),
+                        getTourPage: jest.fn()
+                            .mockResolvedValueOnce({tours, received:tours.length})
+                            .mockResolvedValueOnce({tours:[], received:0}),
                         getTourCoordinates: jest.fn().mockResolvedValue(coordinates),
                         isAuthenticated: jest.fn().mockReturnValue(true)
                     },
@@ -93,13 +94,47 @@ describe( 'Komoot Route Sync Provider ',()=>{
         })
 
 
+        test('continues after a page without any matching tour',async ()=>{
+            const created = new Date(Date.now()-60000).toISOString()
+            const tour = (id:number,sport:string) => ({id, sport, name:`Tour ${id}`, date:created, changed_at:created})
+            const page = (items:Array<unknown>) => ({status:200, data:{_embedded:{tours:items}}})
+
+            const api = new KomootApi()
+            api.setAuth({username:'user',password:'password',userid:'1'})
+            const get = jest.fn()
+                .mockResolvedValueOnce(page([tour(1,'mtb')]))
+                .mockResolvedValueOnce(page([tour(2,'racebike')]))
+                .mockResolvedValueOnce(page([]))
+            api['get'] = get
+
+            setupMocks(syncProvider, {
+                    api,
+                    connection: {
+                        isConnected:jest.fn().mockReturnValue(true),
+                        getAppKey:jest.fn().mockReturnValue('komoot')
+                    }
+                }
+            )
+
+            const res = await new Promise(done=> {
+                const routes:Array<RouteInfo> = []
+                const observer = syncProvider.sync()
+                observer.on('added', (route=>routes.push(...route)))
+                observer.on('done',()=>done(routes))
+            })
+
+            expect(res).toEqual([expect.objectContaining({id:'komoot:2'})])
+            expect(get).toHaveBeenCalledTimes(3)
+        })
+
+
         test('disabled',async ()=>{
             
             setupMocks(syncProvider, {
                     api: {
-                        getTours: jest.fn()
-                            .mockResolvedValueOnce(tours)
-                            .mockResolvedValueOnce([]),
+                        getTourPage: jest.fn()
+                            .mockResolvedValueOnce({tours, received:tours.length})
+                            .mockResolvedValueOnce({tours:[], received:0}),
                         getTourCoordinates: jest.fn().mockResolvedValue(coordinates),
                         isAuthenticated: jest.fn().mockReturnValue(true)
                     },
@@ -133,9 +168,9 @@ describe( 'Komoot Route Sync Provider ',()=>{
         test('successfull intiial load',async ()=>{
             setupMocks(syncProvider, {
                     api: {
-                        getTours: jest.fn()
-                            .mockResolvedValueOnce(tours)
-                            .mockResolvedValueOnce([]),
+                        getTourPage: jest.fn()
+                            .mockResolvedValueOnce({tours, received:tours.length})
+                            .mockResolvedValueOnce({tours:[], received:0}),
                         getTourCoordinates: jest.fn().mockResolvedValue(coordinates),
                         isAuthenticated: jest.fn().mockReturnValue(true)
                     },

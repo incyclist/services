@@ -1,7 +1,7 @@
 import { EventLogger } from 'gd-eventlog';
 import { valid } from '../../../../utils/valid';
 import { AppApiBase } from '../base';
-import { KomootAuthConfig, KomootCoordinate, KomootGetTourRequestFilters, KomootGetTourRequestParams, KomootLoginResponse, KomootSportType, KomootTourSummary, KomootUploadFormat } from './types';
+import { KomootAuthConfig, KomootCoordinate, KomootGetTourRequestFilters, KomootGetTourRequestParams, KomootLoginResponse, KomootSportType, KomootTourPage, KomootTourSummary, KomootUploadFormat } from './types';
 import { IExternalAppApi } from '../types';
 
 
@@ -119,6 +119,18 @@ export class KomootApi  extends AppApiBase implements IExternalAppApi{
      * @returns {Promise<Array<KomootTourSummary>>} The tours.
      */
     async getTours( params:KomootGetTourRequestParams={}, filters?:KomootGetTourRequestFilters):Promise<Array<KomootTourSummary>> {
+        const {tours} = await this.getTourPage(params,filters)
+        return tours
+    }
+
+    /**
+     * Like `getTours`, but also tells how many tours Komoot sent before the filters were applied.
+     * Only `received` can tell whether the last page was reached.
+     * @param {KomootGetTourRequestParams} [params] - optional parameters for the search (supported by Komoot).
+     * @param {KomootGetTourRequestFilters} [filters] - optional additional filters.
+     * @returns {Promise<KomootTourPage>} The matching tours and the number of received tours.
+     */
+    async getTourPage( params:KomootGetTourRequestParams={}, filters?:KomootGetTourRequestFilters):Promise<KomootTourPage> {
 
         const tsStart = Date.now()
         let args
@@ -144,8 +156,8 @@ export class KomootApi  extends AppApiBase implements IExternalAppApi{
             const tours = response.data?._embedded?.tours??[]
             
             const result = this.applyFilter(tours,filters)
-            this.logger.logEvent({message:'getTours result', args, tours:result.length,duration: Date.now()-tsStart  })
-            return result
+            this.logger.logEvent({message:'getTours result', args, tours:result.length, received:tours.length, duration: Date.now()-tsStart  })
+            return {tours:result, received:tours.length}
         }
         catch(err) {
             this.logger.logEvent({message:'getTours failed', args, reason:err.message,duration: Date.now()-tsStart  })
