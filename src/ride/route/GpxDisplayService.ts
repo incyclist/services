@@ -1118,7 +1118,13 @@ export class GpxDisplayService extends RouteDisplayService {
             return
         this.worldError = { code, message }
         this.clearWorldStartTimeout()
-        this.mapLoaded = true
+        if (this.mapLoaded) {
+            // riding already: the view shows the error and the ride goes on
+        }
+        else {
+            // still starting: the ride does not start. The start overlay shows 'Start failed' with the reason and Cancel
+            this.mapError = `3D world: ${message ?? code} (${code})`
+        }
         this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason: code, error: message })
         this.emit('state-update')
     }

@@ -1990,12 +1990,22 @@ describe('GpxDisplayService', () => {
             expect(c.onEvent).toHaveBeenCalledWith({ type: 'loaded', id: 'n0', bytes: 5, ms: 3 })
         })
 
-        test('error: no fallback, error is part of the props and the start is released', () => {
+        test('error while starting: no fallback, the ride does not start, the overlay shows the reason', () => {
             setup()
             ;(service as any).setWorldError('no-webgl2', 'x')
             expect((service as any).getRideView()).toBe('world')
             expect((service as any).getWorldViewProps().world.error).toEqual({ code: 'no-webgl2', message: 'x' })
+            expect(service.isStartRideCompleted()).toBe(false)
+            expect(service.getStartOverlayProps().mapStateError).toBe('3D world: x (no-webgl2)')
+        })
+
+        test('error while riding: the ride goes on, no start failure', () => {
+            setup()
+            ;(service as any).mapLoaded = true
+            ;(service as any).setWorldError('out-of-coverage', 'end')
             expect(service.isStartRideCompleted()).toBe(true)
+            expect(service.getStartOverlayProps().mapStateError).toBeUndefined()
+            expect((service as any).getWorldViewProps().world.error).toBeDefined()
         })
 
         test('warning: one notice, read once, not repeated within 10 s', () => {
