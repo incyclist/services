@@ -1932,4 +1932,72 @@ describe('GpxDisplayService', () => {
         })
     })
 
+
+    describe('virtual world view', () => {
+        let service: GpxDisplayService
+
+        const world = {
+            format: 'orw', formatVersion: '0.1', id: 'w1', build: 1, baseUrl: 'file:///w/w1/b1/',
+            tiers: { mid: {}, low: {} }, attribution: ['a']
+        }
+        const worldRoute = () => {
+            const r = createFromJson(sydney as unknown as RouteApiDetail)
+            r.description.hasWorld = true
+            r.details.world = { ...world } as any
+            return r
+        }
+        const setup = (opts: { toggle?: boolean, route?: any, quality?: string } = {}) => {
+            service = new GpxDisplayService()
+            setupMocks(service, {
+                route: opts.route ?? worldRoute(),
+                userSettingsGet: jest.fn((k, d) => k === 'ride.world.quality' ? (opts.quality ?? d) : d)
+            })
+            Inject('AppState', { hasFeature: jest.fn((f) => f === 'VIRTUAL_WORLDS' && opts.toggle !== false) })
+        }
+
+        afterEach(() => { cleanupMocks(service) })
+
+        test('toggle on: world view with the tier of the package closest to the setting', () => {
+            setup()
+            expect((service as any).getRideView()).toBe('world')
+            const props = (service as any).getWorldViewProps()
+            expect(props.world).toMatchObject({ baseUrl: world.baseUrl, tier: 'mid', formatVersion: '0.1' })
+        })
+
+        test('setting low is honoured if the package has it', () => {
+            setup({ quality: 'low' })
+            expect((service as any).getWorldTier()).toBe('low')
+        })
+
+        test('toggle off: no world view', () => {
+            setup({ toggle: false })
+            expect((service as any).getRideView()).not.toBe('world')
+        })
+
+        test('route without world: no world view', () => {
+            setup({ route: createFromJson(sydney as unknown as RouteApiDetail) })
+            expect((service as any).getRideView()).not.toBe('world')
+        })
+
+        test('unsupported format version: no world view', () => {
+            const r = worldRoute()
+            r.details.world.formatVersion = '0.9'
+            setup({ route: r })
+            expect((service as any).getRideView()).not.toBe('world')
+        })
+
+        test('view error: ride continues on the map', () => {
+            setup()
+            expect((service as any).getRideView()).toBe('world')
+            ;(service as any).onWorldViewEvent('Error', { code: 'no-webgl2', message: 'x' })
+            expect((service as any).getRideView()).not.toBe('world')
+        })
+
+        test('view loaded: start is completed', () => {
+            setup()
+            ;(service as any).onWorldViewEvent('Loaded')
+            expect(service.isStartRideCompleted()).toBe(true)
+        })
+    })
+
 })

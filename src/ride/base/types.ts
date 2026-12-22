@@ -167,7 +167,7 @@ export interface MapOverlayDisplayProps extends OverlayDisplayProps {
     onViewportChange?: (viewport: MapViewPort) => void
 }
 
-export type RideViewType = 'sv' | 'map' | 'sat'
+export type RideViewType = 'sv' | 'map' | 'sat' | 'world'
 
 export interface GpxDisplayProps extends RouteDisplayProps {
     rideView: RideViewType,

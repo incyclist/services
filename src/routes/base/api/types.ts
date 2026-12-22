@@ -22,6 +22,7 @@ export interface RouteApiDescription extends RouteBase {
     category?: RouteCategory
     provider?: RouteProvider
     video?: VideoDescription   
+    world?: WorldDescription
     type?: RouteType,
     localizedTitle?:LocalizedText,
     previewUrl?:string,
@@ -46,6 +47,21 @@ export type LegacyRouteGpxRepoDescription = {
     points?: { id: string}; 
     __v:number;
     category?: RouteCategory 
+}
+
+export type WorldTier = 'high' | 'mid' | 'low'
+
+/** App-facing summary of a virtual world package (the package's own index stays in the package) */
+export type WorldDescription = {
+    format: 'orw'
+    formatVersion: string
+    id: string
+    build: number
+    /** root of the package, ends with '/'. `http(s)://` or `file://` */
+    baseUrl: string
+    coverage?: { from: number, to: number }
+    tiers: Partial<Record<WorldTier, { bytes?: number, downloadUrl?: string, downloadBytes?: number }>>
+    attribution?: Array<string>
 }
 
 export type RouteApiDetail = {
@@ -75,6 +91,7 @@ export type RouteApiDetail = {
     category?: RouteCategory
     provider?: RouteProvider
     video?: VideoDescription   
+    world?: WorldDescription
     epp?:DaumEpp
     infoTexts?:Array<RouteInfoText>
     localizedTitle?:LocalizedText|string

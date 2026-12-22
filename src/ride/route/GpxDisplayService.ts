@@ -10,6 +10,9 @@ import { RoutePoint } from "../../types";
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, RideViewType, RouteDisplayProps, StartContentInfo } from "../base";
 import { useRideViewRestriction } from "../view-restriction/service";
 import { RouteDisplayService } from "./RouteDisplayService";
+import { WorldSyncHelper, SUPPORTED_WORLD_FORMAT_VERSIONS, WorldViewEvent, WorldViewProps, WorldFallbackReason, WorldPlayback } from "../world";
+import { WorldTier } from "../../routes/base/api/types";
+import { ActivityUpdate, CurrentActivityData } from "../../activities/ride/types";
 import { SatelliteViewEvent, StreetViewEvent, SvFallbackCause, SvViewState } from "./types";
 
 const SV_UPDATE_FREQ = 3000
@@ -49,6 +52,8 @@ const SV_FALLBACK_HOLD = 1500
  * rationale. Overridable via the `SAT_START_TIMEOUT` user setting.
  */
 const SAT_START_TIMEOUT = 15000
+const WORLD_START_TIMEOUT = 30000
+const WORLD_TIERS: Array<WorldTier> = ["high","mid","low"]
 
 /**
  * Service for managing GPX-based route ride display with multiple view modes.
@@ -86,6 +91,14 @@ export class GpxDisplayService extends RouteDisplayService {
     /** set once the start overlay stopped waiting for the Satellite View 'Loaded' event */
     protected satStartTimedOut: boolean = false
     protected satStartTimeout: NodeJS.Timeout
+
+    // virtual world (3D) view
+    protected worldObserver: Observer
+    protected worldSync = new WorldSyncHelper()
+    /** set once the world could not be shown: the ride continues on the map */
+    protected worldFallback: WorldFallbackReason
+    protected worldStartTimeout: NodeJS.Timeout
+    protected riderSpeed: number = 0
 
     // --- Street View start sub-state machine ---
 
@@ -154,6 +167,9 @@ export class GpxDisplayService extends RouteDisplayService {
             else if ( rideView==='sat') {
                 if (this.waitsForSatelliteView())
                     this.armSatelliteViewStartTimeout()
+            }
+            else if ( rideView==='world') {
+                this.armWorldStartTimeout()
             }
 
 
@@ -495,6 +511,9 @@ export class GpxDisplayService extends RouteDisplayService {
         else if (rideView==='sat') {
             routeProps = {...routeProps, ...this.getSatelliteViewProps()}
         }
+        else if (rideView==='world') {
+            routeProps = {...routeProps, ...this.getWorldViewProps()}
+        }
         else {
             routeProps = {...routeProps, ...this.getMapViewProps()}
         }
@@ -531,6 +550,9 @@ export class GpxDisplayService extends RouteDisplayService {
      * rewriting the user's `preferences.rideView`.
      */
     protected getRideView() {
+
+        if (this.isWorldRide())
+            return 'world'
 
         if (this.getRideViewRestriction().getActiveRestriction()) {
             this.rideViewOverride = 'map'
@@ -588,7 +610,8 @@ export class GpxDisplayService extends RouteDisplayService {
         const map = {
             map: 'Map',
             sv: 'Street View',
-            sat: 'Satellite View'
+            sat: 'Satellite View',
+            world: '3D World'
         }
         return map?.[rideView]??rideView
 
@@ -939,6 +962,7 @@ export class GpxDisplayService extends RouteDisplayService {
             this.release('start-completed')
 
         this.clearSatelliteViewStartTimeout()
+        this.clearWorldStartTimeout()
         this.getRideViewRestriction().onRideStarted()
         super.onStarted()
     }
@@ -951,7 +975,129 @@ export class GpxDisplayService extends RouteDisplayService {
             clearTimeout(this.svFallbackHoldTimeout)
             this.svFallbackHoldTimeout = undefined
         }
+        this.clearWorldStartTimeout()
         return super.stop()
+    }
+
+    // ---- virtual world (3D) view ----
+
+    /** the toggle is on, the route has a world this build can read, and it has not failed during this ride */
+    protected isWorldRide(): boolean {
+        if (this.worldFallback)
+            return false
+        try {
+            const route = this.route
+            if (!route?.description?.hasWorld || !route?.details?.world)
+                return false
+            if (!this.getAppState().hasFeature('VIRTUAL_WORLDS'))
+                return false
+            if (!SUPPORTED_WORLD_FORMAT_VERSIONS.includes(route.details.world.formatVersion)) {
+                this.fallbackFromWorld('format-version', route.details.world.formatVersion)
+                return false
+            }
+            return true
+        }
+        catch {
+            return false
+        }
+    }
+
+    protected getWorldObserver() {
+        this.worldObserver = this.worldObserver ?? new Observer()
+        return this.worldObserver
+    }
+
+    /** the tier from the settings, or the closest lower tier the package has (then the closest higher) */
+    protected getWorldTier(): WorldTier {
+        const world = this.route?.details?.world
+        const available = WORLD_TIERS.filter(t => !!world?.tiers?.[t])
+        const wanted = this.getUserSettings().get('ride.world.quality', 'high') as WorldTier
+        const idx = WORLD_TIERS.indexOf(wanted)
+        const candidates = [...WORLD_TIERS.slice(Math.max(idx,0)), ...WORLD_TIERS.slice(0, Math.max(idx,0)).reverse()]
+        return candidates.find(t => available.includes(t)) ?? wanted
+    }
+
+    getWorldViewProps() {
+        const world = this.route.details.world
+        const worldProps: WorldViewProps = {
+            id: world.id,
+            build: world.build,
+            formatVersion: world.formatVersion,
+            baseUrl: world.baseUrl,
+            tier: this.getWorldTier(),
+            attribution: world.attribution
+        }
+        return {
+            world: worldProps,
+            displayObserver: this.getWorldObserver(),
+            displayPosition: this.position,
+            onDisplayEvent: this.onWorldViewEvent.bind(this)
+        }
+    }
+
+    protected sendWorldCommand(routeDistance?: number) {
+        if (routeDistance === undefined)
+            return
+        const cmd = this.worldSync.onRiderUpdate(routeDistance, this.riderSpeed)
+        if (cmd)
+            this.getWorldObserver().emit('command', cmd)
+    }
+
+    protected onWorldViewEvent(event: WorldViewEvent, data?: any) {
+        try {
+            if (event === 'Loaded' || event === 'Ready') {
+                this.mapLoaded = true
+                this.clearWorldStartTimeout()
+                this.logEvent({ message: 'world ready', routeId: this.route?.description?.id, tier: this.getWorldTier() })
+                this.emit('state-update')
+            }
+            else if (event === 'Playback') {
+                const p = data as WorldPlayback
+                if (p?.routeDistance !== undefined)
+                    this.worldSync.onPlayback(p.routeDistance)
+            }
+            else if (event === 'Error') {
+                this.fallbackFromWorld(data?.code ?? 'renderer-error', data?.message)
+            }
+        }
+        /* istanbul ignore catch */
+        catch (err) {
+            this.logError(err, 'onWorldViewEvent')
+        }
+    }
+
+    /** the ride continues, on the map */
+    protected fallbackFromWorld(reason: WorldFallbackReason | string, error?: string) {
+        if (this.worldFallback)
+            return
+        this.worldFallback = reason as WorldFallbackReason
+        this.clearWorldStartTimeout()
+        this.worldSync.reset()
+        this.mapLoaded = false
+        this.logEvent({ message: 'world fallback', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason, error })
+        this.emit('state-update')
+    }
+
+    protected armWorldStartTimeout() {
+        this.clearWorldStartTimeout()
+        const timeout = this.getNumSetting('WORLD_START_TIMEOUT') ?? WORLD_START_TIMEOUT
+        this.worldStartTimeout = setTimeout(() => {
+            this.worldStartTimeout = undefined
+            if (!this.mapLoaded)
+                this.fallbackFromWorld('start-timeout')
+        }, timeout)
+    }
+
+    protected clearWorldStartTimeout() {
+        if (this.worldStartTimeout) {
+            clearTimeout(this.worldStartTimeout)
+            this.worldStartTimeout = undefined
+        }
+    }
+
+    onActivityUpdate(activityPos:ActivityUpdate, data:CurrentActivityData):void {
+        this.riderSpeed = (data?.speed ?? 0) / 3.6
+        super.onActivityUpdate(activityPos, data)
     }
 
     protected getStreetViewObserver () {
@@ -981,7 +1127,10 @@ export class GpxDisplayService extends RouteDisplayService {
 
         const rideView = this.getRideView()
 
-        if (rideView==='sv') {
+        if (rideView==='world') {
+            this.sendWorldCommand(position?.routeDistance)
+        }
+        else if (rideView==='sv') {
             const sincePrev = this.msSince(this.tsPrevSVUpdate)
             if (sincePrev>this.getStreetViewUpdateDelay()-25) {
 
