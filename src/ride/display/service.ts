@@ -17,6 +17,8 @@ import { formatDateTime, getLegacyInterface, waitNextTick } from "../../utils";
 import { RideModeService } from "../base/base";
 import { FreeRideDisplayService } from "../route/FreeRideDisplayService";
 import { FollowRouteDisplayService } from "../route/FollowRouteDisplayService";
+import { WorldDisplayService } from "../route/WorldDisplayService";
+import { useAppState } from "../../appstate";
 import { WorkoutDisplayService } from "../workout/WorkoutDisplayService";
 import { INativeUI } from "../../api/ui";
 import { getBindings } from "../../api";
@@ -957,6 +959,9 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             //throw new Error('unknown ride type')
         }
 
+        if (WorldDisplayService.isWorldRoute(route, name => this.getAppState().hasFeature(name)))
+            return 'World'
+
         return route?.description?.hasVideo ? 'Video' : 'GPX'
     }
 
@@ -969,6 +974,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             switch(type) {
                 case 'Free-Ride': return new FreeRideDisplayService()
                 case 'GPX':return new FollowRouteDisplayService()
+                case 'World': return new WorldDisplayService()
                 case 'Video': return new RLVDisplayService()
                 case 'Workout': return new WorkoutDisplayService()
                 default:
@@ -2227,7 +2233,8 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             case 'Free-Ride': return 'free-ride';
             case 'Workout': return 'workout';
             case 'Video': return 'video';   
-            case 'GPX': return 'follow-route';
+            case 'GPX':
+            case 'World': return 'follow-route';
         }
     }
 
@@ -2307,6 +2314,11 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
     @Injectable
     protected getDevicePairing() {
         return useDevicePairing()
+    }
+
+    @Injectable
+    protected getAppState() {
+        return useAppState()
     }
 
     @Injectable

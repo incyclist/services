@@ -261,7 +261,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
                     }
 
                     service.start(simulate)
-                    if (this.isRideType('Video', 'GPX')) {
+                    if (this.isRideType('Video', 'GPX', 'World')) {
                         sleep(5).then(() => {
                             this.updatePageDisplay()
                         }).catch( err=>{ this.logError(err,'openPage') })
@@ -536,7 +536,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
 
             switch (rideType) {
                 case 'Video':   return this.getVideoRideDisplayProps()
-                case 'GPX':     return this.getGPXRideDisplayProps()
+                case 'GPX':
+                case 'World':   return this.getGPXRideDisplayProps()
                 case 'Workout': return this.getWorkoutRideDisplayProps()
                 // case 'Free-Ride': return this.getFreeRideDisplayProps()
                 default:
@@ -1953,7 +1954,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         try {
             if (this.isRideType('Workout'))
                 return true
-            if (!this.isRideType('Video', 'GPX'))
+            if (!this.isRideType('Video', 'GPX', 'World'))
                 return false
             return this.getWorkoutRide().inUse()
         }

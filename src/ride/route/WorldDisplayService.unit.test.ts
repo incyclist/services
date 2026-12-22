@@ -1,0 +1,239 @@
+
+import sydney from '../../../__tests__/data/routes/sydney2.json'
+import { Inject } from '../../base/decorators'
+import { createFromJson } from '../../routes'
+import { RouteApiDetail } from '../../routes/base/api/types'
+import { WorldDisplayService } from './WorldDisplayService'
+import { Observer } from '../../base/types'
+import { RouteSettings } from '../../routes/list/cards/types'
+import { RideViewRestrictionService } from '../view-restriction/service'
+
+describe('WorldDisplayService', () => {
+
+    const sydneyRoute  = createFromJson(sydney as unknown as RouteApiDetail)
+    sydneyRoute.description.distance = 3801.452188724582
+    sydneyRoute.description.isLoop   = true
+
+    const defaultStartSettings:RouteSettings = {
+        startPos:0,
+        realityFactor:100,
+        type:'Route'
+    }
+
+    const mockObserver: Partial<Observer> = {
+        on: jest.fn(),
+        off: jest.fn(),
+        once: jest.fn(),
+        emit: jest.fn()
+    }
+
+    let mockRideService:any
+    let mockActiveRides:any
+    let mockRouteList:any
+    let mockGoogleMaps = {hasPersonalApiKey:true,hasDevelopmentApiKey:false}
+
+
+    const setupMocks = (s:any, options:any) => {
+        const userSettingsGet = options.userSettingsGet || jest.fn( (_k,d)=> d)
+        Inject('UserSettings',{
+            get: userSettingsGet,
+            getValue: jest.fn( (_k,d)=> d)
+        })
+        mockRouteList = {
+            getSelected: jest.fn().mockReturnValue(options.route??sydneyRoute),
+            getRideRoute: jest.fn( ()=> mockRouteList.getSelected()?.clone()),
+            getStartSettings: jest.fn().mockReturnValue(options.startSettings??defaultStartSettings)
+        }
+        Inject('RouteList', mockRouteList)
+        Inject('Clock', { getElapsedMs: ()=>Date.now() })  // follows the (faked) system time
+
+        mockActiveRides = {
+            get: jest.fn().mockReturnValue(options.activeRides??[]),
+            getObserver: jest.fn().mockReturnValue(mockObserver),
+            init: jest.fn().mockReturnValue(mockObserver),
+            stop: jest.fn()
+        }
+        Inject('ActiveRides', mockActiveRides)
+
+        Inject('DeviceRide', {
+            getCyclingMode: jest.fn().mockReturnValue({
+                isSIM: jest.fn().mockReturnValue(options.isSIM ?? false),
+                getSetting: jest.fn().mockReturnValue(undefined)
+            }),
+            sendUpdate: jest.fn()
+        })
+
+        Inject('AppInfo', {
+            session: options.session ?? { id: 'test-session' }
+        })
+
+        Inject('Bindings', {
+            appInfo: {
+                getChannel: jest.fn().mockReturnValue(options.channel ?? 'desktop')
+            }
+        })
+
+        Inject('UnitConverter', {
+            // placeholder for unit converter
+        })
+
+        Inject('GoogleMaps', {
+            hasPersonalApiKey: jest.fn().mockReturnValue(mockGoogleMaps.hasPersonalApiKey),
+            hasActivePersonalApiKey: jest.fn().mockReturnValue(mockGoogleMaps.hasPersonalApiKey),
+            hasDevelopmentApiKey: jest.fn().mockReturnValue(mockGoogleMaps.hasDevelopmentApiKey)
+
+        })
+
+        mockRideService = {
+            getObserver: jest.fn().mockReturnValue(mockObserver),
+            displayService: s,
+            isVirtualShiftingEnabled: jest.fn().mockReturnValue(options.virtualShifting ?? false),
+            getDisplayProperties: jest.fn(() => ({ dbColumns: [], position: {} })),
+            reset: jest.fn(),
+            isSimulated: jest.fn().mockReturnValue(false)
+
+        }
+
+        if (options.mockRideService) {
+            s.observer = mockObserver
+            s.service = mockRideService
+            s.init(mockRideService)
+        }
+
+        s.emit= jest.fn()
+    }
+
+    const getPosition = (s:any) => {
+        return s.position
+    }
+
+    const cleanupMocks = (s:any)=>{
+        s.reset()
+        // @Singleton: the restriction state must not leak into the next test
+        new RideViewRestrictionService().reset()
+        if (mockRideService)
+            mockRideService.reset()
+        jest.clearAllMocks()
+    }
+
+    describe('world ride', () => {
+        let service: WorldDisplayService
+
+        const world = {
+            format: 'orw', formatVersion: '0.1', id: 'w1', build: 1, baseUrl: 'file:///w/w1/b1/',
+            tiers: { mid: {}, low: {} }, attribution: ['a']
+        }
+        const worldRoute = () => {
+            const r = createFromJson(sydney as unknown as RouteApiDetail)
+            r.description.hasWorld = true
+            r.details.world = { ...world } as any
+            return r
+        }
+        const setup = (opts: { toggle?: boolean, route?: any, quality?: string } = {}) => {
+            service = new WorldDisplayService()
+            setupMocks(service, {
+                route: opts.route ?? worldRoute(),
+                userSettingsGet: jest.fn((k, d) => k === 'ride.world.quality' ? (opts.quality ?? d) : d)
+            })
+                    }
+        const fakeController = () => {
+            const c = { onEvent: jest.fn(), setPaused: jest.fn(), onRiderUpdate: jest.fn(), dispose: jest.fn(), tier: 'mid' }
+            ;(service as any).worldController = c
+            return c
+        }
+
+        afterEach(() => { cleanupMocks(service) })
+
+        test('toggle on: world view; tier is the one of the package closest to the setting', () => {
+            setup()
+            expect((service as any).getRideView()).toBe('world')
+            expect((service as any).getWorldViewProps().world).toMatchObject({ baseUrl: world.baseUrl, tier: 'mid', formatVersion: '0.1' })
+        })
+
+        test('setting low is honoured if the package has it', () => {
+            setup({ quality: 'low' })
+            expect((service as any).getWorldViewProps().world.tier).toBe('low')
+        })
+
+        test('isWorldRoute: needs the toggle, hasWorld and a world block', () => {
+            const on = () => true
+            expect(WorldDisplayService.isWorldRoute(worldRoute(), on)).toBe(true)
+            expect(WorldDisplayService.isWorldRoute(worldRoute(), () => false)).toBe(false)
+            expect(WorldDisplayService.isWorldRoute(createFromJson(sydney as unknown as RouteApiDetail), on)).toBe(false)
+            expect(WorldDisplayService.isWorldRoute(undefined, on)).toBe(false)
+        })
+
+        test('events of the view go to the controller', () => {
+            setup()
+            const c = fakeController()
+            ;(service as any).onWorldViewEvent('loaded', { id: 'n0', bytes: 5, ms: 3 })
+            expect(c.onEvent).toHaveBeenCalledWith({ type: 'loaded', id: 'n0', bytes: 5, ms: 3 })
+        })
+
+        test('error while starting: no fallback, the ride does not start, the overlay shows the reason', () => {
+            setup()
+            ;(service as any).setWorldError('no-webgl2', 'x')
+            expect((service as any).getRideView()).toBe('world')
+            expect((service as any).getWorldViewProps().world.error).toBeUndefined()   // reported by the start overlay only
+            expect(service.isStartRideCompleted()).toBe(false)
+            expect(service.getStartOverlayProps().mapStateError).toBe('Your computer does not support the 3D graphics that this world needs.')
+        })
+
+        test('error while riding: the ride goes on, no start failure', () => {
+            setup()
+            ;(service as any).worldReady = true
+            ;(service as any).setWorldError('out-of-coverage', 'end')
+            expect(service.isStartRideCompleted()).toBe(true)
+            expect(service.getStartOverlayProps().mapStateError).toBeUndefined()
+            expect((service as any).getWorldViewProps().world.error).toBeDefined()
+        })
+
+        test('warning: one notice, read once, not repeated within 10 s', () => {
+            setup()
+            ;(service as any).warnWorld('loading', { routeDistance: 10 })
+            ;(service as any).warnWorld('loading', { routeDistance: 12 })
+            expect((service as any).getWorldViewProps().worldNotice?.text).toBe('loading')
+            expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+        })
+
+        test('start overlay: content row of a world shows phase and percent, then failed on an error', () => {
+            setup()
+            ;(service as any).worldLoad = { phase: 'preparing', percent: 40, slow: false }
+            expect(service.getStartContentInfo()).toMatchObject({ kind: 'world', label: '3D World', state: 'loading',
+                worldLoad: { phase: 'preparing', percent: 40, slow: false } })
+            ;(service as any).setWorldError('hash-mismatch', 'x')
+            expect(service.getStartContentInfo()).toMatchObject({ kind: 'world', state: 'failed' })
+        })
+
+        test('credits are shown once, 5 s after the ride has started, and not before', () => {
+            jest.useFakeTimers()
+            try {
+                setup()
+                ;(service as any).scheduleWorldAttribution()
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+                jest.advanceTimersByTime(5000)
+                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('a')
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()   // read once
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
+        test('pause and resume go to the controller', () => {
+            setup()
+            const c = fakeController()
+            service.pause()
+            service.resume()
+            expect(c.setPaused.mock.calls).toEqual([[true], [false]])
+        })
+
+        test('rider position goes to the controller', () => {
+            setup()
+            const c = fakeController()
+            ;(service as any).riderSpeed = 8
+            ;(service as any).onPositionUpdate({ route: (service as any).route, position: { routeDistance: 120 } })
+            expect(c.onRiderUpdate).toHaveBeenCalledWith(120, 8)
+        })
+    })
+})

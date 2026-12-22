@@ -12,9 +12,10 @@ import { MapViewPort, StreetViewEvent, SvFallbackCause } from "../route/types"
 import { LatLng } from "../../utils/geo"
 import { Unit } from "../../i18n"
 import { IObserver } from "../../types"
+import type { WorldLoad } from "../world/contract"
 import type { RideViewRestriction, RideViewRestrictionNoticeProps } from "../view-restriction/types"
 
-export type RideType = 'Free-Ride' | 'GPX' | 'Video' | 'Workout'
+export type RideType = 'Free-Ride' | 'GPX' | 'Video' | 'Workout' | 'World'
 
 
 export type CurrentRideState = 'Idle' | 'Starting' | 'Started' | 'Active' | 'Paused'| 'Error'  | 'Finished' | 'Closing'
@@ -55,7 +56,9 @@ export type StartContentInfo = {
     label: string
     state: 'waiting' | 'loading' | 'ready' | 'unavailable' | 'failed'
     /** AVI conversion only */
-    progress?: { convertPct?: number, convertSeconds?: number, worldPhase?: 'loading' | 'preparing', worldPercent?: number, worldSlow?: boolean }
+    progress?: { convertPct?: number, convertSeconds?: number }
+    /** 3D world only: what the start waits for (phase and progress) */
+    worldLoad?: WorldLoad
 }
 
 /** Details for the helper line of the 'ready' phase */

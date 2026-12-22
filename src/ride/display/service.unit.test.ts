@@ -1061,4 +1061,28 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('detectRideType', () => {
+        const detect = (route: unknown, toggle: boolean) => {
+            const service = new RideDisplayService()
+            Inject('RouteList', { getSelected: jest.fn().mockReturnValue(route), getStartSettings: jest.fn().mockReturnValue({}) })
+            Inject('WorkoutList', { getSelected: jest.fn().mockReturnValue(undefined) })
+            Inject('AppState', { hasFeature: jest.fn().mockReturnValue(toggle) })
+            return (service as unknown as { detectRideType: () => RideType }).detectRideType()
+        }
+        const worldRoute = { description: { hasWorld: true }, details: { world: {}, points: [] } }
+
+        afterEach(() => {
+            Inject('RouteList', null)
+            Inject('WorkoutList', null)
+            Inject('AppState', null)
+        })
+
+        test('world route with feature on', () => {
+            expect(detect(worldRoute, true)).toBe('World')
+        })
+        test('world route with feature off is not a world ride', () => {
+            expect(detect(worldRoute, false)).not.toBe('World')
+        })
+    })
+
 })
