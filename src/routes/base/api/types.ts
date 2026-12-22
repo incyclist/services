@@ -1,3 +1,5 @@
+import type { WorldTier } from "../../../ride/world/orw/types"
+export type { WorldTier }
 import { LocalizedText } from "../../../i18n"
 import { LatLng } from "../../../utils/geo"
 import { DaumEpp, RouteBase, RouteCategory, RouteInfoText, RoutePoint, RouteProvider, RouteSegment, RouteType, VideoDescription } from "../types"
@@ -49,7 +51,6 @@ export type LegacyRouteGpxRepoDescription = {
     category?: RouteCategory 
 }
 
-export type WorldTier = 'high' | 'mid' | 'low'
 
 /** App-facing summary of a virtual world package (the package's own index stays in the package) */
 export type WorldDescription = {

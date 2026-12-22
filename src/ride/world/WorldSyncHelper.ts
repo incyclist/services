@@ -1,4 +1,4 @@
-import type { WorldCommand } from "./types"
+import type { WorldCommand } from "./contract"
 
 /** the view is moved with a seek instead of a speed change once it is further off than this (m) */
 export const SEEK_THRESHOLD = 30

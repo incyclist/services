@@ -1,0 +1,51 @@
+import type { OrwEnvironment, WorldTier } from "./orw/types"
+
+/**
+ * Contract between services (what and when) and a front end that renders the world (how and where).
+ * Everything is JSON-serialisable except `init.rideLine`, so it also works across a WebView bridge.
+ */
+export const WORLD_PROTOCOL = 1
+
+/** services -> view */
+export type WorldCommand =
+    { type: 'init', protocol: number, worldId: string, tier: WorldTier, rideLine: Float32Array, eyeHeight: number,
+      environment?: OrwEnvironment, attribution?: Array<string>, routeDistance: number } |
+    /** load one chunk; `url` is relative to the package root */
+    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far' } |
+    { type: 'free', id: string } |
+    /** end of the loaded content: the view stops there and reports `waiting` */
+    { type: 'limit', routeDistance: number } |
+    { type: 'seek', routeDistance: number } |
+    /** m/s */
+    { type: 'speed', speed: number } |
+    { type: 'pause', paused: boolean } |
+    /** the scenery is only shown once services says so (nothing pops up while it is built) */
+    { type: 'visible', visible: boolean } |
+    { type: 'tier', tier: WorldTier }
+
+/** view -> services */
+export type WorldEvent =
+    { type: 'mounted' } |
+    { type: 'initialized' } |
+    /** `bytes` includes the textures the chunk pulled in */
+    { type: 'loaded', id: string, bytes: number, ms: number } |
+    { type: 'failed', id: string, error: string } |
+    { type: 'freed', id: string } |
+    { type: 'playback', routeDistance: number, speed: number, ts?: number } |
+    { type: 'waiting', routeDistance: number } |
+    { type: 'resumed', routeDistance: number, waitingMs: number } |
+    { type: 'error', code: 'renderer-error' | 'no-webgl2' | 'context-lost' | string, message?: string } |
+    { type: 'stats', fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number }
+
+/** what the host (web-ui) needs to show the world of the current ride */
+export type WorldViewProps = {
+    id: string
+    build: number
+    formatVersion: string
+    /** root of the package: the host reads chunk and texture bytes from here */
+    baseUrl: string
+    tier: WorldTier
+    attribution?: Array<string>
+    /** set when the world cannot be shown; the host shows it instead of the view */
+    error?: { code: string, message?: string }
+}

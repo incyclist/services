@@ -10,7 +10,7 @@ import { RoutePoint } from "../../types";
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, RideViewType, RouteDisplayProps, StartContentInfo } from "../base";
 import { useRideViewRestriction } from "../view-restriction/service";
 import { RouteDisplayService } from "./RouteDisplayService";
-import { WorldSyncHelper, SUPPORTED_WORLD_FORMAT_VERSIONS, WorldViewEvent, WorldViewProps, WorldPlayback } from "../world";
+import { WorldController, WorldViewProps, WorldEvent, pickTier, tiersOf } from "../world";
 import { WorldTier } from "../../routes/base/api/types";
 import { ActivityUpdate, CurrentActivityData } from "../../activities/ride/types";
 import { SatelliteViewEvent, StreetViewEvent, SvFallbackCause, SvViewState } from "./types";
@@ -53,7 +53,6 @@ const SV_FALLBACK_HOLD = 1500
  */
 const SAT_START_TIMEOUT = 15000
 const WORLD_START_TIMEOUT = 30000
-const WORLD_TIERS: Array<WorldTier> = ["high","mid","low"]
 
 /**
  * Service for managing GPX-based route ride display with multiple view modes.
@@ -94,12 +93,11 @@ export class GpxDisplayService extends RouteDisplayService {
 
     // virtual world (3D) view
     protected worldObserver: Observer
-    protected worldSync = new WorldSyncHelper()
+    protected worldController: WorldController
     /** why the world cannot be shown. There is no fallback: the error is shown instead of the view */
     protected worldError: { code: string, message?: string }
     protected worldStartTimeout: NodeJS.Timeout
     protected riderSpeed: number = 0
-    protected paused: boolean = false
     /** warning for the rider, read (and cleared) by getWorldViewProps() */
     protected worldNotice: { text: string, ts: number }
     protected tsWorldNotice: number = 0
@@ -173,6 +171,7 @@ export class GpxDisplayService extends RouteDisplayService {
                     this.armSatelliteViewStartTimeout()
             }
             else if ( rideView==='world') {
+                this.startWorld()
                 this.armWorldStartTimeout()
             }
 
@@ -980,6 +979,8 @@ export class GpxDisplayService extends RouteDisplayService {
             this.svFallbackHoldTimeout = undefined
         }
         this.clearWorldStartTimeout()
+        this.worldController?.dispose()
+        this.worldController = undefined
         return super.stop()
     }
 
@@ -1003,26 +1004,56 @@ export class GpxDisplayService extends RouteDisplayService {
         return this.worldObserver
     }
 
-    /** the tier from the settings, or the closest lower tier the package has (then the closest higher) */
-    protected getWorldTier(): WorldTier {
-        const world = this.route?.details?.world
-        const available = WORLD_TIERS.filter(t => !!world?.tiers?.[t])
-        const wanted = this.getUserSettings().get('ride.world.quality', 'high') as WorldTier
-        const idx = WORLD_TIERS.indexOf(wanted)
-        const candidates = [...WORLD_TIERS.slice(Math.max(idx,0)), ...WORLD_TIERS.slice(0, Math.max(idx,0)).reverse()]
-        return candidates.find(t => available.includes(t)) ?? wanted
+    protected getWorldWantedTier(): WorldTier {
+        return this.getUserSettings().get('ride.world.quality', 'high') as WorldTier
+    }
+
+    /** tier before the package is read: the one asked for, or the closest one the description lists */
+    protected pickWorldTier(): WorldTier {
+        try {
+            return pickTier(tiersOf(this.route.details.world.tiers), this.getWorldWantedTier())
+        }
+        catch {
+            return this.getWorldWantedTier()
+        }
+    }
+
+    /** creates the controller that reads the package and plans the loading; it drives the view through the observer */
+    protected startWorld() {
+        if (this.worldController)
+            return
+        const route = this.route
+        const world = route.details.world
+        const quality = this.getWorldWantedTier()
+
+        this.worldController = new WorldController({
+            world,
+            routeId: route.description.id,
+            routeHash: route.details.routeHash ?? route.description.routeHash,
+            wantedTier: quality,
+            qualitySetting: quality,
+            start: this.position?.routeDistance ?? this.startSettings?.startPos ?? 0,
+            emit: (cmd) => this.getWorldObserver().emit('command', cmd),
+            onReady: () => {
+                this.mapLoaded = true
+                this.clearWorldStartTimeout()
+                this.emit('state-update')
+            },
+            onError: (code, message) => this.setWorldError(code, message),
+            onWarning: (text, data) => this.warnWorld(text, data),
+            logEvent: (event) => this.logEvent(event as any)
+        })
+        this.worldController.prepare()
     }
 
     getWorldViewProps() {
         const world = this.route.details.world
-        if (!SUPPORTED_WORLD_FORMAT_VERSIONS.includes(world.formatVersion))
-            this.setWorldError('format-version', `unsupported world format ${world.formatVersion}`)
         const worldProps: WorldViewProps = {
             id: world.id,
             build: world.build,
             formatVersion: world.formatVersion,
             baseUrl: world.baseUrl,
-            tier: this.getWorldTier(),
+            tier: this.worldController?.tier ?? this.pickWorldTier(),
             attribution: world.attribution,
             error: this.worldError
         }
@@ -1037,35 +1068,10 @@ export class GpxDisplayService extends RouteDisplayService {
         }
     }
 
-    protected sendWorldCommand(routeDistance?: number) {
-        if (routeDistance === undefined)
-            return
-        if (this.paused)
-            return
-        const cmd = this.worldSync.onRiderUpdate(routeDistance, this.riderSpeed)
-        if (cmd)
-            this.getWorldObserver().emit('command', cmd)
-    }
-
-    protected onWorldViewEvent(event: WorldViewEvent, data?: any) {
+    /** events of the view (see world/contract.ts) */
+    protected onWorldViewEvent(type: string, data?: any) {
         try {
-            if (event === 'Loaded' || event === 'Ready') {
-                this.mapLoaded = true
-                this.clearWorldStartTimeout()
-                this.logEvent({ message: 'world ready', routeId: this.route?.description?.id, tier: this.getWorldTier() })
-                this.emit('state-update')
-            }
-            else if (event === 'Playback') {
-                const p = data as WorldPlayback
-                if (p?.routeDistance !== undefined)
-                    this.worldSync.onPlayback(p.routeDistance)
-            }
-            else if (event === 'Waiting') {
-                this.warnWorld('The 3D world is still loading, the view waits for scenery', data)
-            }
-            else if (event === 'Error') {
-                this.setWorldError(data?.code ?? 'renderer-error', data?.message)
-            }
+            this.worldController?.onEvent({ ...data, type } as WorldEvent)
         }
         /* istanbul ignore catch */
         catch (err) {
@@ -1079,7 +1085,7 @@ export class GpxDisplayService extends RouteDisplayService {
             return
         this.tsWorldNotice = this.now()
         this.worldNotice = { text, ts: this.now() }
-        this.logEvent({ message: 'world warning', routeId: this.route?.description?.id, text, routeDistance: data?.routeDistance })
+        this.logEvent({ message: 'world warning', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, routeDistance: Math.round(data?.routeDistance ?? 0) })
         this.emit('state-update')
     }
 
@@ -1089,9 +1095,8 @@ export class GpxDisplayService extends RouteDisplayService {
             return
         this.worldError = { code, message }
         this.clearWorldStartTimeout()
-        this.worldSync.reset()
         this.mapLoaded = true
-        this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, code, error: message })
+        this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason: code, error: message })
         this.emit('state-update')
     }
 
@@ -1114,19 +1119,12 @@ export class GpxDisplayService extends RouteDisplayService {
 
     pause(): void {
         super.pause()
-        this.paused = true
-        if (this.getRideView() === 'world')
-            this.getWorldObserver().emit('command', { type: 'pause', paused: true })
+        this.worldController?.setPaused(true)
     }
 
     resume(): void {
         super.resume()
-        this.paused = false
-        if (this.getRideView() === 'world') {
-            // the view may have drifted while paused: place it again with the next update
-            this.worldSync.reset()
-            this.getWorldObserver().emit('command', { type: 'pause', paused: false })
-        }
+        this.worldController?.setPaused(false)
     }
 
     onActivityUpdate(activityPos:ActivityUpdate, data:CurrentActivityData):void {
@@ -1162,7 +1160,8 @@ export class GpxDisplayService extends RouteDisplayService {
         const rideView = this.getRideView()
 
         if (rideView==='world') {
-            this.sendWorldCommand(position?.routeDistance)
+            if (position?.routeDistance !== undefined)
+                this.worldController?.onRiderUpdate(position.routeDistance, this.riderSpeed)
         }
         else if (rideView==='sv') {
             const sincePrev = this.msSince(this.tsPrevSVUpdate)

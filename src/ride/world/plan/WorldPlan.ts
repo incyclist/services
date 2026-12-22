@@ -1,0 +1,161 @@
+import type { OrwChunk, OrwIndex, WorldTier } from "../orw/types"
+
+const AHEAD: Record<WorldTier, number> = { high: 1500, mid: 1000, low: 700 }
+const BEHIND = 300
+const FAR_BEHIND = 2000
+const FAR_AHEAD = 6000
+/** the view stops this far before the end of the loaded content */
+export const LIMIT_MARGIN = 15
+
+const CONCURRENCY = 3
+const MAX_ATTEMPTS = 3
+const BACKOFF_MS = 500
+
+export type PlanCommand =
+    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far' } |
+    { type: 'free', id: string }
+
+type State = { status: 'loading' | 'loaded' | 'retry', attempts: number, retryAt?: number }
+
+const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.from <= to
+
+/**
+ * Decides which chunks of a world have to be loaded or freed for a route distance, in which order,
+ * and when the start is ready. The front end only executes the resulting commands.
+ */
+export class WorldPlan {
+    protected near: Array<OrwChunk>
+    protected far: Array<OrwChunk>
+    protected states = new Map<string, State>()
+    protected gaveUp = new Set<string>()
+    protected coverageEnd: number
+    protected now: () => number
+
+    constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number } = {}) {
+        const chunks = index.tiers[tier]?.chunks ?? []
+        this.near = chunks.filter(c => c.kind === 'near').sort((a, b) => a.from - b.from)
+        this.far = chunks.filter(c => c.kind === 'far').sort((a, b) => a.from - b.from)
+        this.coverageEnd = index.coverage.to
+        this.now = opts.now ?? Date.now
+    }
+
+    /** chunks that are needed for the playhead at s */
+    protected wanted(s: number): Array<OrwChunk> {
+        return [
+            ...this.near.filter(c => overlaps(c, s - BEHIND, s + AHEAD[this.tier])),
+            ...this.far.filter(c => overlaps(c, s - FAR_BEHIND, s + FAR_AHEAD))
+        ]
+    }
+
+    /** commands that bring the loaded chunks in line with the playhead at s */
+    update(s: number): Array<PlanCommand> {
+        const cmds: Array<PlanCommand> = []
+        const wanted = this.wanted(s)
+        const wantedIds = new Set(wanted.map(c => c.id))
+
+        // free loaded chunks that are well outside of the window
+        for (const c of [...this.near, ...this.far]) {
+            if (this.states.get(c.id)?.status !== 'loaded' || wantedIds.has(c.id))
+                continue
+            const margin = c.kind === 'near' ? BEHIND * 2 : FAR_BEHIND
+            const ahead = AHEAD[this.tier] * 2 + (c.kind === 'far' ? FAR_AHEAD : 0)
+            if (c.to < s - margin || c.from > s + ahead) {
+                this.states.delete(c.id)
+                cmds.push({ type: 'free', id: c.id })
+            }
+        }
+
+        // load: nearest first, limited number in flight
+        let inFlight = [...this.states.values()].filter(st => st.status === 'loading').length
+        const t = this.now()
+        const todo = wanted
+            .filter(c => !this.gaveUp.has(c.id))
+            .filter(c => {
+                const st = this.states.get(c.id)
+                return !st || (st.status === 'retry' && (st.retryAt ?? 0) <= t)
+            })
+            .sort((a, b) => Math.abs((a.from + a.to) / 2 - s) - Math.abs((b.from + b.to) / 2 - s))
+
+        for (const c of todo) {
+            if (inFlight >= CONCURRENCY)
+                break
+            const prev = this.states.get(c.id)
+            this.states.set(c.id, { status: 'loading', attempts: prev?.attempts ?? 0 })
+            inFlight++
+            cmds.push({ type: 'load', id: c.id, url: c.url, offset: c.offset, kind: c.kind })
+        }
+        return cmds
+    }
+
+    onLoaded(id: string) {
+        this.states.set(id, { status: 'loaded', attempts: 0 })
+    }
+
+    /** @returns true when the chunk is given up (no more retries) */
+    onFailed(id: string): boolean {
+        const attempts = (this.states.get(id)?.attempts ?? 0) + 1
+        if (attempts >= MAX_ATTEMPTS) {
+            this.states.delete(id)
+            this.gaveUp.add(id)
+            return true
+        }
+        this.states.set(id, { status: 'retry', attempts, retryAt: this.now() + BACKOFF_MS * attempts })
+        return false
+    }
+
+    onFreed(id: string) {
+        // the plan forgot the chunk when it asked for `free`
+        if (this.states.get(id)?.status === 'loaded')
+            this.states.delete(id)
+    }
+
+    /** ms until the next retry is due, undefined if no retry is waiting */
+    nextRetryIn(): number | undefined {
+        const due = [...this.states.values()].filter(s => s.status === 'retry').map(s => (s.retryAt ?? 0) - this.now())
+        return due.length ? Math.max(0, Math.min(...due)) : undefined
+    }
+
+    protected isLoaded(c: OrwChunk) {
+        return this.states.get(c.id)?.status === 'loaded'
+    }
+
+    /** everything that is needed to start at s is there: near chunks from -100 to +1000 and the far tile of s */
+    isStartReady(s: number): boolean {
+        const need = [
+            ...this.near.filter(c => overlaps(c, s - 100, s + 1000)),
+            ...this.far.filter(c => overlaps(c, s, s)).slice(0, 1)
+        ]
+        return need.every(c => this.isLoaded(c))
+    }
+
+    progress(s: number): { loaded: number, total: number } {
+        const need = [
+            ...this.near.filter(c => overlaps(c, s - 100, s + 1000)),
+            ...this.far.filter(c => overlaps(c, s, s)).slice(0, 1)
+        ]
+        return { loaded: need.filter(c => this.isLoaded(c)).length, total: need.length }
+    }
+
+    /**
+     * End of the contiguous loaded content from s on. The view stops there (and reports `waiting`).
+     * At the end of the world it is the end of the coverage.
+     */
+    limit(s: number): number {
+        let end = s
+        for (const c of this.near) {
+            if (c.to <= s)
+                continue
+            if (c.from > end)
+                break   // gap
+            if (!this.isLoaded(c))
+                return Math.max(s, end - LIMIT_MARGIN)
+            end = Math.max(end, c.to)
+        }
+        return end >= this.coverageEnd ? this.coverageEnd : Math.max(s, end - LIMIT_MARGIN)
+    }
+
+    /** chunks that could not be loaded after all attempts */
+    failedChunks(): Array<string> {
+        return [...this.gaveUp]
+    }
+}

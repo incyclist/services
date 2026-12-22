@@ -1,0 +1,98 @@
+import { WorldController } from './WorldController'
+import type { WorldCommand } from './contract'
+
+const chunk = (i: number) => ({ id: `n${i}`, kind: 'near', from: i * 500, to: (i + 1) * 500, offset: [0, 0, 0], url: `chunks/high/near/n${i}.glb`, bytes: 1 })
+const index = (hash = 'h') => ({
+    format: 'orw', formatVersion: '0.1', id: 'w', build: 1, coverage: { from: 0, to: 12000 }, route: { distance: 12000, hash },
+    path: { url: 'path.bin', step: 2, count: 2 },
+    tiers: { high: { chunks: [...Array.from({ length: 24 }, (_, i) => chunk(i)), { id: 'f0', kind: 'far', from: 0, to: 12000, offset: [0, 0, 0], url: 'f0.glb', bytes: 1 }] } }
+})
+const enc = (o: object) => new TextEncoder().encode(JSON.stringify(o)).buffer
+const pathBin = () => new Float32Array([0, 0, 0, 0, 12000, 1, 1, 0]).buffer
+
+describe('WorldController', () => {
+    let cmds: Array<WorldCommand>
+    let onReady: jest.Mock, onError: jest.Mock, onWarning: jest.Mock, logEvent: jest.Mock
+
+    const create = (start = 0, idx: any = index()) => {
+        cmds = []
+        onReady = jest.fn(); onError = jest.fn(); onWarning = jest.fn(); logEvent = jest.fn()
+        return new WorldController({
+            world: { id: 'w', build: 1, baseUrl: 'file:///w/', tiers: { high: {} }, attribution: [] } as any,
+            routeHash: 'h', wantedTier: 'high', start, emit: c => cmds.push(c), onReady, onError, onWarning, logEvent,
+            readFile: async (url: string) => url.endsWith('world.json') ? enc(idx) : pathBin()
+        })
+    }
+    const answer = (c: WorldController) => {
+        let loads = cmds.filter(x => x.type === 'load') as any[]
+        let guard = 0
+        while (loads.length && guard++ < 100) {
+            cmds = []
+            loads.forEach(l => c.onEvent({ type: 'loaded', id: l.id, bytes: 1, ms: 1 }))
+            loads = cmds.filter(x => x.type === 'load') as any[]
+        }
+    }
+
+    test('init is sent once the view is mounted; start position decides the first loads', async () => {
+        const c = create(9000)
+        await c.prepare()
+        expect(cmds).toEqual([])
+        c.onEvent({ type: 'mounted' })
+        const init: any = cmds[0]
+        expect(init).toMatchObject({ type: 'init', protocol: 1, tier: 'high', routeDistance: 9000 })
+        expect(init.rideLine).toBeInstanceOf(Float32Array)
+        const first: any = cmds.find(x => x.type === 'load')
+        expect(['n17', 'n18']).toContain(first.id)   // around 9000
+    })
+
+    test('visible only after the start position is loaded (9 km)', async () => {
+        const c = create(9000)
+        await c.prepare()
+        c.onEvent({ type: 'mounted' })
+        expect(onReady).not.toHaveBeenCalled()
+        answer(c)
+        expect(onReady).toHaveBeenCalledTimes(1)
+        expect(cmds.some(x => x.type === 'visible')).toBe(true)
+        expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'world ready' }))
+    })
+
+    test('hash mismatch is reported as error', async () => {
+        const c = create(0, index('other'))
+        await c.prepare()
+        expect(onError).toHaveBeenCalledWith('hash-mismatch', expect.any(String))
+    })
+
+    test('unknown format version is reported as error', async () => {
+        const c = create(0, { ...index(), formatVersion: '0.9' })
+        await c.prepare()
+        expect(onError).toHaveBeenCalledWith('format-version', expect.any(String))
+    })
+
+    test('pause is passed to the view', async () => {
+        const c = create()
+        await c.prepare()
+        c.onEvent({ type: 'mounted' })
+        c.setPaused(true)
+        expect(cmds.at(-1)).toEqual({ type: 'pause', paused: true })
+    })
+
+    test('beyond the end of the world: one error only', async () => {
+        const c = create()
+        await c.prepare()
+        c.onEvent({ type: 'mounted' })
+        c.onRiderUpdate(12100, 8)
+        c.onRiderUpdate(12110, 8)
+        c.onRiderUpdate(12120, 8)
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(onError).toHaveBeenCalledWith('out-of-coverage', expect.any(String))
+    })
+
+    test('a chunk that keeps failing gives up with an error', async () => {
+        const c = create()
+        await c.prepare()
+        c.onEvent({ type: 'mounted' })
+        for (let i = 0; i < 3; i++)
+            c.onEvent({ type: 'failed', id: 'n0', error: 'x' })
+        expect(onError).toHaveBeenCalledWith('chunk-failed', expect.stringContaining('n0'))
+    })
+})

@@ -1954,19 +1954,23 @@ describe('GpxDisplayService', () => {
             })
             Inject('AppState', { hasFeature: jest.fn((f) => f === 'VIRTUAL_WORLDS' && opts.toggle !== false) })
         }
+        const fakeController = () => {
+            const c = { onEvent: jest.fn(), setPaused: jest.fn(), onRiderUpdate: jest.fn(), dispose: jest.fn(), tier: 'mid' }
+            ;(service as any).worldController = c
+            return c
+        }
 
         afterEach(() => { cleanupMocks(service) })
 
-        test('toggle on: world view with the tier of the package closest to the setting', () => {
+        test('toggle on: world view; tier is the one of the package closest to the setting', () => {
             setup()
             expect((service as any).getRideView()).toBe('world')
-            const props = (service as any).getWorldViewProps()
-            expect(props.world).toMatchObject({ baseUrl: world.baseUrl, tier: 'mid', formatVersion: '0.1' })
+            expect((service as any).getWorldViewProps().world).toMatchObject({ baseUrl: world.baseUrl, tier: 'mid', formatVersion: '0.1' })
         })
 
         test('setting low is honoured if the package has it', () => {
             setup({ quality: 'low' })
-            expect((service as any).getWorldTier()).toBe('low')
+            expect((service as any).getWorldViewProps().world.tier).toBe('low')
         })
 
         test('toggle off: no world view', () => {
@@ -1979,48 +1983,43 @@ describe('GpxDisplayService', () => {
             expect((service as any).getRideView()).not.toBe('world')
         })
 
-        test('unsupported format version: error is reported, view stays', () => {
-            const r = worldRoute()
-            r.details.world.formatVersion = '0.9'
-            setup({ route: r })
-            expect((service as any).getRideView()).toBe('world')
-            expect((service as any).getWorldViewProps().world.error.code).toBe('format-version')
+        test('events of the view go to the controller', () => {
+            setup()
+            const c = fakeController()
+            ;(service as any).onWorldViewEvent('loaded', { id: 'n0', bytes: 5, ms: 3 })
+            expect(c.onEvent).toHaveBeenCalledWith({ type: 'loaded', id: 'n0', bytes: 5, ms: 3 })
         })
 
-        test('view error: no fallback, error is part of the props and the start is released', () => {
+        test('error: no fallback, error is part of the props and the start is released', () => {
             setup()
-            ;(service as any).onWorldViewEvent('Error', { code: 'no-webgl2', message: 'x' })
+            ;(service as any).setWorldError('no-webgl2', 'x')
             expect((service as any).getRideView()).toBe('world')
             expect((service as any).getWorldViewProps().world.error).toEqual({ code: 'no-webgl2', message: 'x' })
             expect(service.isStartRideCompleted()).toBe(true)
         })
 
-        test('view waiting: one warning, read once, not repeated within 10 s', () => {
+        test('warning: one notice, read once, not repeated within 10 s', () => {
             setup()
-            ;(service as any).onWorldViewEvent('Waiting', { routeDistance: 10 })
-            ;(service as any).onWorldViewEvent('Waiting', { routeDistance: 12 })
-            expect((service as any).getWorldViewProps().worldNotice?.text).toMatch(/loading/)
+            ;(service as any).warnWorld('loading', { routeDistance: 10 })
+            ;(service as any).warnWorld('loading', { routeDistance: 12 })
+            expect((service as any).getWorldViewProps().worldNotice?.text).toBe('loading')
             expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
         })
 
-        test('pause: the view is told to stop and gets no speed commands; resume places it again', () => {
+        test('pause and resume go to the controller', () => {
             setup()
-            const emit = jest.fn()
-            ;(service as any).worldObserver = { emit }
+            const c = fakeController()
             service.pause()
-            expect(emit).toHaveBeenCalledWith('command', { type: 'pause', paused: true })
-            ;(service as any).sendWorldCommand(100)
-            expect(emit).toHaveBeenCalledTimes(1)
             service.resume()
-            expect(emit).toHaveBeenCalledWith('command', { type: 'pause', paused: false })
-            ;(service as any).sendWorldCommand(100)
-            expect(emit).toHaveBeenLastCalledWith('command', { type: 'seek', routeDistance: 100 })
+            expect(c.setPaused.mock.calls).toEqual([[true], [false]])
         })
 
-        test('view loaded: start is completed', () => {
+        test('rider position goes to the controller', () => {
             setup()
-            ;(service as any).onWorldViewEvent('Loaded')
-            expect(service.isStartRideCompleted()).toBe(true)
+            const c = fakeController()
+            ;(service as any).riderSpeed = 8
+            ;(service as any).onPositionUpdate({ route: (service as any).route, position: { routeDistance: 120 } })
+            expect(c.onRiderUpdate).toHaveBeenCalledWith(120, 8)
         })
     })
 
