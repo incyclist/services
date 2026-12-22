@@ -21,7 +21,8 @@ export type PlanCommand =
     { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far', ranges?: Array<[number, number]> } |
     { type: 'free', id: string }
 
-type State = { status: 'loading' | 'loaded' | 'retry', attempts: number, retryAt?: number }
+/** `loading`: files are being fetched (limited), `fetched`: files are here, the view prepares the chunk */
+type State = { status: 'loading' | 'fetched' | 'loaded' | 'retry', attempts: number, retryAt?: number }
 
 const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.from <= to
 
@@ -76,7 +77,8 @@ export class WorldPlan {
 
         // free loaded chunks that are well outside of the window
         for (const c of [...this.near, ...this.ranged, ...this.far]) {
-            if (this.states.get(c.id)?.status !== 'loaded' || wantedIds.has(c.id))
+            const status = this.states.get(c.id)?.status
+            if ((status !== 'loaded' && status !== 'fetched') || wantedIds.has(c.id))
                 continue
             if (c.load?.length) {
                 if (!this.inRanges(c, s, RANGE_PREFETCH + RANGE_FREE_MARGIN, RANGE_FREE_MARGIN)) {
@@ -118,6 +120,9 @@ export class WorldPlan {
     /** the files of the chunk are there (before it is prepared) */
     onFetched(id: string) {
         this.fetched.add(id)
+        const st = this.states.get(id)
+        if (st?.status === 'loading')
+            this.states.set(id, { ...st, status: 'fetched' })
     }
 
     onLoaded(id: string) {

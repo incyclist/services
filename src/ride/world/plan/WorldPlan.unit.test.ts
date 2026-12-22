@@ -139,4 +139,12 @@ describe('WorldPlan', () => {
             expect(p.loadProgress(0).prepared).toBe(800)
         })
     })
+
+    test('chunks that are fetched but not yet prepared do not hold up the fetching of the next ones', () => {
+        const first = plan.update(0)
+        expect(first).toHaveLength(3)
+        expect(plan.update(0)).toEqual([])
+        first.forEach(c => plan.onFetched((c as any).id))
+        expect(plan.update(0).filter(c => c.type === 'load').length).toBeGreaterThan(0)
+    })
 })

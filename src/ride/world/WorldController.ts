@@ -61,8 +61,9 @@ export class WorldController {
     protected waitingMs = 0
     protected startDistance: number
     protected lastDistance: number
-    protected acc = { n: 0, fps: 0, p95: 0, mem: 0 }
-    protected total = { n: 0, fps: 0, p95Max: 0, mem: 0 }
+    protected acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
+    protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
+    protected pixelRatioChanges = 0
     protected tsLastStatsLog: number
 
     constructor(protected props: WorldControllerProps) {
@@ -142,6 +143,8 @@ export class WorldController {
                 case 'resumed': return this.onResumed(ev.routeDistance, ev.waitingMs)
                 case 'error': return this.fail(ev.code, ev.message)
                 case 'stats': return this.onStats(ev)
+                case 'pixelRatio': return this.onPixelRatio(ev.ratio)
+                case 'hud': return
             }
         }
         /* istanbul ignore catch */
@@ -191,7 +194,9 @@ export class WorldController {
                 distanceM: Math.round(Math.max(0, this.lastDistance - this.startDistance)),
                 worldBytesLoaded: this.bytesLoaded, waitingCount: this.waitingCount, waitingMs: this.waitingMs, stepDowns: 0,
                 fpsAvg: n ? Math.round(this.total.fps / n) : undefined, frameP95Ms: n ? this.total.p95Max : undefined,
-                memMB: n ? Math.round(this.total.mem / n) : undefined
+                memMB: n ? Math.round(this.total.mem / n) : undefined,
+                hitches: this.total.hitches, stalls: this.total.stalls, worstFrameMs: this.total.worst, hitchesWithChunk: this.total.withChunk,
+                pixelRatioChanges: this.pixelRatioChanges
             })
         }
     }
@@ -294,15 +299,28 @@ export class WorldController {
         this.log('world waiting', { routeDistance: Math.round(routeDistance), waitingMs })
     }
 
-    protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number }) {
-        this.acc.n++; this.acc.fps += s.fpsAvg; this.acc.mem += s.memMB; this.acc.p95 = Math.max(this.acc.p95, s.frameP95Ms)
-        this.total.n++; this.total.fps += s.fpsAvg; this.total.mem += s.memMB; this.total.p95Max = Math.max(this.total.p95Max, s.frameP95Ms)
+    protected onPixelRatio(ratio: number) {
+        this.pixelRatioChanges++
+        this.log('world pixel ratio', { tier: this.chosenTier, ratio })
+    }
+
+    protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number, pixelRatio?: number }) {
+        for (const a of [this.acc, this.total]) {
+            a.n++; a.fps += s.fpsAvg; a.mem += s.memMB
+            a.hitches += s.hitches ?? 0; a.stalls += s.stalls ?? 0; a.withChunk += s.hitchesWithChunk ?? 0
+            a.worst = Math.max(a.worst, s.worstFrameMs ?? 0)
+        }
+        this.acc.p95 = Math.max(this.acc.p95, s.frameP95Ms)
+        this.total.p95Max = Math.max(this.total.p95Max, s.frameP95Ms)
 
         if (this.now() - this.tsLastStatsLog >= STATS_LOG_INTERVAL) {
             this.tsLastStatsLog = this.now()
-            const { n, fps, p95, mem } = this.acc
-            this.log('world stats', { tier: this.chosenTier, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n) })
-            this.acc = { n: 0, fps: 0, p95: 0, mem: 0 }
+            const { n, fps, p95, mem, hitches, stalls, worst, withChunk } = this.acc
+            this.log('world stats', {
+                tier: this.chosenTier, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
+                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, pixelRatio: s.pixelRatio
+            })
+            this.acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
         }
     }
 

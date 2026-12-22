@@ -39,7 +39,14 @@ export type WorldEvent =
     { type: 'waiting', routeDistance: number } |
     { type: 'resumed', routeDistance: number, waitingMs: number } |
     { type: 'error', code: 'renderer-error' | 'no-webgl2' | 'context-lost' | string, message?: string } |
-    { type: 'stats', fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number }
+    /** every 10 s; hitches are frames > 50 ms, stalls > 100 ms (while the scenery is shown and the ride runs); `withChunk` ones follow a chunk that was just added */
+    { type: 'stats', fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number,
+      pixelRatio?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number } |
+    /** the renderer changed the pixel ratio because the computer could not keep up (or can again) */
+    { type: 'pixelRatio', ratio: number } |
+    /** once per second: live numbers for the stats display */
+    { type: 'hud', fps: number, tier: string, pixelRatio: number, canvas: string, drawCalls: number, triangles: number, chunks: number,
+      hitches: number, stalls: number, worstMs: number, hitchesWithChunk: number, routeDistance: number }
 
 /** what the host (web-ui) needs to show the world of the current ride */
 export type WorldViewProps = {
@@ -50,6 +57,8 @@ export type WorldViewProps = {
     baseUrl: string
     tier: WorldTier
     attribution?: Array<string>
+    /** show live fps, tier and stutter numbers on the view (user setting `ride.world.stats`, for testing) */
+    showStats?: boolean
     /** set when the world cannot be shown; the host shows it instead of the view */
     error?: { code: string, message?: string }
 }
