@@ -10,6 +10,7 @@ import { RoutePoint } from "../../types";
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, RideViewType, RouteDisplayProps, StartContentInfo } from "../base";
 import { useRideViewRestriction } from "../view-restriction/service";
 import { RouteDisplayService } from "./RouteDisplayService";
+import { describeWorldError } from "../world/errors"
 import { WorldController, WorldViewProps, WorldEvent, WorldLoad, pickTier, tiersOf } from "../world";
 import { WorldTier } from "../../routes/base/api/types";
 import { ActivityUpdate, CurrentActivityData } from "../../activities/ride/types";
@@ -1116,14 +1117,15 @@ export class GpxDisplayService extends RouteDisplayService {
     protected setWorldError(code: string, message?: string) {
         if (this.worldError)
             return
-        this.worldError = { code, message }
+        const text = describeWorldError(code, message)
+        this.worldError = { code, message: text }
         this.clearWorldStartTimeout()
         if (this.mapLoaded) {
             // riding already: the view shows the error and the ride goes on
         }
         else {
             // still starting: the ride does not start. The start overlay shows 'Start failed' with the reason and Cancel
-            this.mapError = `3D world: ${message ?? code} (${code})`
+            this.mapError = text
         }
         this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason: code, error: message })
         this.emit('state-update')

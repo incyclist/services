@@ -1994,9 +1994,9 @@ describe('GpxDisplayService', () => {
             setup()
             ;(service as any).setWorldError('no-webgl2', 'x')
             expect((service as any).getRideView()).toBe('world')
-            expect((service as any).getWorldViewProps().world.error).toEqual({ code: 'no-webgl2', message: 'x' })
+            expect((service as any).getWorldViewProps().world.error).toEqual({ code: 'no-webgl2', message: 'Your computer does not support the 3D graphics that this world needs.' })
             expect(service.isStartRideCompleted()).toBe(false)
-            expect(service.getStartOverlayProps().mapStateError).toBe('3D world: x (no-webgl2)')
+            expect(service.getStartOverlayProps().mapStateError).toBe('Your computer does not support the 3D graphics that this world needs.')
         })
 
         test('error while riding: the ride goes on, no start failure', () => {
