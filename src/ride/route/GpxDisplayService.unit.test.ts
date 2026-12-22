@@ -2025,6 +2025,21 @@ describe('GpxDisplayService', () => {
             expect(service.getStartContentInfo()).toMatchObject({ kind: 'world', state: 'failed' })
         })
 
+        test('credits are shown once, 5 s after the ride has started, and not before', () => {
+            jest.useFakeTimers()
+            try {
+                setup()
+                ;(service as any).scheduleWorldAttribution()
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+                jest.advanceTimersByTime(5000)
+                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('a')
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()   // read once
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
         test('pause and resume go to the controller', () => {
             setup()
             const c = fakeController()

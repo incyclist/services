@@ -55,6 +55,8 @@ const SV_FALLBACK_HOLD = 1500
 const SAT_START_TIMEOUT = 15000
 // preparing the scenery takes ~15 s on a good computer; the overlay says after 20 s that it takes longer
 const WORLD_START_TIMEOUT = 90000
+/** credits are shown this long after the ride has started */
+const WORLD_ATTRIBUTION_DELAY = 5000
 
 /**
  * Service for managing GPX-based route ride display with multiple view modes.
@@ -80,6 +82,7 @@ export class GpxDisplayService extends RouteDisplayService {
     protected mapLoaded:boolean = false
     /** progress of the world while the ride starts */
     protected worldLoad: WorldLoad | undefined
+    protected worldAttributionTimer: ReturnType<typeof setTimeout> | undefined
     protected mapError:string
     protected svObserver: Observer;
     protected mapObserver: Observer;
@@ -992,6 +995,10 @@ export class GpxDisplayService extends RouteDisplayService {
             this.svFallbackHoldTimeout = undefined
         }
         this.clearWorldStartTimeout()
+        if (this.worldAttributionTimer) {
+            clearTimeout(this.worldAttributionTimer)
+            this.worldAttributionTimer = undefined
+        }
         this.worldController?.dispose()
         this.worldController = undefined
         return super.stop()
@@ -1061,6 +1068,7 @@ export class GpxDisplayService extends RouteDisplayService {
             onReady: () => {
                 this.mapLoaded = true
                 this.clearWorldStartTimeout()
+                this.scheduleWorldAttribution()
                 this.emit('state-update')
             },
             onError: (code, message) => this.setWorldError(code, message),
@@ -1106,6 +1114,18 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     /** a warning on the ride page (not more often than every 10 s) */
+    /** the credits of the world are shown once, shortly after the ride has started (they are always in the route details) */
+    protected scheduleWorldAttribution() {
+        const credits = this.route?.details?.world?.attribution
+        if (!credits?.length || this.worldAttributionTimer)
+            return
+        this.worldAttributionTimer = setTimeout(() => {
+            this.worldAttributionTimer = undefined
+            this.worldNotice = { text: credits.join(' · '), ts: this.now() }
+            this.emit('state-update')
+        }, WORLD_ATTRIBUTION_DELAY)
+    }
+
     protected warnWorld(text: string, data?: any) {
         if (this.msSince(this.tsWorldNotice) < 10000)
             return
