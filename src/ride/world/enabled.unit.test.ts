@@ -7,7 +7,7 @@ jest.mock('../../appstate', () => ({ useAppState: () => ({ hasFeature: mockAppSt
 describe('worlds in the catalog', () => {
     let prev: any
     const setApp = (channel: string, version = '26.12.5') => {
-        getBindings().appInfo = { getChannel: () => channel, getAppVersion: () => version } as any
+        getBindings().appInfo = { getChannel: () => channel, getUIVersion: () => version } as any
     }
     beforeEach(() => { prev = getBindings().appInfo; mockAppState.mockReturnValue(true); setApp('desktop') })
     afterEach(() => { getBindings().appInfo = prev })

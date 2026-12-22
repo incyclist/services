@@ -31,7 +31,8 @@ export const isWorldOffered = (entry: { hasWorld?: boolean, minVersion?: string,
     if (format && !SUPPORTED_WORLD_FORMAT_VERSIONS.includes(format))
         return false
     if (entry.minVersion && semver.valid(entry.minVersion)) {
-        const version = getBindings()?.appInfo?.getAppVersion()
+        // the route server checks `minVersion` against the version of the UI, not of the desktop shell
+        const version = getBindings()?.appInfo?.getUIVersion()
         if (version && semver.valid(version) && semver.lt(version, entry.minVersion))
             return false
     }

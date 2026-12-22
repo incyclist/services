@@ -1,4 +1,5 @@
 import { FileInfo, getBindings} from "../../api";
+import { worldsEnabled } from '../../ride/world/enabled'
 import { Card, CardList } from "../../base/cardlist";
 import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
@@ -2776,6 +2777,9 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                     return
                 // filter out special cards
                 if (card.getCardType()==='Import'||card.getCardType()==='Free-Ride'||card.getCardType()==='ActiveImport'  )
+                    return;
+                // a route stored while 3D worlds were available is hidden where they are not (toggle off, mobile)
+                if ((card as RouteCard).getData?.()?.description?.hasWorld && !worldsEnabled())
                     return;
                 cards.push(card as RouteCard)
             })
