@@ -65,6 +65,7 @@ export class WorldController {
     protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
     protected pixelRatioChanges = 0
     protected gpu: string | undefined
+    protected lastDraw: { drawCalls?: number, triangles?: number } = {}
     protected tsLastStatsLog: number
 
     constructor(protected props: WorldControllerProps) {
@@ -198,7 +199,7 @@ export class WorldController {
                 fpsAvg: n ? Math.round(this.total.fps / n) : undefined, frameP95Ms: n ? this.total.p95Max : undefined,
                 memMB: n ? Math.round(this.total.mem / n) : undefined,
                 hitches: this.total.hitches, stalls: this.total.stalls, worstFrameMs: this.total.worst, hitchesWithChunk: this.total.withChunk,
-                pixelRatioChanges: this.pixelRatioChanges
+                pixelRatioChanges: this.pixelRatioChanges, ...this.lastDraw
             })
         }
     }
@@ -307,12 +308,13 @@ export class WorldController {
         this.log('world pixel ratio', { tier: this.chosenTier, ratio })
     }
 
-    protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number, pixelRatio?: number }) {
+    protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number, pixelRatio?: number }) {
         for (const a of [this.acc, this.total]) {
             a.n++; a.fps += s.fpsAvg; a.mem += s.memMB
             a.hitches += s.hitches ?? 0; a.stalls += s.stalls ?? 0; a.withChunk += s.hitchesWithChunk ?? 0
             a.worst = Math.max(a.worst, s.worstFrameMs ?? 0)
         }
+        this.lastDraw = { drawCalls: s.drawCalls, triangles: s.triangles }
         this.acc.p95 = Math.max(this.acc.p95, s.frameP95Ms)
         this.total.p95Max = Math.max(this.total.p95Max, s.frameP95Ms)
 
@@ -321,7 +323,8 @@ export class WorldController {
             const { n, fps, p95, mem, hitches, stalls, worst, withChunk } = this.acc
             this.log('world stats', {
                 tier: this.chosenTier, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
-                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, pixelRatio: s.pixelRatio
+                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, pixelRatio: s.pixelRatio,
+                ...this.lastDraw
             })
             this.acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
         }
