@@ -1979,18 +1979,28 @@ describe('GpxDisplayService', () => {
             expect((service as any).getRideView()).not.toBe('world')
         })
 
-        test('unsupported format version: no world view', () => {
+        test('unsupported format version: error is reported, view stays', () => {
             const r = worldRoute()
             r.details.world.formatVersion = '0.9'
             setup({ route: r })
-            expect((service as any).getRideView()).not.toBe('world')
+            expect((service as any).getRideView()).toBe('world')
+            expect((service as any).getWorldViewProps().world.error.code).toBe('format-version')
         })
 
-        test('view error: ride continues on the map', () => {
+        test('view error: no fallback, error is part of the props and the start is released', () => {
             setup()
-            expect((service as any).getRideView()).toBe('world')
             ;(service as any).onWorldViewEvent('Error', { code: 'no-webgl2', message: 'x' })
-            expect((service as any).getRideView()).toBe('map')
+            expect((service as any).getRideView()).toBe('world')
+            expect((service as any).getWorldViewProps().world.error).toEqual({ code: 'no-webgl2', message: 'x' })
+            expect(service.isStartRideCompleted()).toBe(true)
+        })
+
+        test('view waiting: one warning, read once, not repeated within 10 s', () => {
+            setup()
+            ;(service as any).onWorldViewEvent('Waiting', { routeDistance: 10 })
+            ;(service as any).onWorldViewEvent('Waiting', { routeDistance: 12 })
+            expect((service as any).getWorldViewProps().worldNotice?.text).toMatch(/loading/)
+            expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
         })
 
         test('view loaded: start is completed', () => {

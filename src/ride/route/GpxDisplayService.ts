@@ -10,7 +10,7 @@ import { RoutePoint } from "../../types";
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, RideViewType, RouteDisplayProps, StartContentInfo } from "../base";
 import { useRideViewRestriction } from "../view-restriction/service";
 import { RouteDisplayService } from "./RouteDisplayService";
-import { WorldSyncHelper, SUPPORTED_WORLD_FORMAT_VERSIONS, WorldViewEvent, WorldViewProps, WorldFallbackReason, WorldPlayback } from "../world";
+import { WorldSyncHelper, SUPPORTED_WORLD_FORMAT_VERSIONS, WorldViewEvent, WorldViewProps, WorldPlayback } from "../world";
 import { WorldTier } from "../../routes/base/api/types";
 import { ActivityUpdate, CurrentActivityData } from "../../activities/ride/types";
 import { SatelliteViewEvent, StreetViewEvent, SvFallbackCause, SvViewState } from "./types";
@@ -95,10 +95,13 @@ export class GpxDisplayService extends RouteDisplayService {
     // virtual world (3D) view
     protected worldObserver: Observer
     protected worldSync = new WorldSyncHelper()
-    /** set once the world could not be shown: the ride continues on the map */
-    protected worldFallback: WorldFallbackReason
+    /** why the world cannot be shown. There is no fallback: the error is shown instead of the view */
+    protected worldError: { code: string, message?: string }
     protected worldStartTimeout: NodeJS.Timeout
     protected riderSpeed: number = 0
+    /** warning for the rider, read (and cleared) by getWorldViewProps() */
+    protected worldNotice: { text: string, ts: number }
+    protected tsWorldNotice: number = 0
 
     // --- Street View start sub-state machine ---
 
@@ -981,21 +984,13 @@ export class GpxDisplayService extends RouteDisplayService {
 
     // ---- virtual world (3D) view ----
 
-    /** the toggle is on, the route has a world this build can read, and it has not failed during this ride */
+    /** the toggle is on and the route has a world */
     protected isWorldRide(): boolean {
-        if (this.worldFallback)
-            return false
         try {
             const route = this.route
             if (!route?.description?.hasWorld || !route?.details?.world)
                 return false
-            if (!this.getAppState().hasFeature('VIRTUAL_WORLDS'))
-                return false
-            if (!SUPPORTED_WORLD_FORMAT_VERSIONS.includes(route.details.world.formatVersion)) {
-                this.fallbackFromWorld('format-version', route.details.world.formatVersion)
-                return false
-            }
-            return true
+            return !!this.getAppState().hasFeature('VIRTUAL_WORLDS')
         }
         catch {
             return false
@@ -1019,16 +1014,22 @@ export class GpxDisplayService extends RouteDisplayService {
 
     getWorldViewProps() {
         const world = this.route.details.world
+        if (!SUPPORTED_WORLD_FORMAT_VERSIONS.includes(world.formatVersion))
+            this.setWorldError('format-version', `unsupported world format ${world.formatVersion}`)
         const worldProps: WorldViewProps = {
             id: world.id,
             build: world.build,
             formatVersion: world.formatVersion,
             baseUrl: world.baseUrl,
             tier: this.getWorldTier(),
-            attribution: world.attribution
+            attribution: world.attribution,
+            error: this.worldError
         }
+        const worldNotice = this.worldNotice
+        delete this.worldNotice
         return {
             world: worldProps,
+            worldNotice,
             displayObserver: this.getWorldObserver(),
             displayPosition: this.position,
             onDisplayEvent: this.onWorldViewEvent.bind(this)
@@ -1056,8 +1057,11 @@ export class GpxDisplayService extends RouteDisplayService {
                 if (p?.routeDistance !== undefined)
                     this.worldSync.onPlayback(p.routeDistance)
             }
+            else if (event === 'Waiting') {
+                this.warnWorld('The 3D world is still loading, the view waits for scenery', data)
+            }
             else if (event === 'Error') {
-                this.fallbackFromWorld(data?.code ?? 'renderer-error', data?.message)
+                this.setWorldError(data?.code ?? 'renderer-error', data?.message)
             }
         }
         /* istanbul ignore catch */
@@ -1066,18 +1070,25 @@ export class GpxDisplayService extends RouteDisplayService {
         }
     }
 
-    /** the ride continues, on the map */
-    protected fallbackFromWorld(reason: WorldFallbackReason | string, error?: string) {
-        if (this.worldFallback)
+    /** a warning on the ride page (not more often than every 10 s) */
+    protected warnWorld(text: string, data?: any) {
+        if (this.msSince(this.tsWorldNotice) < 10000)
             return
-        this.worldFallback = reason as WorldFallbackReason
-        // the ride continues on the map, not on the view the rider has saved in the settings (e.g. Street View)
-        this.rideViewOverride = 'map'
-        this.abandonStreetViewFlow()
+        this.tsWorldNotice = this.now()
+        this.worldNotice = { text, ts: this.now() }
+        this.logEvent({ message: 'world warning', routeId: this.route?.description?.id, text, routeDistance: data?.routeDistance })
+        this.emit('state-update')
+    }
+
+    /** no fallback: the error is shown in the world view. The start is released, so that the rider sees it. */
+    protected setWorldError(code: string, message?: string) {
+        if (this.worldError)
+            return
+        this.worldError = { code, message }
         this.clearWorldStartTimeout()
         this.worldSync.reset()
-        this.mapLoaded = false
-        this.logEvent({ message: 'world fallback', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason, error })
+        this.mapLoaded = true
+        this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, code, error: message })
         this.emit('state-update')
     }
 
@@ -1087,7 +1098,7 @@ export class GpxDisplayService extends RouteDisplayService {
         this.worldStartTimeout = setTimeout(() => {
             this.worldStartTimeout = undefined
             if (!this.mapLoaded)
-                this.fallbackFromWorld('start-timeout')
+                this.setWorldError('start-timeout', 'the world did not get ready in time')
         }, timeout)
     }
 

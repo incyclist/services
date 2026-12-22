@@ -12,6 +12,8 @@ export type WorldViewProps = {
     tier: WorldTier
     eyeHeight?: number
     attribution?: Array<string>
+    /** set when the world cannot be shown; the host shows it instead of the view */
+    error?: { code: string, message?: string }
 }
 
 /** Events the host reports back to the service */
@@ -24,4 +26,3 @@ export type WorldCommand =
     { type: 'seek', routeDistance: number } |
     { type: 'speed', speed: number }
 
-export type WorldFallbackReason = 'format-version' | 'hash-mismatch' | 'load-failed' | 'renderer-error' | 'no-webgl2' | 'out-of-coverage' | 'start-timeout' | 'toggle-off'
