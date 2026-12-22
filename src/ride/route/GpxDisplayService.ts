@@ -1079,7 +1079,8 @@ export class GpxDisplayService extends RouteDisplayService {
             baseUrl: world.baseUrl,
             tier: this.worldController?.tier ?? this.pickWorldTier(),
             attribution: world.attribution,
-            error: this.worldError
+            // while starting, the start overlay reports the error; the view only gets errors of a running ride
+            error: this.mapLoaded ? this.worldError : undefined
         }
         const worldNotice = this.worldNotice
         delete this.worldNotice
