@@ -79,6 +79,8 @@ interface OnDataHandlersMap   {[index: string]: (...args)=>void}
 @Singleton
 export class DeviceAccessService  extends IncyclistService{
     protected interfaces: InterfaceList = {}
+    // the binding of each interface, by name (see isPermissionDenied)
+    protected bindings: Record<string, unknown> = {}
     protected scanState: InternalScanState
     protected scanPromise: Promise<DeviceSettings[]>|undefined
     protected defaultProps:InterfaceAccessProps
@@ -287,9 +289,21 @@ export class DeviceAccessService  extends IncyclistService{
             else {
                 enriched.state = info.state
                 enriched.isScanning = info.isScanning                
+                if (this.isPermissionDenied(i.name))
+                    enriched.permissionDenied = true
             }
             return enriched
         })
+    }
+
+    /**
+     * A binding that reports the state 'unauthorized' (the mobile app's BLE binding, while the
+     * Bluetooth permission is missing) can't be used until the user allows it - unlike an
+     * interface that is just unavailable (e.g. Bluetooth switched off).
+     */
+    protected isPermissionDenied(ifaceName: string): boolean {
+        const binding = this.bindings[ifaceName] as { state?: string } | undefined
+        return binding?.state === 'unauthorized'
     }
 
 
@@ -313,6 +327,8 @@ export class DeviceAccessService  extends IncyclistService{
         else {           
             existing.interface.setBinding(binding)
         }
+        // kept apart from the interface info, which goes out with every event
+        this.bindings[ifaceName] = binding
 
     }
 

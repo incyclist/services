@@ -251,7 +251,49 @@ describe('DeviceAccessService', () => {
   describe('initInterface', () => {})
   describe('disableInterface', () => {})
   describe('setInterfaceProperties', () => {})
-  describe('enrichWithAccessState', () => {})
+  describe('enrichWithAccessState', () => {
+    let service: DeviceAccessService;
+
+    beforeEach(() => {
+      service = new DeviceAccessService();
+      service.logEvent = jest.fn()
+      const iface = { setBinding: jest.fn(), isConnected: jest.fn(), removeAllListeners: jest.fn(), on: jest.fn() }
+      service.inject('InterfaceFactory', { create: jest.fn().mockReturnValue(iface) })
+    });
+
+    afterEach(() => {
+      service.reset()
+    });
+
+    test('marks an interface whose binding is unauthorized as permission denied', () => {
+      service.initInterface('ble', { state: 'unauthorized' })
+
+      const [ble] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+
+      expect(ble.permissionDenied).toBe(true)
+    })
+
+    test('leaves the flag out for any other binding state', () => {
+      const binding = { state: 'poweredOff' }
+      service.initInterface('ble', binding)
+
+      const [off] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+      binding.state = 'poweredOn'
+      const [on] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+
+      expect(off.permissionDenied).toBeUndefined()
+      expect(on.permissionDenied).toBeUndefined()
+    })
+
+    test('follows the binding when the permission is granted later', () => {
+      const binding = { state: 'unauthorized' }
+      service.initInterface('ble', binding)
+      expect(service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])[0].permissionDenied).toBe(true)
+
+      binding.state = 'poweredOn'
+      expect(service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])[0].permissionDenied).toBeUndefined()
+    })
+  })
   describe('connect', () => {})
   describe('disconnect', () => {})
   describe('scan', () => {})
