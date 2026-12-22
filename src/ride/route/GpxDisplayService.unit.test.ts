@@ -1990,7 +1990,7 @@ describe('GpxDisplayService', () => {
             setup()
             expect((service as any).getRideView()).toBe('world')
             ;(service as any).onWorldViewEvent('Error', { code: 'no-webgl2', message: 'x' })
-            expect((service as any).getRideView()).not.toBe('world')
+            expect((service as any).getRideView()).toBe('map')
         })
 
         test('view loaded: start is completed', () => {

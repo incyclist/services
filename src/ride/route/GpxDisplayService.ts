@@ -1071,6 +1071,9 @@ export class GpxDisplayService extends RouteDisplayService {
         if (this.worldFallback)
             return
         this.worldFallback = reason as WorldFallbackReason
+        // the ride continues on the map, not on the view the rider has saved in the settings (e.g. Street View)
+        this.rideViewOverride = 'map'
+        this.abandonStreetViewFlow()
         this.clearWorldStartTimeout()
         this.worldSync.reset()
         this.mapLoaded = false
