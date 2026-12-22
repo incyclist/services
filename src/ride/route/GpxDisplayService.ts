@@ -10,7 +10,7 @@ import { RoutePoint } from "../../types";
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, RideViewType, RouteDisplayProps, StartContentInfo } from "../base";
 import { useRideViewRestriction } from "../view-restriction/service";
 import { RouteDisplayService } from "./RouteDisplayService";
-import { WorldController, WorldViewProps, WorldEvent, pickTier, tiersOf } from "../world";
+import { WorldController, WorldViewProps, WorldEvent, WorldLoad, pickTier, tiersOf } from "../world";
 import { WorldTier } from "../../routes/base/api/types";
 import { ActivityUpdate, CurrentActivityData } from "../../activities/ride/types";
 import { SatelliteViewEvent, StreetViewEvent, SvFallbackCause, SvViewState } from "./types";
@@ -52,7 +52,8 @@ const SV_FALLBACK_HOLD = 1500
  * rationale. Overridable via the `SAT_START_TIMEOUT` user setting.
  */
 const SAT_START_TIMEOUT = 15000
-const WORLD_START_TIMEOUT = 30000
+// preparing the scenery takes ~15 s on a good computer; the overlay says after 20 s that it takes longer
+const WORLD_START_TIMEOUT = 90000
 
 /**
  * Service for managing GPX-based route ride display with multiple view modes.
@@ -76,6 +77,8 @@ const WORLD_START_TIMEOUT = 30000
 export class GpxDisplayService extends RouteDisplayService {
 
     protected mapLoaded:boolean = false
+    /** progress of the world while the ride starts */
+    protected worldLoad: WorldLoad | undefined
     protected mapError:string
     protected svObserver: Observer;
     protected mapObserver: Observer;
@@ -445,6 +448,13 @@ export class GpxDisplayService extends RouteDisplayService {
             return { kind, label, state: map[props.viewState] ?? 'loading' }
         }
 
+        if (kind==='world') {
+            const state: StartContentInfo['state'] = this.worldError ? 'failed' : (this.isStartRideCompleted() ? 'ready' : 'loading')
+            const load = this.worldLoad
+            return { kind, label: '3D World', state,
+                ...(load && state==='loading' ? { progress: { worldPhase: load.phase, worldPercent: load.percent, worldSlow: load.slow } } : {}) }
+        }
+
         if (props.mapStateError)
             return { kind, label, state:'failed' }
 
@@ -452,6 +462,8 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     protected getContentKind(): StartContentInfo['kind'] {
+        if (this.isWorldRide())
+            return 'world'
         if (this.svFlowActive)
             return 'streetview'
         const rideView = this.getRideView()
@@ -1004,6 +1016,12 @@ export class GpxDisplayService extends RouteDisplayService {
         return this.worldObserver
     }
 
+    /** how far ahead of the start position the content must be there before the ride starts (m) */
+    protected getWorldStartAhead(): number | undefined {
+        const v = Number(this.getUserSettings().get('ride.world.startAhead', undefined))
+        return Number.isFinite(v) && v > 0 ? v : undefined
+    }
+
     protected getWorldWantedTier(): WorldTier {
         return this.getUserSettings().get('ride.world.quality', 'high') as WorldTier
     }
@@ -1033,7 +1051,12 @@ export class GpxDisplayService extends RouteDisplayService {
             wantedTier: quality,
             qualitySetting: quality,
             start: this.position?.routeDistance ?? this.startSettings?.startPos ?? 0,
+            startAhead: this.getWorldStartAhead(),
             emit: (cmd) => this.getWorldObserver().emit('command', cmd),
+            onProgress: (load) => {
+                this.worldLoad = load
+                this.emit('state-update')
+            },
             onReady: () => {
                 this.mapLoaded = true
                 this.clearWorldStartTimeout()

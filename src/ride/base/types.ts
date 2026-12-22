@@ -51,11 +51,11 @@ export type StartDeviceState = 'starting' | 'reconnecting' | 'uploading' | 'star
 
 /** Describes the content row (video, map, satellite, street view) of the start overlay */
 export type StartContentInfo = {
-    kind: 'video' | 'map' | 'satellite' | 'streetview'
+    kind: 'video' | 'map' | 'satellite' | 'streetview' | 'world'
     label: string
     state: 'waiting' | 'loading' | 'ready' | 'unavailable' | 'failed'
     /** AVI conversion only */
-    progress?: { convertPct?: number, convertSeconds?: number }
+    progress?: { convertPct?: number, convertSeconds?: number, worldPhase?: 'loading' | 'preparing', worldPercent?: number, worldSlow?: boolean }
 }
 
 /** Details for the helper line of the 'ready' phase */

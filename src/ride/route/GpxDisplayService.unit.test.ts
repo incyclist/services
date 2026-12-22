@@ -2006,6 +2006,15 @@ describe('GpxDisplayService', () => {
             expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
         })
 
+        test('start overlay: content row of a world shows phase and percent, then failed on an error', () => {
+            setup()
+            ;(service as any).worldLoad = { phase: 'preparing', percent: 40, slow: false }
+            expect(service.getStartContentInfo()).toMatchObject({ kind: 'world', label: '3D World', state: 'loading',
+                progress: { worldPhase: 'preparing', worldPercent: 40, worldSlow: false } })
+            ;(service as any).setWorldError('hash-mismatch', 'x')
+            expect(service.getStartContentInfo()).toMatchObject({ kind: 'world', state: 'failed' })
+        })
+
         test('pause and resume go to the controller', () => {
             setup()
             const c = fakeController()

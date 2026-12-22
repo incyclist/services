@@ -28,6 +28,10 @@ export type WorldEvent =
     { type: 'mounted' } |
     { type: 'initialized' } |
     /** `bytes` includes the textures the chunk pulled in */
+    /** the files of a chunk (chunk and textures) are here; the chunk is not yet prepared for drawing */
+    { type: 'fetched', id: string, bytes: number } |
+    /** first frame with the scenery visible: includes the upload of the textures and geometry to the GPU */
+    { type: 'firstFrame', ms: number } |
     { type: 'loaded', id: string, bytes: number, ms: number, readMs?: number, textureMs?: number, parseMs?: number } |
     { type: 'failed', id: string, error: string } |
     { type: 'freed', id: string } |
@@ -48,4 +52,14 @@ export type WorldViewProps = {
     attribution?: Array<string>
     /** set when the world cannot be shown; the host shows it instead of the view */
     error?: { code: string, message?: string }
+}
+
+/** what the start overlay shows while the world is made ready */
+export type WorldLoad = {
+    /** `loading`: getting the files, `preparing`: decoding and building the scenery */
+    phase: 'loading' | 'preparing'
+    /** 0..100, per phase, never goes backwards */
+    percent: number
+    /** preparing takes long */
+    slow: boolean
 }

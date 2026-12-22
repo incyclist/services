@@ -1,5 +1,5 @@
 import type { WorldDescription } from "../../routes/base/api/types"
-import { WorldCommand, WorldEvent, WORLD_PROTOCOL } from "./contract"
+import { WorldCommand, WorldEvent, WorldLoad, WORLD_PROTOCOL } from "./contract"
 import { checkRouteHash, decodeRideLine, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from "./orw"
 import { readPackageFile } from "./package"
 import { WorldPlan } from "./plan/WorldPlan"
@@ -8,6 +8,8 @@ import { WorldSyncHelper } from "./WorldSyncHelper"
 const EYE_HEIGHT = 1.4
 const STATS_LOG_INTERVAL = 60000
 const COVERAGE_TOLERANCE = 10
+/** preparing the start takes this long: the overlay says that the computer needs longer */
+export const SLOW_PREPARING_MS = 20000
 
 export type WorldControllerProps = {
     world: WorldDescription
@@ -22,6 +24,10 @@ export type WorldControllerProps = {
     onReady: () => void
     onError: (code: string, message?: string) => void
     onWarning: (text: string, data?: any) => void
+    /** progress of the start (changes of the whole percent only) */
+    onProgress?: (load: WorldLoad) => void
+    /** how far ahead of the start position the content must be there (m) */
+    startAhead?: number
     logEvent: (event: object) => void
     readFile?: (url: string) => Promise<ArrayBuffer>
     now?: () => number
@@ -126,6 +132,8 @@ export class WorldController {
         try {
             switch (ev.type) {
                 case 'mounted': return this.onMounted()
+                case 'fetched': return this.onFetched(ev.id)
+                case 'firstFrame': return this.log('world first frame', { ms: Math.round(ev.ms) })
                 case 'loaded': return this.onLoaded(ev)
                 case 'failed': return this.onFailed(ev.id, ev.error)
                 case 'freed': return this.plan?.onFreed(ev.id)
@@ -173,6 +181,8 @@ export class WorldController {
         this.disposed = true
         if (this.retryTimer)
             clearTimeout(this.retryTimer)
+        if (this.slowTimer)
+            clearTimeout(this.slowTimer)
 
         if (this.index) {
             const n = this.total.n
@@ -198,7 +208,7 @@ export class WorldController {
     protected startView() {
         if (this.retryTimer)
             clearTimeout(this.retryTimer)
-        this.plan = new WorldPlan(this.index, this.chosenTier, { now: this.now })
+        this.plan = new WorldPlan(this.index, this.chosenTier, { now: this.now, startAhead: this.props.startAhead })
         this.viewStarted = true
         this.visibleSent = false
         this.lastLimit = undefined
@@ -214,6 +224,40 @@ export class WorldController {
         this.pump()
     }
 
+    protected onFetched(id: string) {
+        this.plan?.onFetched(id)
+        this.reportProgress()
+    }
+
+    protected lastLoad: WorldLoad | undefined
+    protected tsPreparing: number | undefined
+    protected slowTimer: ReturnType<typeof setTimeout> | undefined
+
+    /** phase and percent for the start overlay: loading until all files of the start are here, then preparing */
+    protected reportProgress() {
+        if (!this.plan || this.ready || !this.props.onProgress)
+            return
+        const { fetched, prepared, total } = this.plan.loadProgress(this.startDistance)
+        const allFetched = total > 0 && fetched >= total
+        const phase: WorldLoad['phase'] = allFetched ? 'preparing' : 'loading'
+        if (allFetched && this.tsPreparing === undefined) {
+            this.tsPreparing = this.now()
+            this.slowTimer = setTimeout(() => this.reportProgress(), SLOW_PREPARING_MS + 50)
+        }
+
+        let percent = Math.floor(100 * (phase === 'loading' ? fetched : prepared) / Math.max(total, 1))
+        percent = Math.min(99, percent)    // 100 is `ready`
+        const prev = this.lastLoad
+        if (prev && prev.phase === phase)
+            percent = Math.max(percent, prev.percent)
+        const slow = this.tsPreparing !== undefined && this.now() - this.tsPreparing >= SLOW_PREPARING_MS
+
+        if (prev && prev.phase === phase && prev.percent === percent && prev.slow === slow)
+            return
+        this.lastLoad = { phase, percent, slow }
+        this.props.onProgress(this.lastLoad)
+    }
+
     protected onLoaded(ev: { id: string, bytes: number, ms?: number, readMs?: number, textureMs?: number, parseMs?: number }) {
         this.bytesLoaded += ev.bytes ?? 0
         this.chunksLoaded++
@@ -224,6 +268,7 @@ export class WorldController {
         this.timing.parseMs += ev.parseMs ?? 0
         this.plan?.onLoaded(ev.id)
         this.pump()
+        this.reportProgress()
     }
 
     protected onFailed(id: string, error: string) {
@@ -279,6 +324,8 @@ export class WorldController {
 
         if (!this.ready && this.plan.isStartReady(this.startDistance)) {
             this.ready = true
+            if (this.slowTimer)
+                clearTimeout(this.slowTimer)
             this.log('world ready', { tier: this.chosenTier, source: this.source, timeToReadyMs: this.now() - this.tsStart, worldBytesLoaded: this.bytesLoaded,
                 chunksLoaded: this.chunksLoaded, ...this.timing })
         }

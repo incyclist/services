@@ -118,4 +118,25 @@ describe('WorldPlan', () => {
             expect(p.limit(50)).toBe(50)
         })
     })
+
+    describe('start threshold and progress', () => {
+        test('the start waits for 300 m ahead by default, the setting changes it', () => {
+            const a = new WorldPlan(index(chunks), 'high', { now: () => t })
+            const b = new WorldPlan(index(chunks), 'high', { now: () => t, startAhead: 1200 })
+            ;[a, b].forEach(p => ['n0', 'n1', 'f0'].forEach(id => p.onLoaded(id)))
+            expect(a.isStartReady(0)).toBe(true)        // needs n0 (0-500) only
+            expect(b.isStartReady(0)).toBe(false)       // needs up to 1200: n2 too
+        })
+
+        test('progress by file size: fetched before prepared', () => {
+            const sized = [{ ...near(0), bytes: 100 }, { ...near(1), bytes: 100 }, { ...far('f0', 0, 5000), bytes: 800 }]
+            const p = new WorldPlan(index(sized), 'high', { now: () => t, startAhead: 700 })
+            expect(p.loadProgress(0)).toEqual({ total: 1000, fetched: 0, prepared: 0 })
+            p.onFetched('f0')
+            p.onFetched('n0')
+            expect(p.loadProgress(0)).toEqual({ total: 1000, fetched: 900, prepared: 0 })
+            p.onLoaded('f0')
+            expect(p.loadProgress(0).prepared).toBe(800)
+        })
+    })
 })

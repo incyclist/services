@@ -95,4 +95,39 @@ describe('WorldController', () => {
             c.onEvent({ type: 'failed', id: 'n0', error: 'x' })
         expect(onError).toHaveBeenCalledWith('chunk-failed', expect.stringContaining('n0'))
     })
+
+    test('progress: loading while files arrive, preparing when all are here, never backwards, slow after 20 s', async () => {
+        jest.useFakeTimers()
+        try {
+            let t = 0
+            const progress: Array<any> = []
+            cmds = []
+            const c = new WorldController({
+                world: { id: 'w', build: 1, baseUrl: 'file:///w/', tiers: { high: {} }, attribution: [] } as any,
+                routeHash: 'h', wantedTier: 'high', start: 0, emit: x => cmds.push(x), onReady: jest.fn(), onError: jest.fn(), onWarning: jest.fn(),
+                logEvent: jest.fn(), onProgress: p => progress.push(p), now: () => t,
+                readFile: async (url: string) => url.endsWith('world.json') ? enc(index()) : pathBin()
+            })
+            await c.prepare()
+            c.onEvent({ type: 'mounted' })
+            const loads = () => cmds.filter(x => x.type === 'load') as any[]
+            const first = loads()
+            first.forEach(l => c.onEvent({ type: 'fetched', id: l.id, bytes: 1 }))
+            expect(progress.at(-1)?.phase).toBe('loading')
+
+            // everything is fetched, nothing prepared yet
+            ;['n0', 'f0'].forEach(id => c.onEvent({ type: 'fetched', id, bytes: 1 }))
+            expect(progress.at(-1)).toMatchObject({ phase: 'preparing', slow: false })
+
+            t = 21000
+            jest.advanceTimersByTime(21000)
+            expect(progress.at(-1)).toMatchObject({ phase: 'preparing', slow: true })
+            const pcts = progress.filter(p => p.phase === 'preparing').map(p => p.percent)
+            expect([...pcts].sort((a, b) => a - b)).toEqual(pcts)
+            c.dispose()
+        }
+        finally {
+            jest.useRealTimers()
+        }
+    })
 })

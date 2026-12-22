@@ -10,6 +10,9 @@ const RANGE_FREE_MARGIN = 50
 /** the view stops this far before the end of the loaded content */
 export const LIMIT_MARGIN = 15
 
+/** the start waits for the content this far ahead of the start position (m) */
+export const START_AHEAD = 300
+
 const CONCURRENCY = 3
 const MAX_ATTEMPTS = 3
 const BACKOFF_MS = 500
@@ -37,7 +40,11 @@ export class WorldPlan {
     protected coverageEnd: number
     protected now: () => number
 
-    constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number } = {}) {
+    protected fetched = new Set<string>()
+    protected startAhead: number
+
+    constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number, startAhead?: number } = {}) {
+        this.startAhead = opts.startAhead ?? START_AHEAD
         const chunks = index.tiers[tier]?.chunks ?? []
         const nears = chunks.filter(c => c.kind === 'near').sort((a, b) => a.from - b.from)
         this.near = nears.filter(c => !c.load?.length)
@@ -108,7 +115,13 @@ export class WorldPlan {
         return cmds
     }
 
+    /** the files of the chunk are there (before it is prepared) */
+    onFetched(id: string) {
+        this.fetched.add(id)
+    }
+
     onLoaded(id: string) {
+        this.fetched.add(id)
         this.states.set(id, { status: 'loaded', attempts: 0 })
     }
 
@@ -143,7 +156,7 @@ export class WorldPlan {
     /** what is needed to start at s: near chunks from -100 to +1000, those with load ranges containing s, the far tile of s */
     protected startNeeds(s: number): Array<OrwChunk> {
         return [
-            ...this.near.filter(c => overlaps(c, s - 100, s + 1000)),
+            ...this.near.filter(c => overlaps(c, s - 100, s + this.startAhead)),
             ...this.ranged.filter(c => this.inRanges(c, s, 0, 0)),
             ...this.far.filter(c => overlaps(c, s, s)).slice(0, 1)
         ]
@@ -152,6 +165,20 @@ export class WorldPlan {
     /** everything that is needed to start at s is there */
     isStartReady(s: number): boolean {
         return this.startNeeds(s).every(c => this.isLoaded(c))
+    }
+
+    /**
+     * Progress of what the start needs, weighted by file size: bytes that arrived, bytes that are prepared.
+     * Far tiles are much bigger than near chunks, so counting files would jump.
+     */
+    loadProgress(s: number): { fetched: number, prepared: number, total: number } {
+        const need = this.startNeeds(s)
+        const w = (c: OrwChunk) => Math.max(c.bytes ?? 0, 1)
+        return {
+            total: need.reduce((a, c) => a + w(c), 0),
+            fetched: need.filter(c => this.fetched.has(c.id)).reduce((a, c) => a + w(c), 0),
+            prepared: need.filter(c => this.isLoaded(c)).reduce((a, c) => a + w(c), 0)
+        }
     }
 
     progress(s: number): { loaded: number, total: number } {
