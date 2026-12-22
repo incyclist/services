@@ -28,7 +28,7 @@ export type WorldEvent =
     { type: 'mounted' } |
     { type: 'initialized' } |
     /** `bytes` includes the textures the chunk pulled in */
-    { type: 'loaded', id: string, bytes: number, ms: number } |
+    { type: 'loaded', id: string, bytes: number, ms: number, readMs?: number, textureMs?: number, parseMs?: number } |
     { type: 'failed', id: string, error: string } |
     { type: 'freed', id: string } |
     { type: 'playback', routeDistance: number, speed: number, ts?: number } |

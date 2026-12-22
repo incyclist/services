@@ -49,6 +49,8 @@ export class WorldController {
 
     protected readonly tsStart: number
     protected bytesLoaded = 0
+    protected chunksLoaded = 0
+    protected timing = { chunkMs: 0, readMs: 0, textureMs: 0, parseMs: 0 }
     protected waitingCount = 0
     protected waitingMs = 0
     protected startDistance: number
@@ -124,7 +126,7 @@ export class WorldController {
         try {
             switch (ev.type) {
                 case 'mounted': return this.onMounted()
-                case 'loaded': return this.onLoaded(ev.id, ev.bytes)
+                case 'loaded': return this.onLoaded(ev)
                 case 'failed': return this.onFailed(ev.id, ev.error)
                 case 'freed': return this.plan?.onFreed(ev.id)
                 case 'playback': return this.onPlayback(ev.routeDistance)
@@ -212,9 +214,15 @@ export class WorldController {
         this.pump()
     }
 
-    protected onLoaded(id: string, bytes: number) {
-        this.bytesLoaded += bytes ?? 0
-        this.plan?.onLoaded(id)
+    protected onLoaded(ev: { id: string, bytes: number, ms?: number, readMs?: number, textureMs?: number, parseMs?: number }) {
+        this.bytesLoaded += ev.bytes ?? 0
+        this.chunksLoaded++
+        // sums over all chunks; up to 3 chunks load at the same time, so they exceed the wall clock time
+        this.timing.chunkMs += ev.ms ?? 0
+        this.timing.readMs += ev.readMs ?? 0
+        this.timing.textureMs += ev.textureMs ?? 0
+        this.timing.parseMs += ev.parseMs ?? 0
+        this.plan?.onLoaded(ev.id)
         this.pump()
     }
 
@@ -271,7 +279,8 @@ export class WorldController {
 
         if (!this.ready && this.plan.isStartReady(this.startDistance)) {
             this.ready = true
-            this.log('world ready', { tier: this.chosenTier, source: this.source, timeToReadyMs: this.now() - this.tsStart, worldBytesLoaded: this.bytesLoaded })
+            this.log('world ready', { tier: this.chosenTier, source: this.source, timeToReadyMs: this.now() - this.tsStart, worldBytesLoaded: this.bytesLoaded,
+                chunksLoaded: this.chunksLoaded, ...this.timing })
         }
         if (this.ready && !this.visibleSent) {
             this.visibleSent = true
