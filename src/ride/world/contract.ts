@@ -62,6 +62,8 @@ export type WorldViewProps = {
     showStats?: boolean
     /** false: the renderer keeps the pixel ratio of the tier (user setting `ride.world.governor`, for testing) */
     governor?: boolean
+    /** changes when the host has to re-create the view (graphics context lost) */
+    viewKey?: number
     /** set when the world cannot be shown; the host shows it instead of the view */
     error?: { code: string, message?: string }
 }

@@ -25,6 +25,8 @@ export interface GPXStartOverlayProps extends StartOverlayProps {
     mapType: RideMapType,
     mapState: RideMapState,
     mapStateError?: string,
+    /** the start can be tried again (3D worlds: after a timeout) */
+    mapStateRetry?: boolean,
     /** Only populated when this start began with rideView==='sv'. */
     viewState?: SvViewState,
     /** Only set when viewState==='unavailable'. */

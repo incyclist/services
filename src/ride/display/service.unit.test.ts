@@ -776,6 +776,31 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('onRideFailed', () => {
+        let service: any
+        let stopRide: jest.SpyInstance
+
+        beforeEach(() => {
+            service = new RideDisplayService()
+            stopRide = jest.spyOn(service, 'stopRide').mockImplementation(async () => { service.state = 'Finished' })
+            jest.spyOn(service, 'logEvent').mockImplementation(() => undefined)
+        })
+        afterEach(() => { jest.restoreAllMocks() })
+
+        test('an active ride is stopped as usual and the reason is part of the finished state', () => {
+            service.state = 'Active'
+            service.onRideFailed('The 3D world cannot be loaded any further. Your ride so far has been saved.')
+            expect(stopRide).toHaveBeenCalledTimes(1)
+            expect(service.getDisplayProperties()).toEqual({ state: 'Finished', endReason: 'The 3D world cannot be loaded any further. Your ride so far has been saved.' })
+        })
+
+        test('a ride that is not running is left alone', () => {
+            service.state = 'Starting'
+            service.onRideFailed('x')
+            expect(stopRide).not.toHaveBeenCalled()
+        })
+    })
+
     describe('discardSimulatedRide', () => {
         let service: any
         let calls: string[]

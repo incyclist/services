@@ -1,4 +1,7 @@
-import type { OrwChunk, OrwIndex, WorldTier } from "../orw/types"
+import type { OrwChunk, OrwIndex, WorldTier } from '../orw/types'
+import type { PlanCommand, PlanState } from './types'
+
+export type { PlanCommand } from './types'
 
 const AHEAD: Record<WorldTier, number> = { high: 1500, mid: 1000, low: 700 }
 const BEHIND = 300
@@ -16,13 +19,9 @@ export const START_AHEAD = 300
 const CONCURRENCY = 3
 const MAX_ATTEMPTS = 3
 const BACKOFF_MS = 500
-
-export type PlanCommand =
-    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far', ranges?: Array<[number, number]> } |
-    { type: 'free', id: string }
-
-/** `loading`: files are being fetched (limited), `fetched`: files are here, the view prepares the chunk */
-type State = { status: 'loading' | 'fetched' | 'loaded' | 'retry', attempts: number, retryAt?: number }
+/** after the first attempts the gaps grow: 5 s, 10 s, ... up to this limit */
+const LONG_BACKOFF_MS = 5000
+const MAX_BACKOFF_MS = 30000
 
 const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.from <= to
 
@@ -36,8 +35,7 @@ export class WorldPlan {
     /** near chunks with their own load ranges */
     protected ranged: Array<OrwChunk>
     protected far: Array<OrwChunk>
-    protected states = new Map<string, State>()
-    protected gaveUp = new Set<string>()
+    protected states = new Map<string, PlanState>()
     protected coverageEnd: number
     protected now: () => number
 
@@ -99,7 +97,6 @@ export class WorldPlan {
         let inFlight = [...this.states.values()].filter(st => st.status === 'loading').length
         const t = this.now()
         const todo = wanted
-            .filter(c => !this.gaveUp.has(c.id))
             .filter(c => {
                 const st = this.states.get(c.id)
                 return !st || (st.status === 'retry' && (st.retryAt ?? 0) <= t)
@@ -130,16 +127,18 @@ export class WorldPlan {
         this.states.set(id, { status: 'loaded', attempts: 0 })
     }
 
-    /** @returns true when the chunk is given up (no more retries) */
+    /**
+     * A chunk is never given up: the retries go on with growing gaps.
+     *
+     * @returns true the first time all quick attempts are used up (the rider is told once)
+     */
     onFailed(id: string): boolean {
         const attempts = (this.states.get(id)?.attempts ?? 0) + 1
-        if (attempts >= MAX_ATTEMPTS) {
-            this.states.delete(id)
-            this.gaveUp.add(id)
-            return true
-        }
-        this.states.set(id, { status: 'retry', attempts, retryAt: this.now() + BACKOFF_MS * attempts })
-        return false
+        const gap = attempts < MAX_ATTEMPTS
+            ? BACKOFF_MS * attempts
+            : Math.min(MAX_BACKOFF_MS, LONG_BACKOFF_MS * (attempts - MAX_ATTEMPTS + 1))
+        this.states.set(id, { status: 'retry', attempts, retryAt: this.now() + gap })
+        return attempts === MAX_ATTEMPTS
     }
 
     onFreed(id: string) {
@@ -209,8 +208,8 @@ export class WorldPlan {
         return end >= this.coverageEnd ? this.coverageEnd : Math.max(s, end - LIMIT_MARGIN)
     }
 
-    /** chunks that could not be loaded after all attempts */
+    /** chunks that could not be loaded in the quick attempts and are still being retried */
     failedChunks(): Array<string> {
-        return [...this.gaveUp]
+        return [...this.states.entries()].filter(([, st]) => st.status === 'retry' && st.attempts >= MAX_ATTEMPTS).map(([id]) => id)
     }
 }

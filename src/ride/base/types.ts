@@ -252,6 +252,8 @@ export interface CurrentRideDisplayProps extends IRideModeServiceDisplayProps {
     /** set once per ride, when the activity could not be saved because the storage is full - the ride goes on, but
      *  the rider should free up space. Cleared after being read. */
     autosaveNotice?: {ts: number}
+    /** why the ride was ended by the app (e.g. the 3D world cannot be shown any more); the ride is saved */
+    endReason?: string
 
 }
 

@@ -96,13 +96,87 @@ describe('WorldController', () => {
         expect(onError).toHaveBeenCalledWith('out-of-coverage', expect.any(String))
     })
 
-    test('a chunk that keeps failing gives up with an error', async () => {
+    test('start: a chunk that keeps failing is an error of the start', async () => {
         const c = create()
         await c.prepare()
         c.onEvent({ type: 'mounted' })
         for (let i = 0; i < 3; i++)
             c.onEvent({ type: 'failed', id: 'n0', error: 'x' })
         expect(onError).toHaveBeenCalledWith('chunk-failed', expect.stringContaining('n0'))
+    })
+
+    describe('while riding', () => {
+        const ride = async (props: object = {}) => {
+            jest.useFakeTimers()
+            const c = create()
+            ;(c as any).props.onReload = (props as any).onReload
+            await c.prepare()
+            c.onEvent({ type: 'mounted' })
+            answer(c)
+            expect(onReady).toHaveBeenCalled()
+            return c
+        }
+        afterEach(() => { jest.useRealTimers() })
+
+        test('a part that cannot be loaded: one notice, the retries go on, the ride goes on', async () => {
+            const c = await ride()
+            for (let i = 0; i < 5; i++)
+                c.onEvent({ type: 'failed', id: 'n20', error: 'x' })
+            expect(onWarning).toHaveBeenCalledTimes(1)
+            expect(onWarning).toHaveBeenCalledWith('Part of the 3D world could not be loaded – retrying.')
+            expect(onError).not.toHaveBeenCalled()
+            c.dispose()
+        })
+
+        test('waiting is not announced; the ride ends when the view waits 60 s at a missing part', async () => {
+            const c = await ride()
+            c.onEvent({ type: 'waiting', routeDistance: 10000 })
+            for (let i = 0; i < 3; i++)
+                c.onEvent({ type: 'failed', id: 'n20', error: 'x' })
+            onWarning.mockClear()
+            jest.advanceTimersByTime(59000)
+            expect(onError).not.toHaveBeenCalled()
+            jest.advanceTimersByTime(1500)
+            expect(onError).toHaveBeenCalledWith('chunk-failed', expect.any(String))
+            expect(onWarning).not.toHaveBeenCalled()
+            c.dispose()
+        })
+
+        test('the view waits only briefly: no ending when the part arrives', async () => {
+            const c = await ride()
+            c.onEvent({ type: 'waiting', routeDistance: 10000 })
+            for (let i = 0; i < 3; i++)
+                c.onEvent({ type: 'failed', id: 'n20', error: 'x' })
+            c.onEvent({ type: 'resumed', routeDistance: 10000, waitingMs: 3000 })
+            jest.advanceTimersByTime(120000)
+            expect(onError).not.toHaveBeenCalled()
+            c.dispose()
+        })
+
+        test('context lost: the view is re-created once, the second time ends the ride', async () => {
+            const onReload = jest.fn()
+            const c = await ride({ onReload })
+            cmds = []
+            c.onEvent({ type: 'error', code: 'context-lost', message: 'lost' } as any)
+            expect(onWarning).toHaveBeenCalledWith('Reloading the 3D world ...')
+            expect(onReload).toHaveBeenCalledTimes(1)
+            expect(onError).not.toHaveBeenCalled()
+
+            c.onEvent({ type: 'mounted' })
+            expect(cmds[0]).toMatchObject({ type: 'init' })
+
+            c.onEvent({ type: 'error', code: 'context-lost', message: 'again' } as any)
+            expect(onReload).toHaveBeenCalledTimes(1)
+            expect(onError).toHaveBeenCalledWith('context-lost', 'again')
+            c.dispose()
+        })
+
+        test('other renderer errors end the ride', async () => {
+            const c = await ride({ onReload: jest.fn() })
+            c.onEvent({ type: 'error', code: 'renderer-error', message: 'x' } as any)
+            expect(onError).toHaveBeenCalledWith('renderer-error', 'x')
+            c.dispose()
+        })
     })
 
     test('progress: loading while files arrive, preparing when all are here, never backwards, slow after 20 s', async () => {

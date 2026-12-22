@@ -176,23 +176,45 @@ describe('WorldDisplayService', () => {
             expect((service as any).getRideView()).toBe('world')
             expect((service as any).getWorldViewProps().world.error).toBeUndefined()   // reported by the start overlay only
             expect(service.isStartRideCompleted()).toBe(false)
-            expect(service.getStartOverlayProps().mapStateError).toBe('Your computer does not support the 3D graphics that this world needs.')
+            expect(service.getStartOverlayProps().mapStateError).toBe('Your computer cannot show 3D worlds.')
+            expect(service.getStartOverlayProps().mapStateRetry).toBeUndefined()
         })
 
-        test('error while riding: the ride goes on, no start failure', () => {
+        test('start timeout offers Try again, which prepares the world again', () => {
+            setup()
+            ;(service as any).setWorldError('start-timeout', 'slow')
+            expect(service.getStartOverlayProps()).toMatchObject({ mapStateError: expect.stringMatching(/took too long/), mapStateRetry: true })
+            const before = (service as any).worldController
+            const viewKey = (service as any).getWorldViewProps().world.viewKey
+
+            service.start(true)
+
+            expect((service as any).worldController).not.toBe(before)
+            expect(service.getStartOverlayProps().mapStateError).toBeUndefined()
+            expect((service as any).getWorldViewProps().world.viewKey).toBe(viewKey + 1)
+            ;(service as any).clearWorldStartTimeout()
+        })
+
+        test('error while riding: the ride ends and the rider is told why', () => {
+            setup()
+            ;(service as any).worldReady = true
+            ;(service as any).setWorldError('chunk-failed', 'gap')
+            expect(service.emit).toHaveBeenCalledWith('ride-failed', 'The 3D world cannot be loaded any further. Your ride so far has been saved.')
+            expect(service.getStartOverlayProps().mapStateError).toBeUndefined()
+        })
+
+        test('end of the world while riding is the end of the route', () => {
             setup()
             ;(service as any).worldReady = true
             ;(service as any).setWorldError('out-of-coverage', 'end')
-            expect(service.isStartRideCompleted()).toBe(true)
-            expect(service.getStartOverlayProps().mapStateError).toBeUndefined()
-            expect((service as any).getWorldViewProps().world.error).toBeDefined()
+            expect(service.emit).toHaveBeenCalledWith('route-completed')
+            expect(service.emit).not.toHaveBeenCalledWith('ride-failed', expect.anything())
         })
 
-        test('warning: one notice, read once, not repeated within 10 s', () => {
+        test('notice: read once', () => {
             setup()
-            ;(service as any).warnWorld('loading', { routeDistance: 10 })
-            ;(service as any).warnWorld('loading', { routeDistance: 12 })
-            expect((service as any).getWorldViewProps().worldNotice?.text).toBe('loading')
+            ;(service as any).warnWorld('Reloading the 3D world ...')
+            expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Reloading the 3D world ...')
             expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
         })
 

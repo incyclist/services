@@ -62,6 +62,8 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
     /** one-shot: set when the activity could not be stored, cleared after being read by getDisplayProperties() */
     protected autosaveNotice: {ts:number}|undefined
     protected simulated: boolean = false
+    /** set when the app ended the ride (e.g. the 3D world cannot be shown any more) */
+    protected endReason: string|undefined
 
     protected readonly onChangeState = this.setState.bind(this)
     protected startDeviceHandlers
@@ -113,6 +115,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
         await this.closePrevRide();
         this.simulated = false            
+        this.endReason = undefined
         this.observer = new Observer()
         this.controlDevicesReadyNotified = false
 
@@ -123,6 +126,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
             this.displayService.on('lap-completed',this.onLapCompleted.bind(this))
             this.displayService.on('route-completed',this.onRouteCompleted.bind(this))
+            this.displayService.on('ride-failed',this.onRideFailed.bind(this))
             this.hideAll = false
             
 
@@ -725,7 +729,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             const startOverlayProps = this.state==='Starting' ? this.getStartOverlayProps() : undefined
 
             if (this.state==='Finished') {
-                return {state:this.state}                
+                return {state:this.state, ...(this.endReason ? {endReason:this.endReason} : {})}
             }
             const isStarting = this.state==='Starting' || this.state==='Idle'
             const showDashboard = !!this.activity && !this.hideAll
@@ -1144,6 +1148,15 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
     onRouteUpdated( route: Route ) {
         this.getActivityRide().onRouteUpdate(route.points)
+    }
+
+    /** the ride mode cannot go on (e.g. the 3D world is gone): the ride ends as for a normal stop, the rider is told why */
+    protected onRideFailed(reason:string) {
+        if (this.state!=='Active' && this.state!=='Paused')
+            return
+        this.logEvent({ message:'ride ended by app', reason })
+        this.endReason = reason
+        this.stopRide().catch( err=>{ this.logError(err,'onRideFailed') })
     }
 
     protected onRouteCompleted() {

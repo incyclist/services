@@ -1,37 +1,18 @@
-import type { WorldDescription } from "../../routes/base/api/types"
-import { WorldCommand, WorldEvent, WorldLoad, WORLD_PROTOCOL } from "./contract"
-import { checkRouteHash, decodeRideLine, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from "./orw"
-import { readPackageFile } from "./package"
-import { WorldPlan } from "./plan/WorldPlan"
-import { WorldSyncHelper } from "./WorldSyncHelper"
+import { WorldEvent, WorldLoad, WORLD_PROTOCOL } from './contract'
+import { checkRouteHash, decodeRideLine, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from './orw'
+import { readPackageFile } from './package'
+import { WORLD_PART_FAILED_NOTICE, WORLD_RELOADING_NOTICE } from './errors'
+import { WorldPlan } from './plan/WorldPlan'
+import { WorldSyncHelper } from './WorldSyncHelper'
+import type { WorldControllerProps } from './types'
 
 const EYE_HEIGHT = 1.4
 const STATS_LOG_INTERVAL = 60000
 const COVERAGE_TOLERANCE = 10
 /** preparing the start takes this long: the overlay says that the computer needs longer */
 export const SLOW_PREPARING_MS = 20000
-
-export type WorldControllerProps = {
-    world: WorldDescription
-    routeId?: string
-    routeHash?: string
-    wantedTier: WorldTier
-    qualitySetting?: string
-    /** route distance the ride starts at */
-    start: number
-    emit: (cmd: WorldCommand) => void
-    /** the start is ready: the scenery is shown */
-    onReady: () => void
-    onError: (code: string, message?: string) => void
-    onWarning: (text: string, data?: any) => void
-    /** progress of the start (changes of the whole percent only) */
-    onProgress?: (load: WorldLoad) => void
-    /** how far ahead of the start position the content must be there (m) */
-    startAhead?: number
-    logEvent: (event: object) => void
-    readFile?: (url: string) => Promise<ArrayBuffer>
-    now?: () => number
-}
+/** the view waits this long for a part that cannot be loaded: then the ride ends */
+export const GAP_FATAL_MS = 60000
 
 /**
  * Runs the world of one ride: reads and checks the package, chooses the tier, plans the loading and keeps the
@@ -52,6 +33,10 @@ export class WorldController {
     protected lastLimit: number | undefined
     protected retryTimer: ReturnType<typeof setTimeout> | undefined
     protected disposed = false
+    protected waiting = false
+    protected partNoticeSent = false
+    protected reloaded = false
+    protected gapTimer: ReturnType<typeof setTimeout> | undefined
 
     protected readonly tsStart: number
     protected bytesLoaded = 0
@@ -144,7 +129,7 @@ export class WorldController {
                 case 'playback': return this.onPlayback(ev.routeDistance)
                 case 'waiting': return this.onWaiting(ev.routeDistance)
                 case 'resumed': return this.onResumed(ev.routeDistance, ev.waitingMs)
-                case 'error': return this.fail(ev.code, ev.message)
+                case 'error': return this.onViewError(ev.code, ev.message)
                 case 'stats': return this.onStats(ev)
                 case 'pixelRatio': return this.onPixelRatio(ev.ratio)
                 case 'hud': return
@@ -189,6 +174,7 @@ export class WorldController {
             clearTimeout(this.retryTimer)
         if (this.slowTimer)
             clearTimeout(this.slowTimer)
+        this.clearGapTimer()
 
         if (this.index) {
             const n = this.total.n
@@ -281,10 +267,50 @@ export class WorldController {
     }
 
     protected onFailed(id: string, error: string) {
-        const gaveUp = this.plan?.onFailed(id)
-        if (gaveUp)
-            this.fail('chunk-failed', `${id}: ${error}`)
+        const exhausted = this.plan?.onFailed(id)
+        if (exhausted) {
+            this.log('world warning', { reason: 'chunk-failed', chunk: id, error })
+            if (!this.ready)
+                this.fail('chunk-failed', `${id}: ${error}`)
+            else if (!this.partNoticeSent) {
+                this.partNoticeSent = true
+                this.props.onWarning(WORLD_PART_FAILED_NOTICE)
+            }
+            this.armGapTimer()
+        }
         this.pump()
+    }
+
+    /** the rider stands at a part that cannot be loaded: after `GAP_FATAL_MS` there is no way on */
+    protected armGapTimer() {
+        if (this.gapTimer || !this.waiting || !this.ready || !this.plan?.failedChunks().length)
+            return
+        this.gapTimer = setTimeout(() => {
+            this.gapTimer = undefined
+            this.fail('chunk-failed', `part still missing after ${GAP_FATAL_MS / 1000} s`)
+        }, GAP_FATAL_MS)
+    }
+
+    protected clearGapTimer() {
+        if (this.gapTimer) {
+            clearTimeout(this.gapTimer)
+            this.gapTimer = undefined
+        }
+    }
+
+    /** the view reports an error: the graphics context can be recovered once, everything else ends the world */
+    protected onViewError(code: string, message?: string) {
+        if (code !== 'context-lost' || !this.ready || this.reloaded || !this.props.onReload)
+            return this.fail(code, message)
+
+        this.reloaded = true
+        this.log('world warning', { reason: code, error: message })
+        this.props.onWarning(WORLD_RELOADING_NOTICE)
+        this.mounted = false
+        this.viewStarted = false
+        this.waiting = false
+        this.clearGapTimer()
+        this.props.onReload()
     }
 
     protected onPlayback(routeDistance: number) {
@@ -293,13 +319,18 @@ export class WorldController {
         this.pump()
     }
 
+    /** not an error: the view shows its waiting chip, there is no notice */
     protected onWaiting(routeDistance: number) {
         this.waitingCount++
-        this.props.onWarning('The 3D world is still loading, the view waits for scenery', { routeDistance })
+        this.waiting = true
+        this.armGapTimer()
+        this.log('world waiting started', { routeDistance: Math.round(routeDistance) })
     }
 
     protected onResumed(routeDistance: number, waitingMs: number) {
         this.waitingMs += waitingMs ?? 0
+        this.waiting = false
+        this.clearGapTimer()
         this.log('world waiting', { routeDistance: Math.round(routeDistance), waitingMs })
     }
 

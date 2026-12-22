@@ -58,7 +58,7 @@ describe('WorldPlan', () => {
         expect(freed).not.toContain('n9')
     })
 
-    test('a failed chunk is retried after a back-off, and given up after 3 attempts', () => {
+    test('a failed chunk is retried with growing gaps and never given up', () => {
         plan.update(0)
         plan.onLoaded('n1'); plan.onLoaded('n2')   // free slots for the retry
         expect(plan.onFailed('n0')).toBe(false)
@@ -69,9 +69,17 @@ describe('WorldPlan', () => {
         expect(plan.onFailed('n0')).toBe(false)
         t = 2000
         plan.update(0)
-        expect(plan.onFailed('n0')).toBe(true)
+        expect(plan.onFailed('n0')).toBe(true)          // reported once
         expect(plan.failedChunks()).toEqual(['n0'])
-        expect(plan.update(0).some(c => c.type === 'load' && c.id === 'n0')).toBe(false)
+        expect(plan.nextRetryIn()).toBe(5000)
+        t = 7000
+        expect(plan.update(0).some(c => c.type === 'load' && c.id === 'n0')).toBe(true)
+        expect(plan.onFailed('n0')).toBe(false)         // later failures do not report again
+        expect(plan.nextRetryIn()).toBe(10000)
+        t = 17000
+        expect(plan.update(0).some(c => c.type === 'load' && c.id === 'n0')).toBe(true)
+        plan.onLoaded('n0')
+        expect(plan.failedChunks()).toEqual([])
     })
 
     describe('chunks with load ranges', () => {

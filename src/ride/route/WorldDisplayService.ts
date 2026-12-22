@@ -12,8 +12,6 @@ import { FollowRouteDisplayService } from './FollowRouteDisplayService'
 const WORLD_START_TIMEOUT = 90000
 /** credits are shown this long after the ride has started (ms) */
 const WORLD_ATTRIBUTION_DELAY = 5000
-/** a warning for the rider is shown at most this often (ms) */
-const WORLD_NOTICE_INTERVAL = 10000
 
 /**
  * Ride on a virtual 3D world (a GPX route that has a world).
@@ -37,9 +35,10 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     protected worldStartTimeout: NodeJS.Timeout
     protected worldAttributionTimer: ReturnType<typeof setTimeout> | undefined
     protected riderSpeed: number = 0
+    /** changes when the view has to be re-created */
+    protected viewKey = 0
     /** warning for the rider, read (and cleared) by getWorldViewProps() */
     protected worldNotice: { text: string, ts: number }
-    protected tsWorldNotice: number = 0
 
     /**
      * Checks if a ride is a world ride: the toggle is on and the route has a world.
@@ -94,8 +93,30 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         return {
             mapType: this.getRideViewName(),
             mapState: this.worldReady ? 'Loaded' : 'Loading',
-            mapStateError: this.startError
+            mapStateError: this.startError,
+            // only a timeout can go away by itself (a slow disk or network): everything else would fail again
+            mapStateRetry: this.worldError?.code === 'start-timeout' ? true : undefined
         }
+    }
+
+    /** `Try again` after a start timeout: reads and loads the world again */
+    start(retry?: boolean): void {
+        if (retry && this.worldError && !this.worldReady)
+            this.resetWorld()
+        super.start()
+    }
+
+    protected resetWorld() {
+        this.clearWorldStartTimeout()
+        this.worldController?.dispose()
+        this.worldController = undefined
+        this.worldError = undefined
+        this.startError = undefined
+        this.worldLoad = undefined
+        this.viewKey++
+        this.startWorld()
+        this.armWorldStartTimeout()
+        this.emit('state-update')
     }
 
     getStartContentInfo(): StartContentInfo {
@@ -188,6 +209,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             },
             onError: (code, message) => this.setWorldError(code, message),
             onWarning: (text, data) => this.warnWorld(text, data),
+            onReload: () => { this.viewKey++; this.emit('state-update') },
             logEvent: (event) => this.logEvent(event as any)
         })
         this.worldController.prepare()
@@ -210,6 +232,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             build: world.build,
             formatVersion: world.formatVersion,
             baseUrl: world.baseUrl,
+            viewKey: this.viewKey,
             tier: this.worldController?.tier ?? this.pickWorldTier(),
             attribution: world.attribution,
             showStats: settings.get('ride.world.stats', false) === true,
@@ -251,29 +274,37 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         }, WORLD_ATTRIBUTION_DELAY)
     }
 
-    /** a warning on the ride page (not more often than every 10 s) */
+    /** a notice on the ride page (the controller sends each of them once per ride) */
     protected warnWorld(text: string, data?: any) {
-        if (this.msSince(this.tsWorldNotice) < WORLD_NOTICE_INTERVAL)
-            return
-        this.tsWorldNotice = this.now()
         this.worldNotice = { text, ts: this.now() }
         this.logEvent({ message: 'world warning', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, routeDistance: Math.round(data?.routeDistance ?? 0) })
         this.emit('state-update')
     }
 
     /**
-     * No fallback: while the ride starts, the start overlay shows the reason and the ride does not start.
-     * A running ride goes on and the view reports the error.
+     * No fallback in this build.
+     * - While the ride starts, the start overlay shows the reason and the ride does not start.
+     * - The end of the world is the end of the route.
+     * - Anything else ends the running ride, which is saved as for a normal stop.
      */
     protected setWorldError(code: string, message?: string) {
         if (this.worldError)
             return
-        const text = describeWorldError(code, message)
+        const phase = this.worldReady ? 'ride' : 'start'
+        const text = describeWorldError(code, message, phase)
         this.worldError = { code, message: text }
         this.clearWorldStartTimeout()
         if (!this.worldReady)
             this.startError = text
-        this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason: code, error: message })
+        this.logEvent({ message: 'world error', routeId: this.route?.description?.id, worldId: this.route?.details?.world?.id, reason: code, phase, error: message })
+
+        if (this.worldReady) {
+            if (code === 'out-of-coverage')
+                this.emit('route-completed')
+            else
+                this.emit('ride-failed', text)
+            return
+        }
         this.emit('state-update')
     }
 
