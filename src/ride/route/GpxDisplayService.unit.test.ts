@@ -2003,6 +2003,20 @@ describe('GpxDisplayService', () => {
             expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
         })
 
+        test('pause: the view is told to stop and gets no speed commands; resume places it again', () => {
+            setup()
+            const emit = jest.fn()
+            ;(service as any).worldObserver = { emit }
+            service.pause()
+            expect(emit).toHaveBeenCalledWith('command', { type: 'pause', paused: true })
+            ;(service as any).sendWorldCommand(100)
+            expect(emit).toHaveBeenCalledTimes(1)
+            service.resume()
+            expect(emit).toHaveBeenCalledWith('command', { type: 'pause', paused: false })
+            ;(service as any).sendWorldCommand(100)
+            expect(emit).toHaveBeenLastCalledWith('command', { type: 'seek', routeDistance: 100 })
+        })
+
         test('view loaded: start is completed', () => {
             setup()
             ;(service as any).onWorldViewEvent('Loaded')

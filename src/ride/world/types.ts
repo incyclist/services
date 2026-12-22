@@ -24,5 +24,6 @@ export type WorldPlayback = { routeDistance: number, speed: number, ts?: number 
 /** Commands the service sends to the view */
 export type WorldCommand =
     { type: 'seek', routeDistance: number } |
-    { type: 'speed', speed: number }
+    { type: 'speed', speed: number } |
+    { type: 'pause', paused: boolean }
 

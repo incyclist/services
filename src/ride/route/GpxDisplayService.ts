@@ -99,6 +99,7 @@ export class GpxDisplayService extends RouteDisplayService {
     protected worldError: { code: string, message?: string }
     protected worldStartTimeout: NodeJS.Timeout
     protected riderSpeed: number = 0
+    protected paused: boolean = false
     /** warning for the rider, read (and cleared) by getWorldViewProps() */
     protected worldNotice: { text: string, ts: number }
     protected tsWorldNotice: number = 0
@@ -1039,6 +1040,8 @@ export class GpxDisplayService extends RouteDisplayService {
     protected sendWorldCommand(routeDistance?: number) {
         if (routeDistance === undefined)
             return
+        if (this.paused)
+            return
         const cmd = this.worldSync.onRiderUpdate(routeDistance, this.riderSpeed)
         if (cmd)
             this.getWorldObserver().emit('command', cmd)
@@ -1106,6 +1109,23 @@ export class GpxDisplayService extends RouteDisplayService {
         if (this.worldStartTimeout) {
             clearTimeout(this.worldStartTimeout)
             this.worldStartTimeout = undefined
+        }
+    }
+
+    pause(): void {
+        super.pause()
+        this.paused = true
+        if (this.getRideView() === 'world')
+            this.getWorldObserver().emit('command', { type: 'pause', paused: true })
+    }
+
+    resume(): void {
+        super.resume()
+        this.paused = false
+        if (this.getRideView() === 'world') {
+            // the view may have drifted while paused: place it again with the next update
+            this.worldSync.reset()
+            this.getWorldObserver().emit('command', { type: 'pause', paused: false })
         }
     }
 
