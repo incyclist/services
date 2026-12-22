@@ -94,9 +94,18 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             mapType: this.getRideViewName(),
             mapState: this.worldReady ? 'Loaded' : 'Loading',
             mapStateError: this.startError,
-            // only a timeout can go away by itself (a slow disk or network): everything else would fail again
-            mapStateRetry: this.worldError?.code === 'start-timeout' ? true : undefined
+            mapStateRetry: this.canRetryStart() ? true : undefined
         }
+    }
+
+    protected isStreamed(): boolean {
+        return !this.route?.details?.world?.baseUrl?.startsWith('file://')
+    }
+
+    /** only what can go away by itself (a slow disk or network) is worth another try: everything else would fail again */
+    protected canRetryStart(): boolean {
+        const code = this.worldError?.code
+        return code === 'start-timeout' || (code === 'chunk-failed' && this.isStreamed())
     }
 
     /** `Try again` after a start timeout: reads and loads the world again */
@@ -291,7 +300,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         if (this.worldError)
             return
         const phase = this.worldReady ? 'ride' : 'start'
-        const text = describeWorldError(code, message, phase)
+        const text = describeWorldError(code, message, phase, this.isStreamed())
         this.worldError = { code, message: text }
         this.clearWorldStartTimeout()
         if (!this.worldReady)

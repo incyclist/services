@@ -15,6 +15,11 @@ describe('describeWorldError', () => {
         expect(describeWorldError('start-timeout')).toMatch(/took too long.*try again/i)
     })
 
+    test('a streamed world that cannot be loaded is a connection problem', () => {
+        expect(describeWorldError('chunk-failed', '', 'start', true)).toMatch(/internet connection/)
+        expect(describeWorldError('chunk-failed', '', 'start', false)).toMatch(/damaged/)
+    })
+
     test('reasons for a ride that has to end say that the ride was saved', () => {
         expect(describeWorldError('chunk-failed', '', 'ride')).toMatch(/cannot be loaded any further.*saved/)
         expect(describeWorldError('context-lost', '', 'ride')).toMatch(/stopped showing.*saved/)

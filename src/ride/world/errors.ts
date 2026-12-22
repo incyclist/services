@@ -7,17 +7,21 @@ export type WorldErrorPhase = 'start' | 'ride'
  * @param code the error code (see `contract.ts` and `orw`)
  * @param detail technical detail, only used to tell a missing file from an unreadable one
  * @param phase `start`: reason shown on the start overlay, `ride`: why a running ride had to end
+ * @param streamed the world is read from the internet (not from the disk): a missing part is then a connection problem
  */
-export const describeWorldError = (code: string, detail?: string, phase: WorldErrorPhase = 'start'): string => {
+export const describeWorldError = (code: string, detail?: string, phase: WorldErrorPhase = 'start', streamed = false): string => {
     if (phase === 'ride')
         return describeRideEnd(code)
 
     switch (code) {
         case 'format-version':
             return 'This 3D world needs a newer Incyclist version.'
+        case 'chunk-failed':
+            if (streamed)
+                return 'The 3D world could not be loaded. Please check your internet connection and try again.'
+            return 'The 3D world for this route is damaged. Please download it again.'
         case 'format':
         case 'hash-mismatch':
-        case 'chunk-failed':
             return 'The 3D world for this route is damaged. Please download it again.'
         case 'load-failed':
             return /ENOENT|not found|404/i.test(detail ?? '')
@@ -30,7 +34,7 @@ export const describeWorldError = (code: string, detail?: string, phase: WorldEr
         case 'start-timeout':
             return 'The 3D world took too long to load. Please try again.'
         default:
-            return 'The 3D world could not be shown.'
+            return 'The 3D world could not be shown. Please try again.'
     }
 }
 
