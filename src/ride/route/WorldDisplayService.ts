@@ -5,7 +5,7 @@ import { WorldTier } from '../../routes/base/api/types'
 import { RoutePoint } from '../../routes/base/types'
 import { CurrentRideDisplayProps, GpxDisplayProps, StartContentInfo } from '../base'
 import { describeWorldError } from '../world/errors'
-import { WorldController, WorldEvent, WorldLoad, WorldViewProps, pickTier, tiersOf } from '../world'
+import { WorldController, WorldEvent, WorldLoad, WorldViewProps } from '../world'
 import { FollowRouteDisplayService } from './FollowRouteDisplayService'
 
 /** the ride does not start if the world is not ready after this time (ms); overridable by the `WORLD_START_TIMEOUT` setting */
@@ -176,18 +176,10 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         return Number.isFinite(v) && v > 0 ? v : undefined
     }
 
-    protected getWorldWantedTier(): WorldTier {
-        return this.getUserSettings().get('ride.world.quality', 'high') as WorldTier
-    }
-
-    /** tier before the package is read: the one asked for, or the closest one the description lists */
-    protected pickWorldTier(): WorldTier {
-        try {
-            return pickTier(tiersOf(this.route.details.world.tiers), this.getWorldWantedTier())
-        }
-        catch {
-            return this.getWorldWantedTier()
-        }
+    /** `auto` (default): the tier follows the graphics adapter; `high`, `mid` or `low` force a tier */
+    protected getWorldWantedTier(): WorldTier | 'auto' {
+        const quality = this.getUserSettings().get('ride.world.quality', 'auto')
+        return quality === 'high' || quality === 'mid' || quality === 'low' ? quality : 'auto'
     }
 
     /** creates the controller that reads the package and plans the loading; it drives the view through the observer */
@@ -242,10 +234,9 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             formatVersion: world.formatVersion,
             baseUrl: world.baseUrl,
             viewKey: this.viewKey,
-            tier: this.worldController?.tier ?? this.pickWorldTier(),
+            tier: this.worldController?.tier ?? 'mid',
             attribution: world.attribution,
             showStats: settings.get('ride.world.stats', false) === true,
-            governor: settings.get('ride.world.governor', true) !== false,
             // while starting, the start overlay reports the error; the view only gets errors of a running ride
             error: this.worldReady ? this.worldError : undefined
         }

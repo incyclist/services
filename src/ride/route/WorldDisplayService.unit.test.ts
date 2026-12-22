@@ -144,15 +144,20 @@ describe('WorldDisplayService', () => {
 
         afterEach(() => { cleanupMocks(service) })
 
-        test('toggle on: world view; tier is the one of the package closest to the setting', () => {
+        test('toggle on: world view; the tier is the one of the controller', () => {
             setup()
             expect((service as any).getRideView()).toBe('world')
             expect((service as any).getWorldViewProps().world).toMatchObject({ baseUrl: world.baseUrl, tier: 'mid', formatVersion: '0.1' })
         })
 
-        test('setting low is honoured if the package has it', () => {
-            setup({ quality: 'low' })
-            expect((service as any).getWorldViewProps().world.tier).toBe('low')
+        test('quality setting: auto by default, a known tier is forced, anything else is auto', () => {
+            setup()
+            expect((service as any).getWorldWantedTier()).toBe('auto')
+            for (const [quality, expected] of [['low', 'low'], ['high', 'high'], ['mid', 'mid'], ['ultra', 'auto']]) {
+                cleanupMocks(service)
+                setup({ quality })
+                expect((service as any).getWorldWantedTier()).toBe(expected)
+            }
         })
 
         test('isWorldRoute: needs the toggle, hasWorld and a world block', () => {

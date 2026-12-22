@@ -7,7 +7,8 @@ export type WorldControllerProps = {
     world: WorldDescription
     routeId?: string
     routeHash?: string
-    wantedTier: WorldTier
+    /** the tier the rider asked for; `auto`: chosen from the graphics adapter once the view is mounted */
+    wantedTier: WorldTier | 'auto'
     qualitySetting?: string
     /** route distance the ride starts at */
     start: number

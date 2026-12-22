@@ -105,6 +105,61 @@ describe('WorldController', () => {
         expect(onError).toHaveBeenCalledWith('chunk-failed', expect.stringContaining('n0'))
     })
 
+    describe('tier', () => {
+        const GPU = {
+            discrete: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+            integrated: 'ANGLE (AMD, AMD Radeon(TM) Graphics (renoir, LLVM 15.0.7, DRM 3.49), OpenGL 4.6)',
+            old: 'ANGLE (Intel, Intel(R) HD Graphics 4000 Direct3D11 vs_5_0 ps_5_0, D3D11)',
+            software: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'
+        }
+        const withTiers = (tiers: string[], wantedTier: any, gpu: string) => {
+            cmds = []
+            onReady = jest.fn(); onError = jest.fn(); onWarning = jest.fn(); logEvent = jest.fn()
+            const idx: any = index()
+            idx.tiers = Object.fromEntries(tiers.map(t => [t, idx.tiers.high]))
+            const c = new WorldController({
+                world: { id: 'w', build: 1, baseUrl: 'file:///w/', tiers: {}, attribution: [] } as any,
+                routeHash: 'h', wantedTier, start: 0, emit: x => cmds.push(x), onReady, onError, onWarning, logEvent,
+                readFile: async (url: string) => url.endsWith('world.json') ? enc(idx) : pathBin()
+            })
+            return { c, mount: async () => { await c.prepare(); c.onEvent({ type: 'mounted', gpu }) } }
+        }
+        const initTier = () => (cmds.find(x => x.type === 'init') as any)?.tier
+
+        test.each([
+            ['discrete', 'high'], ['integrated', 'mid'], ['old', 'low']
+        ])('auto: %s GPU starts on %s', async (kind, tier) => {
+            const { mount } = withTiers(['high', 'mid', 'low'], 'auto', (GPU as any)[kind])
+            await mount()
+            expect(initTier()).toBe(tier)
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'world ride started', tier, gpuRenderer: (GPU as any)[kind] }))
+        })
+
+        test('auto: the package has no low tier: the closest one is used', async () => {
+            const { mount } = withTiers(['high', 'mid'], 'auto', GPU.old)
+            await mount()
+            expect(initTier()).toBe('mid')
+        })
+
+        test('a forced tier ignores the adapter', async () => {
+            const { mount } = withTiers(['high', 'mid', 'low'], 'low', GPU.discrete)
+            await mount()
+            expect(initTier()).toBe('low')
+        })
+
+        test('software rendering: no world on auto, but a forced tier is honoured', async () => {
+            const auto = withTiers(['high', 'mid', 'low'], 'auto', GPU.software)
+            await auto.mount()
+            expect(onError).toHaveBeenCalledWith('no-webgl2', expect.any(String))
+            expect(initTier()).toBeUndefined()
+
+            const forced = withTiers(['high', 'mid', 'low'], 'mid', GPU.software)
+            await forced.mount()
+            expect(onError).not.toHaveBeenCalled()
+            expect(initTier()).toBe('mid')
+        })
+    })
+
     describe('while riding', () => {
         const ride = async (props: object = {}) => {
             jest.useFakeTimers()

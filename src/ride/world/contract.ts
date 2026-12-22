@@ -1,4 +1,4 @@
-import type { OrwEnvironment, WorldTier } from "./orw/types"
+import type { OrwEnvironment, WorldTier } from './orw/types'
 
 /**
  * Contract between services (what and when) and a front end that renders the world (how and where).
@@ -20,12 +20,12 @@ export type WorldCommand =
     { type: 'speed', speed: number } |
     { type: 'pause', paused: boolean } |
     /** the scenery is only shown once services says so (nothing pops up while it is built) */
-    { type: 'visible', visible: boolean } |
-    { type: 'tier', tier: WorldTier }
+    { type: 'visible', visible: boolean }
 
 /** view -> services */
 export type WorldEvent =
-    { type: 'mounted' } |
+    /** `gpu`: name of the graphics adapter; services chooses the tier from it before the view is initialised */
+    { type: 'mounted', gpu?: string } |
     /** `gpu`: name of the graphics adapter as the browser reports it (to tell software rendering from a real GPU) */
     { type: 'initialized', gpu?: string } |
     /** `bytes` includes the textures the chunk pulled in */
@@ -43,8 +43,6 @@ export type WorldEvent =
     /** every 10 s; hitches are frames > 50 ms, stalls > 100 ms (while the scenery is shown and the ride runs); `withChunk` ones follow a chunk that was just added */
     { type: 'stats', fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number,
       pixelRatio?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number } |
-    /** the renderer changed the pixel ratio because the computer could not keep up (or can again) */
-    { type: 'pixelRatio', ratio: number } |
     /** once per second: live numbers for the stats display */
     { type: 'hud', fps: number, tier: string, pixelRatio: number, canvas: string, drawCalls: number, triangles: number, chunks: number,
       hitches: number, stalls: number, worstMs: number, hitchesWithChunk: number, routeDistance: number }
@@ -60,8 +58,6 @@ export type WorldViewProps = {
     attribution?: Array<string>
     /** show live fps, tier and stutter numbers on the view (user setting `ride.world.stats`, for testing) */
     showStats?: boolean
-    /** false: the renderer keeps the pixel ratio of the tier (user setting `ride.world.governor`, for testing) */
-    governor?: boolean
     /** changes when the host has to re-create the view (graphics context lost) */
     viewKey?: number
     /** set when the world cannot be shown; the host shows it instead of the view */

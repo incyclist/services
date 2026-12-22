@@ -1,6 +1,7 @@
 import { WorldEvent, WorldLoad, WORLD_PROTOCOL } from './contract'
 import { checkRouteHash, decodeRideLine, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from './orw'
 import { readPackageFile } from './package'
+import { classifyGpu, GpuClass } from './gpu'
 import { WORLD_PART_FAILED_NOTICE, WORLD_RELOADING_NOTICE } from './errors'
 import { WorldPlan } from './plan/WorldPlan'
 import { WorldSyncHelper } from './WorldSyncHelper'
@@ -48,7 +49,7 @@ export class WorldController {
     protected lastDistance: number
     protected acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
     protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
-    protected pixelRatioChanges = 0
+    protected gpuClass: GpuClass | undefined
     protected gpu: string | undefined
     protected lastDraw: { drawCalls?: number, triangles?: number } = {}
     protected tsLastStatsLog: number
@@ -64,16 +65,25 @@ export class WorldController {
     protected now: () => number
 
     get tier(): WorldTier {
-        if (this.index)
+        if (this.chosenTier)
             return this.chosenTier
+        const wanted = this.wantedTier()
         try {
-            return pickTier(tiersOf(this.props.world.tiers), this.props.wantedTier)
+            return pickTier(tiersOf((this.index ?? this.props.world).tiers), wanted)
         }
         catch {
-            return this.props.wantedTier
+            return wanted
         }
     }
     protected chosenTier: WorldTier
+
+    /** the asked-for tier; `auto` follows the class of the graphics adapter (not yet known: `mid`) */
+    protected wantedTier(): WorldTier {
+        const { wantedTier } = this.props
+        if (wantedTier !== 'auto')
+            return wantedTier
+        return this.gpuClass && this.gpuClass !== 'software' ? this.gpuClass : 'mid'
+    }
 
     get source(): 'download' | 'stream' {
         return this.props.world.baseUrl.startsWith('file://') ? 'download' : 'stream'
@@ -91,13 +101,8 @@ export class WorldController {
 
             this.index = readIndex(await read(world.baseUrl + 'world.json'))
             checkRouteHash(this.index, routeHash)
-            this.chosenTier = pickTier(tiersOf(this.index.tiers), this.props.wantedTier)
             this.rideLine = decodeRideLine(await read(world.baseUrl + this.index.path.url), this.index.path)
 
-            this.log('world ride started', {
-                worldBuild: world.build, formatVersion: this.index.formatVersion, tier: this.chosenTier,
-                source: this.source, qualitySetting: this.props.qualitySetting
-            })
             if (this.mounted)
                 this.startView()
         }
@@ -119,7 +124,7 @@ export class WorldController {
             return
         try {
             switch (ev.type) {
-                case 'mounted': return this.onMounted()
+                case 'mounted': return this.onMounted(ev.gpu)
                 case 'fetched': return this.onFetched(ev.id)
                 case 'firstFrame': return this.log('world first frame', { ms: Math.round(ev.ms) })
                 case 'initialized': this.gpu = ev.gpu; return
@@ -131,7 +136,6 @@ export class WorldController {
                 case 'resumed': return this.onResumed(ev.routeDistance, ev.waitingMs)
                 case 'error': return this.onViewError(ev.code, ev.message)
                 case 'stats': return this.onStats(ev)
-                case 'pixelRatio': return this.onPixelRatio(ev.ratio)
                 case 'hud': return
             }
         }
@@ -185,15 +189,21 @@ export class WorldController {
                 fpsAvg: n ? Math.round(this.total.fps / n) : undefined, frameP95Ms: n ? this.total.p95Max : undefined,
                 memMB: n ? Math.round(this.total.mem / n) : undefined,
                 hitches: this.total.hitches, stalls: this.total.stalls, worstFrameMs: this.total.worst, hitchesWithChunk: this.total.withChunk,
-                pixelRatioChanges: this.pixelRatioChanges, ...this.lastDraw
+                gpuRenderer: this.gpu, ...this.lastDraw
             })
         }
     }
 
     // ---- view events ----
 
-    protected onMounted() {
+    protected onMounted(gpu?: string) {
         this.mounted = true
+        if (gpu)
+            this.gpu = gpu
+        this.gpuClass = classifyGpu(this.gpu)
+        // software rendering is too slow for any tier; whoever forces a tier by setting wants to see it anyway
+        if (this.gpuClass === 'software' && this.props.wantedTier === 'auto')
+            return this.fail('no-webgl2', `software rendering: ${this.gpu}`)
         // the ride line is read after the index: `prepare` starts the view when it is done
         if (this.index && this.rideLine)
             this.startView()
@@ -203,6 +213,13 @@ export class WorldController {
     protected startView() {
         if (this.retryTimer)
             clearTimeout(this.retryTimer)
+        if (!this.chosenTier) {
+            this.chosenTier = pickTier(tiersOf(this.index.tiers), this.wantedTier())
+            this.log('world ride started', {
+                worldBuild: this.props.world.build, formatVersion: this.index.formatVersion, tier: this.chosenTier,
+                source: this.source, qualitySetting: this.props.qualitySetting, gpuClass: this.gpuClass, gpuRenderer: this.gpu
+            })
+        }
         this.plan = new WorldPlan(this.index, this.chosenTier, { now: this.now, startAhead: this.props.startAhead })
         this.viewStarted = true
         this.visibleSent = false
@@ -334,11 +351,6 @@ export class WorldController {
         this.log('world waiting', { routeDistance: Math.round(routeDistance), waitingMs })
     }
 
-    protected onPixelRatio(ratio: number) {
-        this.pixelRatioChanges++
-        this.log('world pixel ratio', { tier: this.chosenTier, ratio })
-    }
-
     protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number, pixelRatio?: number }) {
         for (const a of [this.acc, this.total]) {
             a.n++; a.fps += s.fpsAvg; a.mem += s.memMB
@@ -353,7 +365,7 @@ export class WorldController {
             this.tsLastStatsLog = this.now()
             const { n, fps, p95, mem, hitches, stalls, worst, withChunk } = this.acc
             this.log('world stats', {
-                tier: this.chosenTier, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
+                tier: this.chosenTier, gpuRenderer: this.gpu, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
                 hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, pixelRatio: s.pixelRatio,
                 ...this.lastDraw
             })
