@@ -1088,6 +1088,7 @@ export class GpxDisplayService extends RouteDisplayService {
             tier: this.worldController?.tier ?? this.pickWorldTier(),
             attribution: world.attribution,
             showStats: this.getUserSettings().get('ride.world.stats', false) === true,
+            governor: this.getUserSettings().get('ride.world.governor', true) !== false,
             // while starting, the start overlay reports the error; the view only gets errors of a running ride
             error: this.mapLoaded ? this.worldError : undefined
         }

@@ -56,6 +56,15 @@ describe('WorldController', () => {
         expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'world ready' }))
     })
 
+    test('mounted before the ride line is read: no error, the view starts when the package is ready', async () => {
+        const c = create(0)
+        const p = c.prepare()
+        c.onEvent({ type: 'mounted' })
+        await p
+        expect(logEvent).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'world error' }))
+        expect(cmds[0]).toMatchObject({ type: 'init' })
+    })
+
     test('hash mismatch is reported as error', async () => {
         const c = create(0, index('other'))
         await c.prepare()

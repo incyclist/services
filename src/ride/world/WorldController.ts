@@ -64,6 +64,7 @@ export class WorldController {
     protected acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
     protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
     protected pixelRatioChanges = 0
+    protected gpu: string | undefined
     protected tsLastStatsLog: number
 
     constructor(protected props: WorldControllerProps) {
@@ -135,6 +136,7 @@ export class WorldController {
                 case 'mounted': return this.onMounted()
                 case 'fetched': return this.onFetched(ev.id)
                 case 'firstFrame': return this.log('world first frame', { ms: Math.round(ev.ms) })
+                case 'initialized': this.gpu = ev.gpu; return
                 case 'loaded': return this.onLoaded(ev)
                 case 'failed': return this.onFailed(ev.id, ev.error)
                 case 'freed': return this.plan?.onFreed(ev.id)
@@ -205,7 +207,8 @@ export class WorldController {
 
     protected onMounted() {
         this.mounted = true
-        if (this.index)
+        // the ride line is read after the index: `prepare` starts the view when it is done
+        if (this.index && this.rideLine)
             this.startView()
     }
 
@@ -345,7 +348,7 @@ export class WorldController {
             if (this.slowTimer)
                 clearTimeout(this.slowTimer)
             this.log('world ready', { tier: this.chosenTier, source: this.source, timeToReadyMs: this.now() - this.tsStart, worldBytesLoaded: this.bytesLoaded,
-                chunksLoaded: this.chunksLoaded, ...this.timing })
+                chunksLoaded: this.chunksLoaded, ...this.timing, gpu: this.gpu })
         }
         if (this.ready && !this.visibleSent) {
             this.visibleSent = true

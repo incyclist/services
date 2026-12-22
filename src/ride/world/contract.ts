@@ -26,7 +26,8 @@ export type WorldCommand =
 /** view -> services */
 export type WorldEvent =
     { type: 'mounted' } |
-    { type: 'initialized' } |
+    /** `gpu`: name of the graphics adapter as the browser reports it (to tell software rendering from a real GPU) */
+    { type: 'initialized', gpu?: string } |
     /** `bytes` includes the textures the chunk pulled in */
     /** the files of a chunk (chunk and textures) are here; the chunk is not yet prepared for drawing */
     { type: 'fetched', id: string, bytes: number } |
@@ -59,6 +60,8 @@ export type WorldViewProps = {
     attribution?: Array<string>
     /** show live fps, tier and stutter numbers on the view (user setting `ride.world.stats`, for testing) */
     showStats?: boolean
+    /** false: the renderer keeps the pixel ratio of the tier (user setting `ride.world.governor`, for testing) */
+    governor?: boolean
     /** set when the world cannot be shown; the host shows it instead of the view */
     error?: { code: string, message?: string }
 }
