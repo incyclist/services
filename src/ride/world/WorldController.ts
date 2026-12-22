@@ -164,8 +164,13 @@ export class WorldController {
 
     setPaused(paused: boolean) {
         this.paused = paused
-        if (!paused)
+        // a rider who pauses at a missing part is not waiting for it: the 60 s count starts again after the pause
+        if (paused)
+            this.clearGapTimer()
+        else {
             this.sync.reset()
+            this.armGapTimer()
+        }
         if (this.viewStarted)
             this.props.emit({ type: 'pause', paused })
     }
@@ -300,7 +305,7 @@ export class WorldController {
 
     /** the rider stands at a part that cannot be loaded: after `GAP_FATAL_MS` there is no way on */
     protected armGapTimer() {
-        if (this.gapTimer || !this.waiting || !this.ready || !this.plan?.failedChunks().length)
+        if (this.gapTimer || this.paused || !this.waiting || !this.ready || !this.plan?.failedChunks().length)
             return
         this.gapTimer = setTimeout(() => {
             this.gapTimer = undefined
@@ -366,7 +371,7 @@ export class WorldController {
             const { n, fps, p95, mem, hitches, stalls, worst, withChunk } = this.acc
             this.log('world stats', {
                 tier: this.chosenTier, gpuRenderer: this.gpu, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
-                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, pixelRatio: s.pixelRatio,
+                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk,
                 ...this.lastDraw
             })
             this.acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }

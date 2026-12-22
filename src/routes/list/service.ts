@@ -1615,7 +1615,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         if (filters.contentType) {
             const video = filters.contentType === undefined || filters.contentType === 'Video';
             const gpx = filters.contentType === undefined || filters.contentType === 'GPX';
-            routes = routes.filter(r => (video && r.hasVideo) || (gpx && !r.hasVideo));
+            const world = filters.contentType === '3D';
+            routes = routes.filter(r => (video && r.hasVideo) || (gpx && !r.hasVideo) || (world && r.hasWorld));
         }
         return routes;
     }
@@ -1896,6 +1897,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             options.push('Video')
         if (routes.some(r=>!r.hasVideo))
             options.push('GPX')
+        if (routes.some(r=>r.hasWorld))
+            options.push('3D')
 
         return options
     }

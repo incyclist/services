@@ -1,3 +1,4 @@
+import { getBindings } from '../../api'
 import { Observer } from '../../base/types'
 import { ActivityUpdate, CurrentActivityData } from '../../activities/ride/types'
 import { Route } from '../../routes/base/model/route'
@@ -41,7 +42,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     protected worldNotice: { text: string, ts: number }
 
     /**
-     * Checks if a ride is a world ride: the toggle is on and the route has a world.
+     * Checks if a ride is a world ride: the toggle is on, this is not the mobile app and the route has a world.
      *
      * @param route the selected route
      * @returns true if the ride is shown as a 3D world
@@ -49,6 +50,9 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     static isWorldRoute(route: Route, hasFeature: (name: 'VIRTUAL_WORLDS') => boolean): boolean {
         try {
             if (!route?.description?.hasWorld || !route?.details?.world)
+                return false
+            // the world view only exists on desktop: mobile rides the same route as a normal GPX route
+            if (getBindings()?.appInfo?.getChannel() === 'mobile')
                 return false
             return !!hasFeature('VIRTUAL_WORLDS')
         }
@@ -176,7 +180,10 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         return Number.isFinite(v) && v > 0 ? v : undefined
     }
 
-    /** `auto` (default): the tier follows the graphics adapter; `high`, `mid` or `low` force a tier */
+    /**
+     * `auto` (default): the tier follows the graphics adapter; `high`, `mid` or `low` force a tier.
+     * A forced tier is a test override: it is also used on a software renderer, which `auto` refuses.
+     */
     protected getWorldWantedTier(): WorldTier | 'auto' {
         const quality = this.getUserSettings().get('ride.world.quality', 'auto')
         return quality === 'high' || quality === 'mid' || quality === 'low' ? quality : 'auto'

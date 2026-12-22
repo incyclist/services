@@ -197,6 +197,22 @@ describe('WorldController', () => {
             c.dispose()
         })
 
+        test('pausing at a missing part does not end the ride; the count starts again after the pause', async () => {
+            const c = await ride()
+            c.onEvent({ type: 'waiting', routeDistance: 10000 })
+            for (let i = 0; i < 3; i++)
+                c.onEvent({ type: 'failed', id: 'n20', error: 'x' })
+            c.setPaused(true)
+            jest.advanceTimersByTime(120000)
+            expect(onError).not.toHaveBeenCalled()
+            c.setPaused(false)
+            jest.advanceTimersByTime(59000)
+            expect(onError).not.toHaveBeenCalled()
+            jest.advanceTimersByTime(1500)
+            expect(onError).toHaveBeenCalledWith('chunk-failed', expect.any(String))
+            c.dispose()
+        })
+
         test('the view waits only briefly: no ending when the part arrives', async () => {
             const c = await ride()
             c.onEvent({ type: 'waiting', routeDistance: 10000 })

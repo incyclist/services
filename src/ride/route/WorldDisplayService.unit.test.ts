@@ -1,3 +1,4 @@
+import { getBindings } from '../../api'
 
 import sydney from '../../../__tests__/data/routes/sydney2.json'
 import { Inject } from '../../base/decorators'
@@ -166,6 +167,19 @@ describe('WorldDisplayService', () => {
             expect(WorldDisplayService.isWorldRoute(worldRoute(), () => false)).toBe(false)
             expect(WorldDisplayService.isWorldRoute(createFromJson(sydney as unknown as RouteApiDetail), on)).toBe(false)
             expect(WorldDisplayService.isWorldRoute(undefined, on)).toBe(false)
+        })
+
+        test('isWorldRoute: not on mobile (the route is ridden as GPX there)', () => {
+            const prev = getBindings().appInfo
+            try {
+                getBindings().appInfo = { getChannel: () => 'mobile' } as any
+                expect(WorldDisplayService.isWorldRoute(worldRoute(), () => true)).toBe(false)
+                getBindings().appInfo = { getChannel: () => 'desktop' } as any
+                expect(WorldDisplayService.isWorldRoute(worldRoute(), () => true)).toBe(true)
+            }
+            finally {
+                getBindings().appInfo = prev
+            }
         })
 
         test('events of the view go to the controller', () => {
