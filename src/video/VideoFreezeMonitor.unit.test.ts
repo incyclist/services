@@ -40,6 +40,14 @@ describe('VideoFreezeMonitor', () => {
         expect(events('video session summary')[0]).toMatchObject({ playingMs: 10000, frozenMs: 0, freezeCount: 0, freezesUnrecovered: 0, videoSource: 'local' })
     })
 
+    test('the summary carries the rate control figures of the sync', () => {
+        state.measuredRateMax = 1.2345
+        state.forwardsSuppressed = 3
+        play(10)
+        monitor.finish()
+        expect(events('video session summary')[0]).toMatchObject({ measuredRateMax: 1.23, forwardsSuppressed: 3 })
+    })
+
     test('freeze is detected also without any player or rider updates', () => {
         play(5)
         monitor.onRateRequest(3)
