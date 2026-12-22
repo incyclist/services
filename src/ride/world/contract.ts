@@ -10,8 +10,8 @@ export const WORLD_PROTOCOL = 1
 export type WorldCommand =
     { type: 'init', protocol: number, worldId: string, tier: WorldTier, rideLine: Float32Array, eyeHeight: number,
       environment?: OrwEnvironment, attribution?: Array<string>, routeDistance: number } |
-    /** load one chunk; `url` is relative to the package root */
-    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far' } |
+    /** load one chunk; `url` is relative to the package root. With `ranges` the chunk is shown only while the playhead is inside one of them */
+    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far', ranges?: Array<[number, number]> } |
     { type: 'free', id: string } |
     /** end of the loaded content: the view stops there and reports `waiting` */
     { type: 'limit', routeDistance: number } |

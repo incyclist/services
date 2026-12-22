@@ -14,6 +14,8 @@ export type OrwChunk = {
     /** relative to the package root */
     url: string
     bytes: number
+    /** near chunks only: route distance ranges [from, to) in which the chunk is needed; replaces the load window */
+    load?: Array<[number, number]>
 }
 
 export type OrwEnvironment = {

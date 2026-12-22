@@ -73,4 +73,49 @@ describe('WorldPlan', () => {
         expect(plan.failedChunks()).toEqual(['n0'])
         expect(plan.update(0).some(c => c.type === 'load' && c.id === 'n0')).toBe(false)
     })
+
+    describe('chunks with load ranges', () => {
+        const ranged = (id: string, load: Array<[number, number]>): OrwChunk => ({ ...near(0), id, from: 0, to: 500, load })
+        let p: WorldPlan
+        const mk = (extra: Array<OrwChunk>) => { p = new WorldPlan(index([...chunks, ...extra]), 'high', { now: () => t }) }
+        /** answers all loads for s; returns the ids requested and freed */
+        const run = (s: number) => {
+            const loads: Array<string> = [], frees: Array<string> = []
+            let cmds = p.update(s)
+            while (cmds.length) {
+                cmds.forEach(c => { if (c.type === 'load') { loads.push(c.id); p.onLoaded(c.id) } else frees.push(c.id) })
+                cmds = p.update(s)
+            }
+            return { loads, frees }
+        }
+
+        test('are loaded shortly before their range, not by the window', () => {
+            mk([ranged('r', [[2000, 2200]])])
+            expect(run(0).loads).not.toContain('r')
+            expect(run(1950).loads).toContain('r')
+        })
+
+        test('the load command carries the ranges', () => {
+            mk([ranged('r', [[0, 100]])])
+            const cmd: any = p.update(0).find(c => c.type === 'load' && (c as any).id === 'r')
+            expect(cmd.ranges).toEqual([[0, 100]])
+        })
+
+        test('are freed after their range, and come again for a later range (hairpin)', () => {
+            mk([ranged('r', [[0, 100], [3000, 3100]])])
+            run(0)
+            expect(run(300).frees).toContain('r')
+            expect(run(2950).loads).toContain('r')
+        })
+
+        test('start is only ready when the chunk of the start position is loaded; they do not break the limit', () => {
+            mk([ranged('r', [[0, 100]])])
+            expect(p.isStartReady(50)).toBe(false)
+            p.update(50)
+            p.onLoaded('r')
+            const r = p.progress(50)
+            expect(r.loaded).toBeLessThan(r.total)
+            expect(p.limit(50)).toBe(50)
+        })
+    })
 })

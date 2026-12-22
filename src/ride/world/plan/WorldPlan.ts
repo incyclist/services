@@ -4,6 +4,9 @@ const AHEAD: Record<WorldTier, number> = { high: 1500, mid: 1000, low: 700 }
 const BEHIND = 300
 const FAR_BEHIND = 2000
 const FAR_AHEAD = 6000
+/** chunks with load ranges are fetched this far before their range starts */
+const RANGE_PREFETCH = 100
+const RANGE_FREE_MARGIN = 50
 /** the view stops this far before the end of the loaded content */
 export const LIMIT_MARGIN = 15
 
@@ -12,7 +15,7 @@ const MAX_ATTEMPTS = 3
 const BACKOFF_MS = 500
 
 export type PlanCommand =
-    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far' } |
+    { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far', ranges?: Array<[number, number]> } |
     { type: 'free', id: string }
 
 type State = { status: 'loading' | 'loaded' | 'retry', attempts: number, retryAt?: number }
@@ -24,7 +27,10 @@ const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.fr
  * and when the start is ready. The front end only executes the resulting commands.
  */
 export class WorldPlan {
+    /** near chunks that follow the load window */
     protected near: Array<OrwChunk>
+    /** near chunks with their own load ranges */
+    protected ranged: Array<OrwChunk>
     protected far: Array<OrwChunk>
     protected states = new Map<string, State>()
     protected gaveUp = new Set<string>()
@@ -33,7 +39,9 @@ export class WorldPlan {
 
     constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number } = {}) {
         const chunks = index.tiers[tier]?.chunks ?? []
-        this.near = chunks.filter(c => c.kind === 'near').sort((a, b) => a.from - b.from)
+        const nears = chunks.filter(c => c.kind === 'near').sort((a, b) => a.from - b.from)
+        this.near = nears.filter(c => !c.load?.length)
+        this.ranged = nears.filter(c => c.load?.length)
         this.far = chunks.filter(c => c.kind === 'far').sort((a, b) => a.from - b.from)
         this.coverageEnd = index.coverage.to
         this.now = opts.now ?? Date.now
@@ -43,8 +51,14 @@ export class WorldPlan {
     protected wanted(s: number): Array<OrwChunk> {
         return [
             ...this.near.filter(c => overlaps(c, s - BEHIND, s + AHEAD[this.tier])),
+            ...this.ranged.filter(c => this.inRanges(c, s, RANGE_PREFETCH, 0)),
             ...this.far.filter(c => overlaps(c, s - FAR_BEHIND, s + FAR_AHEAD))
         ]
+    }
+
+    /** s is inside one of the load ranges of c, widened by `before` at the start and `after` at the end */
+    protected inRanges(c: OrwChunk, s: number, before: number, after: number): boolean {
+        return (c.load ?? []).some(([a, b]) => s >= a - before && s < b + after)
     }
 
     /** commands that bring the loaded chunks in line with the playhead at s */
@@ -54,9 +68,16 @@ export class WorldPlan {
         const wantedIds = new Set(wanted.map(c => c.id))
 
         // free loaded chunks that are well outside of the window
-        for (const c of [...this.near, ...this.far]) {
+        for (const c of [...this.near, ...this.ranged, ...this.far]) {
             if (this.states.get(c.id)?.status !== 'loaded' || wantedIds.has(c.id))
                 continue
+            if (c.load?.length) {
+                if (!this.inRanges(c, s, RANGE_PREFETCH + RANGE_FREE_MARGIN, RANGE_FREE_MARGIN)) {
+                    this.states.delete(c.id)
+                    cmds.push({ type: 'free', id: c.id })
+                }
+                continue
+            }
             const margin = c.kind === 'near' ? BEHIND * 2 : FAR_BEHIND
             const ahead = AHEAD[this.tier] * 2 + (c.kind === 'far' ? FAR_AHEAD : 0)
             if (c.to < s - margin || c.from > s + ahead) {
@@ -82,7 +103,7 @@ export class WorldPlan {
             const prev = this.states.get(c.id)
             this.states.set(c.id, { status: 'loading', attempts: prev?.attempts ?? 0 })
             inFlight++
-            cmds.push({ type: 'load', id: c.id, url: c.url, offset: c.offset, kind: c.kind })
+            cmds.push({ type: 'load', id: c.id, url: c.url, offset: c.offset, kind: c.kind, ...(c.load ? { ranges: c.load } : {}) })
         }
         return cmds
     }
@@ -119,20 +140,22 @@ export class WorldPlan {
         return this.states.get(c.id)?.status === 'loaded'
     }
 
-    /** everything that is needed to start at s is there: near chunks from -100 to +1000 and the far tile of s */
-    isStartReady(s: number): boolean {
-        const need = [
+    /** what is needed to start at s: near chunks from -100 to +1000, those with load ranges containing s, the far tile of s */
+    protected startNeeds(s: number): Array<OrwChunk> {
+        return [
             ...this.near.filter(c => overlaps(c, s - 100, s + 1000)),
+            ...this.ranged.filter(c => this.inRanges(c, s, 0, 0)),
             ...this.far.filter(c => overlaps(c, s, s)).slice(0, 1)
         ]
-        return need.every(c => this.isLoaded(c))
+    }
+
+    /** everything that is needed to start at s is there */
+    isStartReady(s: number): boolean {
+        return this.startNeeds(s).every(c => this.isLoaded(c))
     }
 
     progress(s: number): { loaded: number, total: number } {
-        const need = [
-            ...this.near.filter(c => overlaps(c, s - 100, s + 1000)),
-            ...this.far.filter(c => overlaps(c, s, s)).slice(0, 1)
-        ]
+        const need = this.startNeeds(s)
         return { loaded: need.filter(c => this.isLoaded(c)).length, total: need.length }
     }
 
