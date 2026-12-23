@@ -269,7 +269,7 @@ describe('RideSettingsDisplayService', () => {
         test('setting stores a known value only', () => {
             const set = withQuality('auto')
             service.setWorldQuality('low')
-            expect(set).toHaveBeenCalledWith('ride.world.quality', 'low')
+            expect(set).toHaveBeenCalledWith('preferences.world.quality', 'low')
             set.mockClear()
             service.setWorldQuality('ultra' as any)
             expect(set).not.toHaveBeenCalled()

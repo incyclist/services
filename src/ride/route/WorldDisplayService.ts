@@ -176,7 +176,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
 
     /** how far ahead of the start position the content must be there before the ride starts (m) */
     protected getWorldStartAhead(): number | undefined {
-        const v = Number(this.getUserSettings().get('ride.world.startAhead', undefined))
+        const v = Number(this.getUserSettings().get('preferences.world.startAhead', undefined))
         return Number.isFinite(v) && v > 0 ? v : undefined
     }
 
@@ -185,7 +185,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
      * A forced tier is a test override: it is also used on a software renderer, which `auto` refuses.
      */
     protected getWorldWantedTier(): WorldTier | 'auto' {
-        const quality = this.getUserSettings().get('ride.world.quality', 'auto')
+        const quality = this.getUserSettings().get('preferences.world.quality', 'auto')
         return quality === 'high' || quality === 'mid' || quality === 'low' ? quality : 'auto'
     }
 
@@ -243,7 +243,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             viewKey: this.viewKey,
             tier: this.worldController?.tier ?? 'mid',
             attribution: world.attribution,
-            showStats: settings.get('ride.world.stats', false) === true,
+            showStats: settings.get('preferences.world.stats', false) === true,
             // while starting, the start overlay reports the error; the view only gets errors of a running ride
             error: this.worldReady ? this.worldError : undefined
         }

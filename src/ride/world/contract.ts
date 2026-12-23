@@ -56,7 +56,7 @@ export type WorldViewProps = {
     baseUrl: string
     tier: WorldTier
     attribution?: Array<string>
-    /** show live fps, tier and stutter numbers on the view (user setting `ride.world.stats`, for testing) */
+    /** show live fps, tier and stutter numbers on the view (user setting `preferences.world.stats`, for testing) */
     showStats?: boolean
     /** changes when the host has to re-create the view (graphics context lost) */
     viewKey?: number

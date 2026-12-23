@@ -15,7 +15,7 @@ const UNAVAILABLE_MESSAGES: Record<string,string> = {
 }
 const DEFAULT_UNAVAILABLE_MESSAGE = 'This view is currently unavailable on your device'
 const SIMULATION_MESSAGE = 'Not available in simulated rides'
-const WORLD_QUALITY_KEY = 'ride.world.quality'
+const WORLD_QUALITY_KEY = 'preferences.world.quality'
 // no tier names for the rider: the options say what they are good for
 const WORLD_QUALITY_OPTIONS: TWorldQualityProps['options'] = [
     { value: 'auto', label: 'Automatic (recommended)' },

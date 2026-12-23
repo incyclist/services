@@ -134,7 +134,7 @@ describe('WorldDisplayService', () => {
             service = new WorldDisplayService()
             setupMocks(service, {
                 route: opts.route ?? worldRoute(),
-                userSettingsGet: jest.fn((k, d) => k === 'ride.world.quality' ? (opts.quality ?? d) : d)
+                userSettingsGet: jest.fn((k, d) => k === 'preferences.world.quality' ? (opts.quality ?? d) : d)
             })
                     }
         const fakeController = () => {
