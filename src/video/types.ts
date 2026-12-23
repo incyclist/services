@@ -83,4 +83,8 @@ export type FreezeMonitorState = {
     readyState?: number
     networkState?: number
     videoSource?: VideoSourceType
+    /** highest playback rate that the video was measured to play with */
+    measuredRateMax?: number
+    /** number of forwards that were skipped as the buffer of a remote video was starving */
+    forwardsSuppressed?: number
 }

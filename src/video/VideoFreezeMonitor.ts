@@ -123,13 +123,16 @@ export class VideoFreezeMonitor {
         if (this.playingMs === 0)
             return
 
+        const state = this.getState()
         this.log({
             message: 'video session summary',
             playingMs: this.playingMs, frozenMs: this.frozenMs,
             freezeCount: this.freezeCount, freezeMaxMs: this.freezeMaxMs, freezesUnrecovered: unrecovered,
             rateRequests: this.rateRequests, forwards: this.forwards,
             maxRequestedRate: this.maxRequestedRate, waitingCount: this.waitingCount,
-            videoSource: this.getState().videoSource
+            videoSource: state.videoSource,
+            measuredRateMax: state.measuredRateMax===undefined ? undefined : Math.round(state.measuredRateMax*100)/100,
+            forwardsSuppressed: state.forwardsSuppressed
         })
     }
 

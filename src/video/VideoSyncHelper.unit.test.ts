@@ -330,4 +330,198 @@ describe('VideoSyncHelper',()=>{
             expect(stalls(sh)).toHaveLength(1)
         })
     })
+
+    describe('stall rate control',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = (rlvStatus:Record<string,any>={}, activityStatus:Record<string,any>={}, videoSource:any='remote') => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true, videoSource})
+            sh.logEvent = jest.fn()
+            sh.send = jest.fn()
+            sh.isPaused = false
+            sh.rlvStatus = { ...sh.rlvStatus, routeDistance:100, rate:1, speed:30, time:50, ts:Date.now(), ...rlvStatus}
+            sh.activityStatus = { ...sh.activityStatus, routeDistance:100, speed:30, ts:Date.now(), ...activityStatus}
+            return sh
+        }
+        const events = (sh:any, message:string) => sh.logEvent.mock.calls.filter( c => c[0].message===message).map( c=>c[0])
+
+        // plays the given number of seconds, the video advancing with the achieved rate
+        const play = (sh:any, seconds:number, reportedRate:number, achievedRate:number, props:any={bufferedTime:5}) => {
+            for (let i=0;i<seconds*2;i++) {
+                jest.advanceTimersByTime(500)
+                sh.rlvStatus.time += 0.5*achievedRate
+                sh.onVideoPlaybackUpdate(sh.rlvStatus.time, reportedRate, props)
+            }
+        }
+
+        beforeEach(()=>{ jest.useFakeTimers() })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('the achieved rate is measured from the video progress, not from the reported rate', () => {
+            const sh = setup()
+            play(sh, 6, 2, 1.2)
+            expect(sh.getMeasuredRate()).toBeCloseTo(1.2,1)
+        })
+
+        test('no achieved rate is available before enough progress was seen', () => {
+            const sh = setup()
+            play(sh, 1, 1, 1)
+            expect(sh.getMeasuredRate()).toBeUndefined()
+        })
+
+        test('the success rate is learned from the achieved rate', () => {
+            const sh = setup()
+            sh.maxSuccessRate = 0.0625
+            play(sh, 8, 2, 1.2)
+            expect(sh.maxSuccessRate).toBeCloseTo(1.2,1)
+        })
+
+        test('the success rate is not learned while the buffer is empty', () => {
+            const sh = setup()
+            sh.maxSuccessRate = 0.0625
+            play(sh, 8, 2, 2, {bufferedTime:0.5})
+            expect(sh.maxSuccessRate).toBe(0.0625)
+        })
+
+        test('rate increases are not requested while the video is stalled', () => {
+            const sh = setup({isStalled:true, rate:1.5})
+            sh.updateRate(2.5)
+            expect(sh.send).not.toHaveBeenCalled()
+        })
+
+        test('rate decreases are still requested while the video is stalled', () => {
+            const sh = setup({isStalled:true, rate:2})
+            sh.updateRate(1)
+            expect(sh.send).toHaveBeenCalledWith('rate-update',1)
+        })
+
+        test('rate increases are not requested while the player waits for data', () => {
+            const sh = setup({rate:1.5})
+            sh.playerState = {readyState:2, networkState:2}
+            sh.bufferedTime = 1
+            sh.updateRate(2.5)
+            expect(sh.send).not.toHaveBeenCalled()
+        })
+
+        test('rate increases are requested for a player with a full buffer at readyState 2', () => {
+            const sh = setup({rate:1.5}, {}, 'local')
+            sh.playerState = {readyState:2, networkState:2}
+            sh.bufferedTime = 4000
+            sh.updateRate(2.5)
+            expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+        })
+
+        test('a waiting event caps the rate at the achieved rate, but not below 1', () => {
+            const sh = setup()
+            play(sh, 6, 2, 1.4)
+            delete sh.rlvStatus.rateRequested
+            sh.onVideoWaiting(sh.rlvStatus.time, 2, 1, [])
+            expect(sh.maxRate).toBeCloseTo(1.4,1)
+
+            const sh2 = setup()
+            play(sh2, 6, 2, 0.5)
+            delete sh2.rlvStatus.rateRequested
+            sh2.onVideoWaiting(sh2.rlvStatus.time, 2, 1, [])
+            expect(sh2.maxRate).toBe(1)
+        })
+
+        test('the rate limit is not raised while the video is stalled', () => {
+            const sh = setup({isStalled:true})
+            sh.maxRate = 1
+            sh.tsLastIssue = Date.now()-20000
+            sh.bufferedTime = 10
+            sh.recoverRateLimit()
+            expect(sh.maxRate).toBe(1)
+        })
+
+        test('a completed forward keeps the learned limit for remote video', () => {
+            const sh = setup()
+            sh.maxRate = 1.3
+            sh.maxSuccessRate = 1.2
+            sh.tsLastIssue = Date.now()
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
+            expect(sh.maxRate).toBe(1.3)
+            expect(sh.maxSuccessRate).toBe(1.2)
+            expect(sh.tsLastIssue).toBeDefined()
+        })
+
+        test('a completed forward resets the learned limit for local video', () => {
+            const sh = setup({}, {}, 'local')
+            sh.maxRate = 1.3
+            sh.maxSuccessRate = 1.2
+            sh.tsLastIssue = Date.now()
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
+            expect(sh.maxRate).toBe(4)
+            expect(sh.maxSuccessRate).toBe(1)
+            expect(sh.tsLastIssue).toBeUndefined()
+        })
+
+        describe('forward with a starving buffer',()=>{
+            const behind = (sh:any, distance:number) => {
+                sh.rlvStatus.tsLastTimeRequest = Date.now()-120000
+                sh.activityStatus.routeDistance = sh.rlvStatus.routeDistance+distance
+            }
+
+            test('is suppressed for remote video with an empty buffer', () => {
+                const sh = setup()
+                sh.bufferedTime = 1
+                behind(sh, 400)
+                sh.onUpdate(['activity:distance'])
+
+                expect(sh.rlvStatus.timeRequested).toBeUndefined()
+                expect(sh.send).not.toHaveBeenCalledWith('time-update', expect.anything())
+                expect(events(sh,'video forward suppressed')).toEqual([expect.objectContaining({reason:'starving-buffer', bufferedTime:1})])
+                expect(sh.forwardsSuppressed).toBe(1)
+            })
+
+            test('is logged only once per 10 seconds', () => {
+                const sh = setup()
+                sh.bufferedTime = 1
+                behind(sh, 400)
+                sh.onUpdate(['activity:distance'])
+                jest.advanceTimersByTime(2000)
+                sh.rlvStatus.ts = Date.now()
+                sh.activityStatus.ts = Date.now()
+                sh.onUpdate(['activity:distance'])
+
+                expect(events(sh,'video forward suppressed')).toHaveLength(1)
+                expect(sh.forwardsSuppressed).toBe(2)
+            })
+
+            test('is done for remote video if the gap is huge', () => {
+                const sh = setup()
+                sh.bufferedTime = 1
+                behind(sh, 1500)
+                sh.onUpdate(['activity:distance'])
+                expect(sh.rlvStatus.timeRequested).toBeDefined()
+            })
+
+            test('is done for remote video with a healthy buffer', () => {
+                const sh = setup()
+                sh.bufferedTime = 10
+                behind(sh, 400)
+                sh.onUpdate(['activity:distance'])
+                expect(sh.rlvStatus.timeRequested).toBeDefined()
+            })
+
+            test('is done for local video, whatever the buffer says', () => {
+                const sh = setup({}, {}, 'local')
+                sh.bufferedTime = 1
+                behind(sh, 400)
+                sh.onUpdate(['activity:distance'])
+                expect(sh.rlvStatus.timeRequested).toBeDefined()
+            })
+
+            test('the rate correction continues while the forward is suppressed', () => {
+                const sh = setup()
+                sh.bufferedTime = 1
+                sh.updateRate = jest.fn()
+                behind(sh, 400)
+                sh.onUpdate(['activity:distance'])
+                expect(sh.updateRate).toHaveBeenCalled()
+            })
+        })
+    })
 })
