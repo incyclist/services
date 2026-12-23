@@ -393,6 +393,8 @@ describe('RouteListService',()=>{
             expect(service.getFilterContentTypes()).toEqual(['Video','GPX','3D'])
             stubRoutes([{hasVideo:true}])
             expect(service.getFilterContentTypes()).toEqual(['Video'])
+            stubRoutes([{hasVideo:false, hasWorld:true}])
+            expect(service.getFilterContentTypes()).toEqual(['3D'])
         })
 
         test('getFilterOptions offers the labels',()=>{
