@@ -554,29 +554,106 @@ describe('VideoSyncHelper',()=>{
         beforeEach(()=>{ jest.useFakeTimers(); distance=0 })
         afterEach(()=>{ jest.useRealTimers() })
 
-        test('a video stuck with a full buffer is nudged after 3s, at normal speed at most', () => {
+        test('a video stuck with a full buffer is moved on after 3s, at normal speed at most', () => {
             const sh = setup()
             wait(sh, 2)
             expect(nudges(sh)).toHaveLength(0)
             wait(sh, 2)
 
             expect(sh.send).toHaveBeenCalledWith('rate-update', 1)
-            expect(nudges(sh)).toEqual([['time-update', 100.1]])
+            expect(nudges(sh)).toEqual([['time-update', 101]])
             expect(events(sh,'video stall recovery')).toEqual([expect.objectContaining({attempt:1, kind:'nudge', bufferedTime:5000, rateBefore:1.8})])
         })
 
-        test('the nudge is retried once', () => {
+        test('a second attempt goes further, then it gives up', () => {
             const sh = setup()
             wait(sh, 20)
-            expect(nudges(sh)).toHaveLength(2)
+            expect(nudges(sh)).toEqual([['time-update', 101], ['time-update', 103]])
             expect(sh.stallRecoveries).toBe(2)
             expect(sh.stallRecoveryFailures).toBe(1)
+            expect(events(sh,'video stall recovery failed')).toEqual([expect.objectContaining({attempts:2, videoSource:'local'})])
+            expect(sh.rlvStatus.timeRequested).toBeUndefined()
+        })
+
+        test('a local video is moved to the position of the rider', () => {
+            const sh = setup()
+            distance = 1000
+            wait(sh, 4)
+            const [, target] = nudges(sh)[0]
+            expect(target).toBeCloseTo(sh.getVideoTimeByPosition(sh.activityStatus.routeDistance), 0)
+            expect(target).toBeGreaterThan(101)
+        })
+
+        test('a remote video is moved to the rider only if that position is buffered', () => {
+            const sh = setup('remote')
+            sh.bufferedTime = 3000
+            sh.buffers = [{start:0, end:3000}]
+            distance = 1000
+            wait(sh, 4)
+            expect(nudges(sh)[0][1]).toBeGreaterThan(101)
+
+            const sh2 = setup('remote')
+            sh2.bufferedTime = 30
+            sh2.buffers = [{start:90, end:130}]
+            distance = 1000
+            wait(sh2, 4)
+            expect(nudges(sh2)).toEqual([['time-update', 100.1]])
+        })
+
+        test('the recovery seek does not block the forward which remains as fallback', () => {
+            const sh = setup()
+            wait(sh, 10)
+            expect(sh.canRequestForward()).toBe(true)
+        })
+
+        test('the recovery seek does not reset the learned rate limit', () => {
+            const sh = setup()
+            wait(sh, 4)
+            sh.maxRate = 1.3
+            video(sh, 101)
+            expect(sh.maxRate).toBe(1.3)
+        })
+
+        test('no more than normal speed is requested after the recovery failed', () => {
+            const sh = setup()
+            wait(sh, 10)
+            sh.maxRate = 4
+            delete sh.tsLastIssue
+            expect(sh.limitRate(2.5)).toBe(1)
+        })
+
+        test('the video is still counted as frozen while a recovery seek is pending', () => {
+            const sh = setup()
+            wait(sh, 4)
+            expect(sh.getFreezeMonitorState().expectedPlaying).toBe(true)
+        })
+
+        test('a forward does not end a stall before the video plays', () => {
+            const sh = setup()
+            sh.rlvStatus.isStalled = true
+            sh.rlvStatus.tsStalled = Date.now()
+            sh.updateTime(600)
+            video(sh, 600)
+            expect(sh.rlvStatus.isStalled).toBe(true)
+            video(sh, 601)
+            expect(sh.rlvStatus.isStalled).toBe(false)
+        })
+
+        test('a new lap after a resume is no stuck video', () => {
+            const sh = setup()
+            sh.pause()
+            sh.resume()
+            sh.rlvStatus.lapRequested = true
+            sh.rlvStatus.time = 0
+            jest.advanceTimersByTime(5000)
+            sh.checkStallRecovery()
+            expect(nudges(sh)).toHaveLength(0)
         })
 
         test('the position jump of the nudge does not count as recovered', () => {
             const sh = setup()
             wait(sh, 4)
-            video(sh, 100.1)
+            video(sh, 101)
             expect(sh.rlvStatus.isStalled).toBe(true)
             expect(events(sh,'video stall recovered')).toHaveLength(0)
         })
@@ -584,7 +661,7 @@ describe('VideoSyncHelper',()=>{
         test('a video which plays again is reported as recovered', () => {
             const sh = setup()
             wait(sh, 4)
-            video(sh, 101)
+            video(sh, 102)
             expect(events(sh,'video stall recovered')).toEqual([expect.objectContaining({durationMs:4000})])
             expect(sh.rlvStatus.isStalled).toBe(false)
 
