@@ -5,6 +5,7 @@ import { CurrentPosition, CurrentRideState, GPXStartOverlayProps, RideViewType, 
 import type { LoadButtonMode, PowerAdjustmentResult, WorkoutPositionSnapshot } from "../../workouts/ride/types"
 import type { WorkoutGraphPlanBar } from "../../workouts/base/graph/types"
 import type { Avatar } from "../../avatars"
+import type { WorldViewProps } from "../world/contract"
 import type { ActiveRideListAvatar } from "../../activities"
 import type { RideViewNoticeActionId, RideViewRestriction, RideViewRestrictionDialogProps, RideViewRestrictionNoticeProps } from "../view-restriction/types"
 
@@ -253,6 +254,10 @@ export interface GPXRidePageDisplayProps extends RidePageDisplayProps {
     rideViewRestrictionNotice?: RideViewRestrictionNoticeProps
     /** content of the dialog that explains the restriction, null while it is closed */
     rideViewRestrictionDialog?: RideViewRestrictionDialogProps | null
+    /** 3D world ride (rideView `world`): what the world view shows */
+    world?: WorldViewProps
+    /** one-time notice of the world view (credits, warnings). Cleared after being read. */
+    worldNotice?: { text: string, ts: number }
 }
 
 // Union for consumers that need to handle all ride types. RidePageDisplayProps itself already

@@ -1,17 +1,29 @@
 import semver from 'semver'
 import { getBindings } from '../../api'
 import { useAppState } from '../../appstate'
+import type { FeatureToggle } from '../../appstate/types'
 import { SUPPORTED_WORLD_FORMAT_VERSIONS } from './orw/reader'
 
 /**
- * Checks if this installation can show 3D worlds: the feature is switched on and the app is a desktop app
- * (the world view only exists there; mobile rides such a route as a normal GPX route).
+ * Checks the toggles for 3D worlds on this channel: `VIRTUAL_WORLDS` everywhere, and on mobile also
+ * `VIRTUAL_WORLDS_MOBILE` (mobile spike, default off: without it mobile rides such a route as a normal GPX route).
+ *
+ * @param hasFeature reads a feature toggle
+ */
+export const worldsAllowed = (hasFeature: (name: FeatureToggle) => boolean): boolean => {
+    if (!hasFeature('VIRTUAL_WORLDS'))
+        return false
+    if (getBindings()?.appInfo?.getChannel() === 'mobile')
+        return !!hasFeature('VIRTUAL_WORLDS_MOBILE')
+    return true
+}
+
+/**
+ * Checks if this installation can show 3D worlds (see `worldsAllowed`).
  */
 export const worldsEnabled = (): boolean => {
     try {
-        if (!useAppState().hasFeature('VIRTUAL_WORLDS'))
-            return false
-        return getBindings()?.appInfo?.getChannel() !== 'mobile'
+        return worldsAllowed(name => useAppState().hasFeature(name))
     }
     catch {
         return false

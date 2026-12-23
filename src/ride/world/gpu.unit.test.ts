@@ -14,7 +14,13 @@ describe('classifyGpu', () => {
         ['ANGLE (Intel, Intel(R) HD Graphics 4000 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'low'],
         ['ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'low'],
         ['ANGLE (NVIDIA, NVIDIA GeForce GT 710 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'low'],
-        ['Adreno (TM) 640', 'low'],
+        ['Adreno (TM) 640', 'mid'],
+        ['ANGLE (Qualcomm, Adreno (TM) 740, OpenGL ES 3.2)', 'high'],
+        ['Adreno (TM) 530', 'low'],
+        ['Mali-G78 MP14', 'mid'],
+        ['Mali-G52 MC2', 'low'],
+        ['Apple GPU', 'mid'],
+        ['PowerVR Rogue GE8320', 'low'],
         ['something new', 'mid'],
         [undefined, 'mid']
     ])('%s → %s', (name, expected) => {

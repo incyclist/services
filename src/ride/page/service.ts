@@ -667,7 +667,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected getGPXRideDisplayProps(): GPXRidePageDisplayProps {
-        const props = this.rideDisplayProps as CurrentRideDisplayProps & GpxDisplayProps & { showWorkout?: boolean }
+        const props = this.rideDisplayProps as CurrentRideDisplayProps & GpxDisplayProps & Pick<GPXRidePageDisplayProps, 'world' | 'worldNotice'> & { showWorkout?: boolean }
         const base = this.buildBaseDisplayProps()
 
         const displayProps: GPXRidePageDisplayProps = {
@@ -687,7 +687,9 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             svHasCoverage: props.svHasCoverage,
             rideViewRestriction: props.rideViewRestriction,
             rideViewRestrictionNotice: this.canShowRideViewRestrictionNotice(base) ? props.rideViewRestrictionNotice : undefined,
-            rideViewRestrictionDialog: this.rideViewRestrictionDialog
+            rideViewRestrictionDialog: this.rideViewRestrictionDialog,
+            world: props.world,
+            worldNotice: props.worldNotice
         }
         return displayProps
     }

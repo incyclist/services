@@ -1,4 +1,5 @@
-import { getBindings } from '../../api'
+import type { FeatureToggle } from '../../appstate/types'
+import { worldsAllowed } from '../world/enabled'
 import { Observer } from '../../base/types'
 import { ActivityUpdate, CurrentActivityData } from '../../activities/ride/types'
 import { Route } from '../../routes/base/model/route'
@@ -42,19 +43,16 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     protected worldNotice: { text: string, ts: number }
 
     /**
-     * Checks if a ride is a world ride: the toggle is on, this is not the mobile app and the route has a world.
+     * Checks if a ride is a world ride: the toggles of this channel are on (see `worldsAllowed`) and the route has a world.
      *
      * @param route the selected route
      * @returns true if the ride is shown as a 3D world
      */
-    static isWorldRoute(route: Route, hasFeature: (name: 'VIRTUAL_WORLDS') => boolean): boolean {
+    static isWorldRoute(route: Route, hasFeature: (name: FeatureToggle) => boolean): boolean {
         try {
             if (!route?.description?.hasWorld || !route?.details?.world)
                 return false
-            // the world view only exists on desktop: mobile rides the same route as a normal GPX route
-            if (getBindings()?.appInfo?.getChannel() === 'mobile')
-                return false
-            return !!hasFeature('VIRTUAL_WORLDS')
+            return worldsAllowed(hasFeature)
         }
         catch {
             return false

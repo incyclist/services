@@ -169,11 +169,12 @@ describe('WorldDisplayService', () => {
             expect(WorldDisplayService.isWorldRoute(undefined, on)).toBe(false)
         })
 
-        test('isWorldRoute: not on mobile (the route is ridden as GPX there)', () => {
+        test('isWorldRoute: on mobile only with the mobile toggle (else the route is ridden as GPX there)', () => {
             const prev = getBindings().appInfo
             try {
                 getBindings().appInfo = { getChannel: () => 'mobile' } as any
-                expect(WorldDisplayService.isWorldRoute(worldRoute(), () => true)).toBe(false)
+                expect(WorldDisplayService.isWorldRoute(worldRoute(), name => name === 'VIRTUAL_WORLDS')).toBe(false)
+                expect(WorldDisplayService.isWorldRoute(worldRoute(), () => true)).toBe(true)
                 getBindings().appInfo = { getChannel: () => 'desktop' } as any
                 expect(WorldDisplayService.isWorldRoute(worldRoute(), () => true)).toBe(true)
             }
