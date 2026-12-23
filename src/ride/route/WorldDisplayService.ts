@@ -327,6 +327,11 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         this.worldController?.setPaused(false)
     }
 
+    /** the credits are shown again after the rider pressed Continue (not when pedalling restarts by itself) */
+    onResumedByUser(): void {
+        this.scheduleWorldAttribution()
+    }
+
     onActivityUpdate(activityPos: ActivityUpdate, data: CurrentActivityData): void {
         this.riderSpeed = (data?.speed ?? 0) / 3.6
         super.onActivityUpdate(activityPos, data)

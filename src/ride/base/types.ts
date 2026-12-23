@@ -273,6 +273,8 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
 
     pause(): void
     resume(): void
+    /** the rider pressed Continue and is riding again (not called when pedalling resumes by itself) */
+    onResumedByUser?(): void
     stop(): Promise<void>
     onRideSettingsChanged(settings:object): void
     getDisplayProperties(props:CurrentRideDisplayProps):T

@@ -62,6 +62,8 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
     /** one-shot: set when the activity could not be stored, cleared after being read by getDisplayProperties() */
     protected autosaveNotice: {ts:number}|undefined
     protected simulated: boolean = false
+    /** the ride was resumed by the rider (Continue), not by pedalling: the ride mode is told when the ride is moving again */
+    protected resumedByUser = false
     /** set when the app ended the ride (e.g. the 3D world cannot be shown any more) */
     protected endReason: string|undefined
 
@@ -396,6 +398,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             this.logEvent({ message: "continue activity request",activity: this.activity?.id,userRequested: requester === 'user'});
 
             this.isResuming = true
+            this.resumedByUser = requester==='user'
             this.state = 'Active'
             this.getCoaches().resumeRide()
             
@@ -1067,6 +1070,9 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
             if (currentValues.speed>0 && this.isResuming) {
                 this.displayService.resume()  
+                if (this.resumedByUser)
+                    this.displayService.onResumedByUser?.()
+                this.resumedByUser = false
                 this.isResuming = false        
                 delete this.pauseReason                
             }

@@ -261,6 +261,29 @@ describe('WorldDisplayService', () => {
             }
         })
 
+        test('credits come back 5 s after the rider pressed Continue, not otherwise', () => {
+            jest.useFakeTimers()
+            try {
+                setup()
+                ;(service as any).scheduleWorldAttribution()
+                jest.advanceTimersByTime(5000)
+                ;(service as any).getWorldViewProps()   // first notice is read
+
+                service.resume()                         // pedalling restarted by itself
+                jest.advanceTimersByTime(5000)
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+
+                service.onResumedByUser()
+                jest.advanceTimersByTime(4999)
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+                jest.advanceTimersByTime(1)
+                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Map data: a')
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
         test('pause and resume go to the controller', () => {
             setup()
             const c = fakeController()
