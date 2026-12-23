@@ -276,7 +276,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             return
         this.worldAttributionTimer = setTimeout(() => {
             this.worldAttributionTimer = undefined
-            this.worldNotice = { text: credits.join(' · '), ts: this.now() }
+            this.worldNotice = { text: `Map data: ${credits.join(' · ')}`, ts: this.now() }
             this.emit('state-update')
         }, WORLD_ATTRIBUTION_DELAY)
     }

@@ -253,7 +253,7 @@ describe('WorldDisplayService', () => {
                 ;(service as any).scheduleWorldAttribution()
                 expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
                 jest.advanceTimersByTime(5000)
-                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('a')
+                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Map data: a')
                 expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()   // read once
             }
             finally {
