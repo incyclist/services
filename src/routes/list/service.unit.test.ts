@@ -388,6 +388,13 @@ describe('RouteListService',()=>{
             expect(service.getFilterRouteSourceLabels()['Intervals.icu']).toBe('Intervals.icu')
         })
 
+        test('content types: Video, GPX and 3D are all offered when such routes exist', ()=>{
+            stubRoutes([{hasVideo:true}, {hasVideo:false}, {hasVideo:false, hasWorld:true}])
+            expect(service.getFilterContentTypes()).toEqual(['Video','GPX','3D'])
+            stubRoutes([{hasVideo:true}])
+            expect(service.getFilterContentTypes()).toEqual(['Video'])
+        })
+
         test('getFilterOptions offers the labels',()=>{
             stubRoutes([{source:'EbelingHoppe', apiServer:'Ebeling Hoppe'}])
             service.getFilterCountries = jest.fn().mockReturnValue([])
