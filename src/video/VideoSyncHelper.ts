@@ -608,7 +608,7 @@ export class VideoSyncHelper extends IncyclistService{
     /** raises the rate that is known to work, but only up to what the player has really achieved */
     protected learnSuccessRate() {
         const measured = this.getMeasuredRate()
-        if (measured===undefined || this.rlvStatus.isStalled || !(this.bufferedTime>1))
+        if (measured===undefined || this.rlvStatus.isStalled || !Number.isFinite(this.bufferedTime) || this.bufferedTime<=1)
             return
 
         this.measuredRateMax = Math.max(this.measuredRateMax??0, measured)
