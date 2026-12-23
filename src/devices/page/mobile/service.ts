@@ -107,16 +107,22 @@ export class MobilePairingPageService extends PairingPageService {
         const info = ifs.find( isd => isd.name == this.openedInterfaceSettings)
 
         return {
-            state: this.mapInterfaceState(info.state),
+            state: this.getInterfaceDisplayState(info),
             enabled: info.enabled,
         }
 
     }
 
+    enableInterface( i:TInterface) {
+        this.switchInterface(i,true)
+    }
+
+    disableInterface( i:TInterface) {
+        this.switchInterface(i,false)
+    }
+
     // not yet implemented: BleInterfaceSettings already calls these, but mobile has no backing
-    // action for enable/disable/reconnect/refresh yet - pre-existing no-ops, unchanged by this move
-    enableInterface( i?:TInterface) { /* not yet implemented */ }
-    disableInterface( i?:TInterface) { /* not yet implemented */ }
+    // action for reconnect/refresh yet
     reconnectInterface( i?:TInterface) { /* not yet implemented */ }
     refreshInterface( i?:TInterface) { /* not yet implemented */ }
 
@@ -125,6 +131,24 @@ export class MobilePairingPageService extends PairingPageService {
         this.openedInterfaceSettings = undefined
         this.interfaceSettingsObserver?.stop()
         this.updatePage()
+    }
+
+    protected switchInterface( name:TInterface, enabled:boolean) {
+        this.getDevicePairing().changeInterfaceSettings(name,{name,enabled})
+            .catch( err=>{ this.logError(err,'switchInterface') })
+        this.updatePage()
+    }
+
+    // the interface dialog has its own observer: keep it up to date while it is open
+    protected updatePage() {
+        super.updatePage()
+        if (this.openedInterfaceSettings)
+            this.interfaceSettingsObserver?.emit('update')
+    }
+
+    // an interface that the rider has switched off is not in an error state
+    protected getInterfaceDisplayState( {enabled,state}:EnrichedInterfaceSetting):InterfaceDisplayState {
+        return enabled===false ? 'disabled' : this.mapInterfaceState(state)
     }
 
     protected mapInterfaceState( state:InterfaceState ):InterfaceDisplayState {
@@ -142,10 +166,10 @@ export class MobilePairingPageService extends PairingPageService {
 
     protected getInterfaceDisplayProps( info:EnrichedInterfaceSetting):InterfaceDisplayProps {
 
-        const {name,state} = info
+        const {name} = info
         return {
             name,
-            state: this.mapInterfaceState(state),
+            state: this.getInterfaceDisplayState(info),
             onClick: ()=>{ this.openInterfaceSettings(name as TInterface)}
         }
 
