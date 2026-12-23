@@ -2,6 +2,9 @@ import { Inject } from '../../../base/decorators'
 import { RideSettingsDisplayService } from './service'
 import { AvailabilityResult } from '../../../api/mapAvailability/types'
 
+const mockWorldsEnabled = jest.fn()
+jest.mock('../../../ride/world/enabled', () => ({ worldsEnabled: () => mockWorldsEnabled() }))
+
 describe('RideSettingsDisplayService', () => {
 
     let service: RideSettingsDisplayService
@@ -230,6 +233,46 @@ describe('RideSettingsDisplayService', () => {
             service.setRideView('sat')
 
             expect(setSpy).toHaveBeenCalledWith('preferences.rideView', 'sat')
+        })
+    })
+
+
+    describe('world quality', () => {
+        const withQuality = (value: unknown) => {
+            setup({})
+            const set = jest.fn()
+            ;(service as any).getUserSettings = jest.fn().mockReturnValue({ get: jest.fn().mockReturnValue(value), getValue: jest.fn().mockReturnValue(false), set })
+            return set
+        }
+
+        test('automatic by default, an unknown value counts as automatic', () => {
+            withQuality('auto')
+            expect(service.getWorldQuality()).toBe('auto')
+            withQuality('ultra')
+            expect(service.getWorldQuality()).toBe('auto')
+            withQuality('low')
+            expect(service.getWorldQuality()).toBe('low')
+        })
+
+        test('offered where worlds can be shown, with labels that name no tier', () => {
+            withQuality('mid')
+            ;(service as any).getRideViewRestriction = jest.fn().mockReturnValue({ getActiveRestriction: () => undefined })
+            mockWorldsEnabled.mockReturnValue(true)
+            const { worldQuality } = service.getDisplayProps()
+            expect(worldQuality.value).toBe('mid')
+            expect(worldQuality.options.map(o => o.label)).toEqual(['Automatic (recommended)', 'Best looking', 'Balanced', 'Smoothest'])
+
+            mockWorldsEnabled.mockReturnValue(false)
+            expect(service.getDisplayProps().worldQuality).toBeUndefined()
+        })
+
+        test('setting stores a known value only', () => {
+            const set = withQuality('auto')
+            service.setWorldQuality('low')
+            expect(set).toHaveBeenCalledWith('ride.world.quality', 'low')
+            set.mockClear()
+            service.setWorldQuality('ultra' as any)
+            expect(set).not.toHaveBeenCalled()
         })
     })
 
