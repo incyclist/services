@@ -613,7 +613,7 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
         this.updateRouteCountry(data,{descr})
         this.updateRouteTitle(data,{descr})
 
-        if (points) data.hasGpx = true;
+        if (points || descr.hasGpx) data.hasGpx = true;
 
         if (category?.toLowerCase()==='demo') 
             data.isDemo = true;

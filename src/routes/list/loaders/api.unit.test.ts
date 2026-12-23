@@ -393,6 +393,16 @@ describe('RoutesApiLoader', () => {
             expect(routes.map(r => r.id)).toEqual(['plain'])
         })
 
+        test('hasGpx from the server is kept, even without points in the list entry', async () => {
+            setupApi({ gpx: [descr({ id: 'g1', hasGpx: true, points: undefined }), descr({ id: 'g2', points: undefined })] })
+            service = new RoutesApiLoader();
+            (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+            const { added } = await waitDone(service.load())
+            const routes = added.map(r => r.description)
+            expect(routes.find(r => r.id === 'g1')?.hasGpx).toBe(true)
+            expect(routes.find(r => r.id === 'g2')?.hasGpx).toBe(false)
+        })
+
         test('gpx query rejects: the failure is logged and video results are still processed', async () => {
             setupApi({ rejectGpx: new Error('gpx down'), video: [descr({ id: 'v1' })] })
             service = new RoutesApiLoader();

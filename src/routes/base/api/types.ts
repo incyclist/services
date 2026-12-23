@@ -26,6 +26,7 @@ export interface RouteApiDescription extends RouteBase {
     video?: VideoDescription   
     /** the route can be ridden in a 3D world (the details carry the `world` block) */
     hasWorld?: boolean
+    hasGpx?: boolean
     /** app version that is needed to ride the world */
     minVersion?: string
     world?: WorldDescription
