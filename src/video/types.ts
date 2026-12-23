@@ -87,4 +87,19 @@ export type FreezeMonitorState = {
     measuredRateMax?: number
     /** number of forwards that were skipped as the buffer of a remote video was starving */
     forwardsSuppressed?: number
+    /** number of attempts to wake up a player that did not play */
+    stallRecoveries?: number
+    /** number of stalls which these attempts did not resolve */
+    stallRecoveryFailures?: number
+}
+
+export type StallRecovery = {
+    /** nudge: stalled while playing, resume: did not continue after a pause */
+    kind: 'nudge' | 'resume'
+    attempts: number
+    tsAttempt: number
+    tsStalled: number
+    /** video time that the first attempt has requested */
+    time: number
+    failed?: boolean
 }

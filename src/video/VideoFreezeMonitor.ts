@@ -132,7 +132,9 @@ export class VideoFreezeMonitor {
             maxRequestedRate: this.maxRequestedRate, waitingCount: this.waitingCount,
             videoSource: state.videoSource,
             measuredRateMax: state.measuredRateMax===undefined ? undefined : Math.round(state.measuredRateMax*100)/100,
-            forwardsSuppressed: state.forwardsSuppressed
+            forwardsSuppressed: state.forwardsSuppressed,
+            stallRecoveries: state.stallRecoveries,
+            stallRecoveryFailures: state.stallRecoveryFailures
         })
     }
 
