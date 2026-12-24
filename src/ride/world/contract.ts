@@ -9,12 +9,19 @@ export const WORLD_PROTOCOL = 1
 /** services -> view */
 export type WorldCommand =
     { type: 'init', protocol: number, worldId: string, tier: WorldTier, rideLine: Float32Array, eyeHeight: number,
-      environment?: OrwEnvironment, attribution?: Array<string>, routeDistance: number } |
+      environment?: OrwEnvironment, attribution?: Array<string>, routeDistance: number,
+      /** a circuit: the end of the ride line runs into its start. All route distances are within the lap (0 <= s < end of the ride line) */
+      loop?: boolean,
+      /** build of the package: file names stay the same from build to build, so it goes into every address (caches) */
+      build?: number } |
     /** load one chunk; `url` is relative to the package root. With `ranges` the chunk is shown only while the playhead is inside one of them */
     { type: 'load', id: string, url: string, offset: [number, number, number], kind: 'near' | 'far', ranges?: Array<[number, number]> } |
     { type: 'free', id: string } |
-    /** end of the loaded content: the view stops there and reports `waiting` */
-    { type: 'limit', routeDistance: number } |
+    /**
+     * end of the loaded content: the view stops there and reports `waiting`. In a circuit it can lie beyond the join
+     * (up to one lap ahead of the playhead); without `routeDistance` nothing is missing on the whole lap
+     */
+    { type: 'limit', routeDistance?: number } |
     { type: 'seek', routeDistance: number } |
     /** m/s */
     { type: 'speed', speed: number } |

@@ -1,5 +1,6 @@
 import type { OrwChunk, OrwIndex, WorldTier } from '../orw/types'
 import type { PlanCommand, PlanState } from './types'
+import { lapDifference } from '../lap'
 
 export type { PlanCommand } from './types'
 
@@ -16,12 +17,27 @@ export const LIMIT_MARGIN = 15
 /** the start waits for the content this far ahead of the start position (m) */
 export const START_AHEAD = 300
 
+/** ground with load ranges is needed this much longer than it is ridden on (m); plants are needed for much shorter */
+const GROUND_EXTRA = 600
+
 const CONCURRENCY = 3
 const MAX_ATTEMPTS = 3
 const BACKOFF_MS = 500
 /** after the first attempts the gaps grow: 5 s, 10 s, ... up to this limit */
 const LONG_BACKOFF_MS = 5000
 const MAX_BACKOFF_MS = 30000
+
+/**
+ * Chunks with load ranges are ground (terrain, road, houses), plants near the road, or pictures of plants far away.
+ * In a circuit all of them have ranges. Only ground stops the view while it is missing: it is needed while the rider
+ * is on it, and from far ahead (a circuit can be shorter than that: then it is needed all the way round).
+ */
+const isRangedGround = (c: OrwChunk, lap: number): boolean => {
+    const ranges = c.load ?? []
+    const middle = (c.from + c.to) / 2
+    const needed = ranges.reduce((sum, [a, b]) => sum + b - a, 0)
+    return ranges.some(([a, b]) => middle >= a && middle < b) && (needed >= lap || needed - (c.to - c.from) > GROUND_EXTRA)
+}
 
 const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.from <= to
 
@@ -35,6 +51,10 @@ export class WorldPlan {
     /** near chunks with their own load ranges */
     protected ranged: Array<OrwChunk>
     protected far: Array<OrwChunk>
+    /** near chunks the view cannot go on without, by position */
+    protected ground: Array<OrwChunk>
+    /** length of the lap (circuits only) */
+    protected lap: number | undefined
     protected states = new Map<string, PlanState>()
     protected coverageEnd: number
     protected now: () => number
@@ -42,7 +62,7 @@ export class WorldPlan {
     protected fetched = new Set<string>()
     protected startAhead: number
 
-    constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number, startAhead?: number } = {}) {
+    constructor(index: OrwIndex, protected tier: WorldTier, opts: { now?: () => number, startAhead?: number, loop?: boolean } = {}) {
         this.startAhead = opts.startAhead ?? START_AHEAD
         const chunks = index.tiers[tier]?.chunks ?? []
         const nears = chunks.filter(c => c.kind === 'near').sort((a, b) => a.from - b.from)
@@ -50,6 +70,8 @@ export class WorldPlan {
         this.ranged = nears.filter(c => c.load?.length)
         this.far = chunks.filter(c => c.kind === 'far').sort((a, b) => a.from - b.from)
         this.coverageEnd = index.coverage.to
+        this.ground = nears.filter(c => !c.load?.length || isRangedGround(c, this.coverageEnd))
+        this.lap = opts.loop ? this.coverageEnd : undefined
         this.now = opts.now ?? Date.now
     }
 
@@ -62,9 +84,13 @@ export class WorldPlan {
         ]
     }
 
-    /** s is inside one of the load ranges of c, widened by `before` at the start and `after` at the end */
+    /**
+     * s is inside one of the load ranges of c, widened by `before` at the start and `after` at the end.
+     * The ranges themselves account for the join of a circuit, the widened part has to go round it.
+     */
     protected inRanges(c: OrwChunk, s: number, before: number, after: number): boolean {
-        return (c.load ?? []).some(([a, b]) => s >= a - before && s < b + after)
+        const positions = this.lap && (before || after) ? [s, s - this.lap, s + this.lap] : [s]
+        return (c.load ?? []).some(([a, b]) => positions.some(p => p >= a - before && p < b + after))
     }
 
     /** commands that bring the loaded chunks in line with the playhead at s */
@@ -101,7 +127,7 @@ export class WorldPlan {
                 const st = this.states.get(c.id)
                 return !st || (st.status === 'retry' && (st.retryAt ?? 0) <= t)
             })
-            .sort((a, b) => Math.abs((a.from + a.to) / 2 - s) - Math.abs((b.from + b.to) / 2 - s))
+            .sort((a, b) => this.distanceTo(a, s) - this.distanceTo(b, s))
 
         for (const c of todo) {
             if (inFlight >= CONCURRENCY)
@@ -112,6 +138,11 @@ export class WorldPlan {
             cmds.push({ type: 'load', id: c.id, url: c.url, offset: c.offset, kind: c.kind, ...(c.load ? { ranges: c.load } : {}) })
         }
         return cmds
+    }
+
+    protected distanceTo(c: OrwChunk, s: number): number {
+        const middle = (c.from + c.to) / 2
+        return Math.abs(this.lap ? lapDifference(s, middle, this.lap) : middle - s)
     }
 
     /** the files of the chunk are there (before it is prepared) */
@@ -192,20 +223,32 @@ export class WorldPlan {
 
     /**
      * End of the contiguous loaded content from s on. The view stops there (and reports `waiting`).
-     * At the end of the world it is the end of the coverage.
+     * At the end of the world it is the end of the coverage. In a circuit it goes on beyond the join, and is undefined
+     * if nothing is missing on the whole lap.
      */
-    limit(s: number): number {
+    limit(s: number): number | undefined {
+        if (this.lap) {
+            const lap = this.lap
+            const end = this.groundEnd(s, [...this.ground, ...this.ground.map(c => ({ ...c, from: c.from + lap, to: c.to + lap }))])
+            return end >= s + lap ? undefined : Math.max(s, end - LIMIT_MARGIN)
+        }
+        const end = this.groundEnd(s, this.ground)
+        return end >= this.coverageEnd ? this.coverageEnd : Math.max(s, end - LIMIT_MARGIN)
+    }
+
+    /** end of the ground that is loaded without a gap from s on */
+    protected groundEnd(s: number, ground: Array<OrwChunk>): number {
         let end = s
-        for (const c of this.near) {
+        for (const c of ground) {
             if (c.to <= s)
                 continue
             if (c.from > end)
                 break   // gap
             if (!this.isLoaded(c))
-                return Math.max(s, end - LIMIT_MARGIN)
+                break
             end = Math.max(end, c.to)
         }
-        return end >= this.coverageEnd ? this.coverageEnd : Math.max(s, end - LIMIT_MARGIN)
+        return end
     }
 
     /** chunks that could not be loaded in the quick attempts and are still being retried */

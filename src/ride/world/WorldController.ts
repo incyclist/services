@@ -1,6 +1,7 @@
 import { WorldEvent, WorldLoad, WORLD_PROTOCOL } from './contract'
-import { checkRouteHash, decodeRideLine, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from './orw'
-import { readPackageFile } from './package'
+import { checkRouteHash, decodeRideLine, isClosed, OrwIndex, pickTier, readIndex, RideLine, tiersOf, WorldError, WorldTier } from './orw'
+import { wrapLap } from './lap'
+import { packageFileUrl, readPackageFile } from './package'
 import { classifyGpu, GpuClass } from './gpu'
 import { WORLD_PART_FAILED_NOTICE, WORLD_RELOADING_NOTICE } from './errors'
 import { WorldPlan } from './plan/WorldPlan'
@@ -85,6 +86,24 @@ export class WorldController {
         return this.gpuClass && this.gpuClass !== 'software' ? this.gpuClass : 'mid'
     }
 
+    /**
+     * length of the lap: only for a circuit that is ridden in laps, once the package is read. A route already counts
+     * as a loop when its ends are near each other; the world goes on only if the ride line is really closed.
+     */
+    protected get lap(): number | undefined {
+        return this.props.loop && this.rideLine && isClosed(this.rideLine) ? this.index.coverage.to : undefined
+    }
+
+    /** position in the world: within the lap for a circuit */
+    protected toWorld(routeDistance: number): number {
+        return this.lap ? wrapLap(routeDistance, this.lap) : routeDistance
+    }
+
+    /** where the ride starts in the world */
+    protected get startPosition(): number {
+        return this.toWorld(this.startDistance)
+    }
+
     get source(): 'download' | 'stream' {
         return this.props.world.baseUrl.startsWith('file://') ? 'download' : 'stream'
     }
@@ -99,9 +118,12 @@ export class WorldController {
             const { world, routeHash } = this.props
             const read = this.props.readFile ?? readPackageFile
 
-            this.index = readIndex(await read(world.baseUrl + 'world.json'))
+            // a new build replaces the package in place: the index is always asked for anew, it tells the build of all other files
+            this.index = readIndex(await read(world.baseUrl + 'world.json', { noCache: true }))
             checkRouteHash(this.index, routeHash)
-            this.rideLine = decodeRideLine(await read(world.baseUrl + this.index.path.url), this.index.path)
+            this.rideLine = decodeRideLine(await read(packageFileUrl(world.baseUrl, this.index.path.url, this.index.build)), this.index.path)
+
+            this.sync.setLap(this.lap)
 
             if (this.mounted)
                 this.startView()
@@ -145,19 +167,25 @@ export class WorldController {
         }
     }
 
-    /** the rider moved: keeps the view in sync */
-    onRiderUpdate(routeDistance: number, speed: number): void {
+    /**
+     * the rider moved: keeps the view in sync
+     *
+     * @param routeDistance distance since the start of the route, all laps together (m)
+     * @param speed m/s
+     * @param lapDistance distance within the lap (m), if the ride tracks laps
+     */
+    onRiderUpdate(routeDistance: number, speed: number, lapDistance?: number): void {
         if (this.disposed || this.paused)
             return
         this.lastDistance = routeDistance
 
-        if (this.index && routeDistance > this.index.coverage.to + COVERAGE_TOLERANCE && !this.endReported) {
+        if (this.rideLine && !this.lap && routeDistance > this.index.coverage.to + COVERAGE_TOLERANCE && !this.endReported) {
             this.endReported = true
             this.fail('out-of-coverage', 'the ride is beyond the end of the world')
         }
         if (!this.viewStarted)
             return
-        const cmd = this.sync.onRiderUpdate(routeDistance, speed)
+        const cmd = this.sync.onRiderUpdate(this.toWorld(this.lap ? lapDistance ?? routeDistance : routeDistance), speed)
         if (cmd)
             this.props.emit(cmd)
     }
@@ -221,21 +249,21 @@ export class WorldController {
         if (!this.chosenTier) {
             this.chosenTier = pickTier(tiersOf(this.index.tiers), this.wantedTier())
             this.log('world ride started', {
-                worldBuild: this.props.world.build, formatVersion: this.index.formatVersion, tier: this.chosenTier,
+                worldBuild: this.index.build, formatVersion: this.index.formatVersion, tier: this.chosenTier,
                 source: this.source, qualitySetting: this.props.qualitySetting, gpuClass: this.gpuClass, gpuRenderer: this.gpu
             })
         }
-        this.plan = new WorldPlan(this.index, this.chosenTier, { now: this.now, startAhead: this.props.startAhead })
+        this.plan = new WorldPlan(this.index, this.chosenTier, { now: this.now, startAhead: this.props.startAhead, loop: !!this.lap })
         this.viewStarted = true
         this.visibleSent = false
-        this.lastLimit = undefined
         this.sync.reset()
-        const s = this.playhead ?? this.startDistance
+        const s = this.playhead ?? this.startPosition
+        this.lastLimit = s
 
         this.props.emit({
             type: 'init', protocol: WORLD_PROTOCOL, worldId: this.index.id, tier: this.chosenTier, rideLine: this.rideLine.data,
             eyeHeight: EYE_HEIGHT, environment: this.index.environment, attribution: this.index.attribution ?? this.props.world.attribution,
-            routeDistance: s
+            routeDistance: s, build: this.index.build, ...(this.lap ? { loop: true } : {})
         })
         this.props.emit({ type: 'limit', routeDistance: s })
         this.pump()
@@ -254,7 +282,7 @@ export class WorldController {
     protected reportProgress() {
         if (!this.plan || this.ready || !this.props.onProgress)
             return
-        const { fetched, prepared, total } = this.plan.loadProgress(this.startDistance)
+        const { fetched, prepared, total } = this.plan.loadProgress(this.startPosition)
         const allFetched = total > 0 && fetched >= total
         const phase: WorldLoad['phase'] = allFetched ? 'preparing' : 'loading'
         if (allFetched && this.tsPreparing === undefined) {
@@ -384,7 +412,7 @@ export class WorldController {
     protected pump() {
         if (!this.plan || !this.viewStarted || this.disposed)
             return
-        const s = this.playhead ?? this.startDistance
+        const s = this.playhead ?? this.startPosition
 
         this.plan.update(s).forEach(cmd => this.props.emit(cmd))
 
@@ -394,7 +422,7 @@ export class WorldController {
             this.props.emit({ type: 'limit', routeDistance: limit })
         }
 
-        if (!this.ready && this.plan.isStartReady(this.startDistance)) {
+        if (!this.ready && this.plan.isStartReady(this.startPosition)) {
             this.ready = true
             if (this.slowTimer)
                 clearTimeout(this.slowTimer)

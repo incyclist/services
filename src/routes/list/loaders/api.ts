@@ -36,7 +36,11 @@ const ExistingAndNotUpdated = (existing: RouteInfo, descr: RouteInfo) => {
     if (existing.isLocal)
         return true
 
+    // a new build of a world comes without a new version of the route
+    const sameBuild = descr.build === undefined || existing.build === descr.build
+
     return ((existing.version || 0) >= (descr.version || 0))
+        && sameBuild
         && (!isDeleted || (isDeleted && existing.isDownloaded));
 }
 
@@ -623,8 +627,10 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
             if (video.format) data.videoFormat = video.format
             if (video.url && !data.videoUrl) data.videoUrl = video.url            
         }
-        if (descr.hasWorld)
+        if (descr.hasWorld) {
             data.hasWorld = true
+            data.build = descr.build
+        }
 
         if (apiServer) {
             data.apiServer = apiServer

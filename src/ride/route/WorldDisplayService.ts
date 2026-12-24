@@ -5,7 +5,7 @@ import { ActivityUpdate, CurrentActivityData } from '../../activities/ride/types
 import { Route } from '../../routes/base/model/route'
 import { WorldTier } from '../../routes/base/api/types'
 import { RoutePoint } from '../../routes/base/types'
-import { CurrentRideDisplayProps, GpxDisplayProps, StartContentInfo } from '../base'
+import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, StartContentInfo } from '../base'
 import { describeWorldError } from '../world/errors'
 import { WorldController, WorldEvent, WorldLoad, WorldViewProps } from '../world'
 import { FollowRouteDisplayService } from './FollowRouteDisplayService'
@@ -201,6 +201,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             wantedTier: quality,
             qualitySetting: quality,
             start: this.position?.routeDistance ?? this.startSettings?.startPos ?? 0,
+            loop: this.isLoop() && !this.startSettings?.loopOverwrite,
             startAhead: this.getWorldStartAhead(),
             emit: (cmd) => this.getWorldObserver().emit('command', cmd),
             onProgress: (load) => {
@@ -336,9 +337,9 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     }
 
     protected onPositionUpdate(state: { route: Route, position: RoutePoint }) {
-        const routeDistance = state?.position?.routeDistance
+        const { routeDistance, lapDistance } = (state?.position ?? {}) as CurrentPosition
         if (routeDistance !== undefined)
-            this.worldController?.onRiderUpdate(routeDistance, this.riderSpeed)
+            this.worldController?.onRiderUpdate(routeDistance, this.riderSpeed, lapDistance)
     }
 
     async stop(): Promise<void> {

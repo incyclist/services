@@ -12,6 +12,8 @@ export type WorldControllerProps = {
     qualitySetting?: string
     /** route distance the ride starts at */
     start: number
+    /** a circuit that is ridden in laps */
+    loop?: boolean
     emit: (cmd: WorldCommand) => void
     /** the start is ready: the scenery is shown */
     onReady: () => void
@@ -24,6 +26,6 @@ export type WorldControllerProps = {
     /** how far ahead of the start position the content must be there (m) */
     startAhead?: number
     logEvent: (event: object) => void
-    readFile?: (url: string) => Promise<ArrayBuffer>
+    readFile?: (url: string, opts?: { noCache?: boolean }) => Promise<ArrayBuffer>
     now?: () => number
 }

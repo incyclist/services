@@ -44,4 +44,21 @@ describe('WorldSyncHelper', () => {
         h.onRiderUpdate(100, 8)
         expect(h.onRiderUpdate(100, 8)).toBeUndefined()
     })
+
+    describe('circuit', () => {
+        test('the difference across the join is the short way round: a speed change, no seek', () => {
+            const s = new WorldSyncHelper()
+            s.setLap(1132)
+            s.onPlayback(1131)
+            const cmd: any = s.onRiderUpdate(1, 10)       // the rider is 2 m ahead
+            expect(cmd.type).toBe('speed')
+            expect(cmd.speed).toBeCloseTo(10.4)
+        })
+        test('the view crossed the join first: it slows down', () => {
+            const s = new WorldSyncHelper()
+            s.setLap(1132)
+            s.onPlayback(1)
+            expect((s.onRiderUpdate(1131, 10) as any).speed).toBeCloseTo(9.6)
+        })
+    })
 })

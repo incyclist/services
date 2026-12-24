@@ -29,6 +29,8 @@ export interface RouteApiDescription extends RouteBase {
     hasGpx?: boolean
     /** app version that is needed to ride the world */
     minVersion?: string
+    /** build of the world: goes up when only the content of the world has changed (`version` stays) */
+    build?: number
     world?: WorldDescription
     type?: RouteType,
     localizedTitle?:LocalizedText,

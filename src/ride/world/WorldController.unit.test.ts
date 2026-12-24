@@ -284,4 +284,68 @@ describe('WorldController', () => {
             jest.useRealTimers()
         }
     })
+
+    describe('circuit', () => {
+        const LAP = 1132
+        const ring = () => ({
+            ...index(), build: 7, coverage: { from: 0, to: LAP }, route: { distance: LAP, hash: 'h' }, path: { url: 'path.bin', step: 2, count: 3 },
+            tiers: { high: { chunks: [0, 1].map(i => ({ ...chunk(i), from: i * 566, to: (i + 1) * 566, load: [[0, LAP + 2]] })) } }
+        })
+        const closed = [0, 0, 0, 5, 566, 100, 0, 7, LAP, 0, 0, 5]
+        const open = [0, 0, 0, 5, 566, 100, 0, 7, LAP, 20, 0, 5]
+        let readFile: jest.Mock
+
+        const createRing = async (opts: { start?: number, line?: Array<number>, loop?: boolean, baseUrl?: string } = {}) => {
+            cmds = []
+            onReady = jest.fn(); onError = jest.fn(); onWarning = jest.fn(); logEvent = jest.fn()
+            readFile = jest.fn(async (url: string) => url.includes('world.json') ? enc(ring()) : new Float32Array(opts.line ?? closed).buffer)
+            const c = new WorldController({
+                world: { id: 'w', build: 1, baseUrl: opts.baseUrl ?? 'https://h/w/', tiers: { high: {} }, attribution: [] } as any,
+                routeHash: 'h', wantedTier: 'high', start: opts.start ?? 0, loop: opts.loop ?? true, emit: x => cmds.push(x), onReady, onError, onWarning, logEvent, readFile
+            })
+            await c.prepare()
+            c.onEvent({ type: 'mounted' })
+            return c
+        }
+
+        test('the view is told that it is a circuit, and the build of the package (not the one of the route details)', async () => {
+            await createRing()
+            expect(cmds[0]).toMatchObject({ type: 'init', loop: true, build: 7 })
+            expect(readFile.mock.calls).toEqual([['https://h/w/world.json', { noCache: true }], ['https://h/w/path.bin?b=7']])
+        })
+
+        test('the ride starts, and nothing limits the view once the lap is loaded', async () => {
+            const c = await createRing()
+            answer(c)
+            expect(onReady).toHaveBeenCalledTimes(1)
+            expect(cmds.filter(x => x.type === 'limit').at(-1)).toEqual({ type: 'limit', routeDistance: undefined })
+        })
+
+        test('laps: the view gets the distance within the lap, the ride does not end, the join is no jump', async () => {
+            const c = await createRing()
+            answer(c)
+            c.onEvent({ type: 'playback', routeDistance: 1125, speed: 8 })
+            cmds = []
+            c.onRiderUpdate(1130, 8, 1130)
+            c.onEvent({ type: 'playback', routeDistance: 1131, speed: 8 })
+            c.onRiderUpdate(1133, 8, 1)
+            c.onEvent({ type: 'playback', routeDistance: 2, speed: 8 })
+            c.onRiderUpdate(1141, 8, 9)
+            expect(new Set(cmds.map(x => x.type))).toEqual(new Set(['speed']))      // no seek, load, free, init or visible
+            c.onRiderUpdate(5 * LAP + 9, 8)                                         // lap 6, only the total distance is known
+            expect(cmds.some(x => x.type === 'seek')).toBe(false)
+            expect(onError).not.toHaveBeenCalled()
+            expect(onReady).toHaveBeenCalledTimes(1)
+        })
+
+        test('ridden only once, or the line is not closed: the end of the world ends the ride', async () => {
+            for (const opts of [{ loop: false }, { line: open }]) {
+                const c = await createRing(opts)
+                answer(c)
+                expect((cmds[0] as any).loop).toBeUndefined()
+                c.onRiderUpdate(LAP + 20, 8)
+                expect(onError).toHaveBeenCalledWith('out-of-coverage', expect.any(String))
+            }
+        })
+    })
 })

@@ -297,8 +297,23 @@ describe('WorldDisplayService', () => {
             setup()
             const c = fakeController()
             ;(service as any).riderSpeed = 8
-            ;(service as any).onPositionUpdate({ route: (service as any).route, position: { routeDistance: 120 } })
-            expect(c.onRiderUpdate).toHaveBeenCalledWith(120, 8)
+            ;(service as any).onPositionUpdate({ route: (service as any).route, position: { routeDistance: 2120, lapDistance: 120 } })
+            expect(c.onRiderUpdate).toHaveBeenCalledWith(2120, 8, 120)
+        })
+
+        test.each([
+            ['circuit', true, undefined, true],
+            ['circuit, ridden only once', true, true, false],
+            ['no circuit', false, undefined, false]
+        ])('%s: laps in the world: %s', async (_name, isLoop, loopOverwrite, expected) => {
+            const route = worldRoute()
+            route.description.isLoop = isLoop
+            service = new WorldDisplayService()
+            setupMocks(service, { route, startSettings: { startPos: 0, realityFactor: 100, type: 'Route', loopOverwrite } })
+            jest.spyOn(service as any, 'getOriginalRoute').mockReturnValue(route)
+            ;(service as any).currentRoute = route
+            ;(service as any).startWorld()
+            expect((service as any).worldController.props.loop).toBe(expected)
         })
     })
 })

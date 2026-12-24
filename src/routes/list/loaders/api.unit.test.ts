@@ -272,6 +272,21 @@ describe('RoutesApiLoader', () => {
             expect(dbSave).toHaveBeenCalled()
         })
 
+        test('a new build of a world (same version): the details are read again; the same build: they are not', async () => {
+            for (const { stored, updates } of [{ stored: 1, updates: true }, { stored: 2, updates: false }]) {
+                dbSave.mockClear()
+                dbGetDescription.mockReturnValue({ id: 'r1', version: 1, title: 'World', hasWorld: true, build: stored })
+                dbGetDetails.mockResolvedValue(detail())
+                setupApi({ gpx: [descr({ id: 'r1', version: 1, build: 2 })] })
+                service = new RoutesApiLoader();
+                (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+
+                await waitDone(service.load())
+
+                expect(apiMock.getRouteDetails.mock.calls.length > 0).toBe(updates)
+            }
+        })
+
         test('existing, outdated route: the linkSources marker of the sync survives the refresh', async () => {
             dbGetDescription.mockReturnValue({ id: 'r1', version: 1, title: 'Old title', linkSources: ['A'] })
             dbGetDetails.mockResolvedValue(detail())

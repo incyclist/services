@@ -155,4 +155,73 @@ describe('WorldPlan', () => {
         first.forEach(c => plan.onFetched((c as any).id))
         expect(plan.update(0).filter(c => c.type === 'load').length).toBeGreaterThan(0)
     })
+
+    describe('circuit (all near chunks carry load ranges)', () => {
+        const LAP = 6000
+        const chunk = (id: string, from: number, to: number, load: Array<[number, number]>): OrwChunk => ({ ...near(0), id, from, to, load })
+        const all: Array<OrwChunk> = [
+            chunk('g0', 0, 2000, [[0, 2300], [4500, 6002]]),
+            chunk('g1', 2000, 4000, [[500, 4300]]),
+            chunk('g2', 4000, 6000, [[0, 300], [2500, 6002]]),
+            chunk('plants', 0, 60, [[0, 110], [5760, 6002]]),
+            chunk('pictures', 3000, 3060, [[0, 2760], [3110, 6002]]),
+            chunk('later', 5900, 6000, [[0, 60], [5660, 6002]]),
+            chunk('behindJoin', 200, 260, [[0, 310]]),
+            far('f0', 0, LAP)
+        ]
+        const mk = (loop = true) => new WorldPlan(index(all, LAP), 'high', { now: () => t, loop })
+        const run = (p: WorldPlan, s: number) => {
+            const loads: Array<string> = [], frees: Array<string> = []
+            let cmds = p.update(s)
+            while (cmds.length) {
+                cmds.forEach(c => { if (c.type === 'load') { loads.push(c.id); p.onLoaded(c.id) } else frees.push(c.id) })
+                cmds = p.update(s)
+            }
+            return { loads, frees }
+        }
+
+        test('only ground stops the view: missing plants do not', () => {
+            const p = mk()
+            expect(p.limit(100)).toBe(100)
+            p.onLoaded('g0')
+            expect(p.limit(100)).toBe(2000 - 15)
+        })
+
+        test('the limit goes on beyond the join', () => {
+            const p = mk()
+            p.onLoaded('g2')
+            expect(p.limit(5000)).toBe(6000 - 15)
+            p.onLoaded('g0')
+            expect(p.limit(5000)).toBe(8000 - 15)
+        })
+
+        test('everything is there: no limit', () => {
+            const p = mk()
+            all.forEach(c => p.onLoaded(c.id))
+            expect(p.limit(0)).toBeUndefined()
+            expect(p.limit(5999)).toBeUndefined()
+        })
+
+        test('ridden only once: the limit is the end of the world', () => {
+            const p = mk(false)
+            all.forEach(c => p.onLoaded(c.id))
+            expect(p.limit(5000)).toBe(LAP)
+        })
+
+        test('what is needed right behind the join is loaded before it', () => {
+            const p = mk()
+            run(p, 5000)
+            expect(run(p, 5950).loads).toContain('behindJoin')
+        })
+
+        test('crossing the join frees and loads nothing that is needed on both sides', () => {
+            const p = mk()
+            run(p, 5000)
+            run(p, 5990)
+            const { loads, frees } = run(p, 1)
+            expect(loads).toEqual([])
+            expect(frees).toEqual([])
+            expect(p.isStartReady(1)).toBe(true)
+        })
+    })
 })

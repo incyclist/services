@@ -1,4 +1,5 @@
 import type { WorldCommand } from "./contract"
+import { lapDifference } from "./lap"
 
 /** the view is moved with a seek instead of a speed change once it is further off than this (m) */
 export const SEEK_THRESHOLD = 30
@@ -17,6 +18,12 @@ export const CORRECTION_TIME = 5
 export class WorldSyncHelper {
     protected viewDistance: number | undefined
     protected lastSpeed: number | undefined
+    protected lap: number | undefined
+
+    /** a circuit: all distances are within the lap of this length (m), differences go the short way round */
+    setLap(lap: number | undefined) {
+        this.lap = lap
+    }
 
     /** the view reported its position */
     onPlayback(routeDistance: number) {
@@ -41,7 +48,8 @@ export class WorldSyncHelper {
             return { type: 'seek', routeDistance }
         }
 
-        const diff = this.viewDistance - routeDistance   // > 0: view is ahead
+        // > 0: view is ahead
+        const diff = this.lap ? lapDifference(routeDistance, this.viewDistance, this.lap) : this.viewDistance - routeDistance
         if (Math.abs(diff) > SEEK_THRESHOLD) {
             this.viewDistance = routeDistance
             this.lastSpeed = riderSpeed
