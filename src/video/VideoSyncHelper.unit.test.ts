@@ -826,4 +826,104 @@ describe('VideoSyncHelper',()=>{
             expect(events(sh,'video forwarded')).toHaveLength(1)
         })
     })
+
+    describe('dead player',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = (videoSource:any='local') => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true, videoSource})
+            sh.logEvent = jest.fn()
+            sh.send = jest.fn()
+            sh.onUpdate = jest.fn()
+            sh.isPaused = false
+            sh.bufferedTime = 5000
+            sh.rlvStatus = { ...sh.rlvStatus, rate:1, speed:30, time:100, ts:Date.now(), tsProgress:Date.now()}
+            sh.activityStatus = { ...sh.activityStatus, speed:30, ts:Date.now()}
+            sh.lastRateSent = 1
+            return sh
+        }
+        const events = (sh:any, message:string) => sh.logEvent.mock.calls.filter( c => c[0].message===message).map( c=>c[0])
+        const sent = (sh:any, key:string) => sh.send.mock.calls.filter( c => c[0]===key)
+        let distance = 0
+        const wait = (sh:any, seconds:number) => {
+            for (let i=0;i<seconds;i++) {
+                jest.advanceTimersByTime(1000)
+                sh.onActivityUpdate(++distance, 30)
+            }
+        }
+        // the recovery gives up, then the forward does not complete either
+        const die = (sh:any) => {
+            wait(sh, 10)
+            sh.updateTime(600)
+            wait(sh, 12)
+        }
+
+        beforeEach(()=>{ jest.useFakeTimers(); distance=0 })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('the video is reloaded once, if the forward times out after a failed recovery', () => {
+            const sh = setup()
+            die(sh)
+
+            expect(sent(sh,'reload')).toHaveLength(1)
+            expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'seek-timeout'})])
+        })
+
+        test('the video is reloaded right away, if the player has no data', () => {
+            const sh = setup()
+            sh.playerState = {readyState:1}
+            wait(sh, 10)
+
+            expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'no-data'})])
+        })
+
+        test('no further recovery is tried while the player does not react', () => {
+            const sh = setup()
+            wait(sh, 40)
+
+            expect(events(sh,'video stall recovery')).toHaveLength(2)
+        })
+
+        test('recovery is tried again after a confirmed forward, and reloads if it fails again', () => {
+            const sh = setup()
+            wait(sh, 10)
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(600, 1, {bufferedTime:5000, readyState:4})
+            wait(sh, 10)
+
+            expect(events(sh,'video stall recovery')).toHaveLength(4)
+            expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'recovery-failed'})])
+        })
+
+        test('is not reloaded again within 2 minutes', () => {
+            const sh = setup()
+            sh.playerState = {readyState:1}
+            wait(sh, 10)
+            jest.advanceTimersByTime(20000)
+            sh.failuresWithoutProgress = 1
+            sh.requestReload('seek-timeout')
+
+            expect(sent(sh,'reload')).toHaveLength(1)
+        })
+
+        test('a reload which works is reported', () => {
+            const sh = setup()
+            sh.playerState = {readyState:1}
+            wait(sh, 10)
+            const [, time] = sent(sh,'reload')[0]
+            sh.onVideoPlaybackUpdate(time, 1, {bufferedTime:5000, readyState:4})
+            jest.advanceTimersByTime(1000)
+            sh.onVideoPlaybackUpdate(time+1.5, 1, {bufferedTime:5000, readyState:4})
+
+            expect(events(sh,'video reload done')).toHaveLength(1)
+        })
+
+        test('a converted video is not reloaded', () => {
+            const sh = setup('converted')
+            sh.playerState = {readyState:1}
+            die(sh)
+
+            expect(sent(sh,'reload')).toHaveLength(0)
+        })
+    })
 })

@@ -91,6 +91,8 @@ export type FreezeMonitorState = {
     stallRecoveries?: number
     /** number of stalls which these attempts did not resolve */
     stallRecoveryFailures?: number
+    /** number of times the video had to be loaded again */
+    reloads?: number
 }
 
 export type StallRecovery = {
