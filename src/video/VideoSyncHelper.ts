@@ -16,6 +16,8 @@ const MIN_VIDEO_SPEED = 5       // km/h
 const MAX_EXTRAPOLATION = 1000  // ms
 const SEEK_TIMEOUT = 5000
 const MIN_PLAYING_RATE = 0.1
+// a player lands on a frame, which can be slightly before the requested video time
+const SEEK_TOLERANCE = 0.1              // s
 const MAX_DELTA = 200;
 const MAX_RATE_UPDATE = 500
 const MAX_FWD_FREQ = 60*1000    // once per minute
@@ -246,7 +248,7 @@ export class VideoSyncHelper extends IncyclistService{
                 this.setBufferedTime(e.bufferedTime)
             }
 
-            if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested) {
+            if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested-SEEK_TOLERANCE) {
                 delete this.rlvStatus.timeRequested
                 if (!this.recovery)
                     this.resetRateLimitAfterForward()
@@ -256,7 +258,7 @@ export class VideoSyncHelper extends IncyclistService{
                 
                 updates.push('rlv:time-reset')
             }
-            else if (this.rlvStatus.timeRequested!==undefined && time<this.rlvStatus.timeRequested) {
+            else if (this.rlvStatus.timeRequested!==undefined) {
                 //console.log('# waiting for video time', time, this.rlvStatus.timeRequested)
             }
 
@@ -593,8 +595,9 @@ export class VideoSyncHelper extends IncyclistService{
 
     /** the player waits for data (or does not play at all) and has no considerable buffer to play from */
     protected isStarving():boolean {
-        if (this.rlvStatus.isStalled)
-            return true
+        // a local file does not have to be downloaded: asking for less would not help
+        if (this.videoSource==='local' || this.videoSource==='converted')
+            return false
         const readyState = this.playerState?.readyState
         return readyState!==undefined && readyState<3 && Number.isFinite(this.bufferedTime) && this.bufferedTime<MIN_STARVING_BUFFER
     }
@@ -806,7 +809,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.rlvStatus.ts = Date.now()
         this.tsSeek = Date.now()
         this.seekRetried = false
-        this.freezeMonitor?.onForward()
+        this.freezeMonitor?.onForward(time)
         delete this.tsLastRateUpdate
         delete this.rlvStatus.rateRequested
         delete this.rlvStatus.tsLastRateRequest
@@ -1030,8 +1033,24 @@ export class VideoSyncHelper extends IncyclistService{
         }
     }
 
+    /** an intended standstill is no stall, and the time it took is not held against the player */
+    protected onRateSent(rate:number) {
+        if (rate===0) {
+            this.rlvStatus.isStalled = false
+            delete this.rlvStatus.tsStalled
+            delete this.recovery
+        }
+        else if (this.lastRateSent===0) {
+            if (this.rlvStatus.tsProgress!==undefined)
+                this.rlvStatus.tsProgress = Date.now()
+            if (this.videoTimeAtResume!==undefined)
+                this.rlvStatus.tsResume = Date.now()
+        }
+    }
+
     protected send(event, ...args) {       
         if (event==='rate-update') {
+            this.onRateSent(args[0])
             this.lastRateSent = args[0]
             this.freezeMonitor?.onRateRequest(args[0])
         }
@@ -1169,7 +1188,7 @@ export class VideoSyncHelper extends IncyclistService{
         const timeSinceLastResume = Date.now()-(this.rlvStatus.tsResume??0)
 
         const timeToCheck = Math.min(timeSinceLastUpdate,timeSinceLastResume)
-        if (timeToCheck>2000 && !this.rlvStatus.isStalled && this.rlvStatus.rate>0.1 && !this.isPaused && !this.isStopped) { 
+        if (timeToCheck>2000 && !this.rlvStatus.isStalled && this.isPlaybackRequested() && !this.isPaused && !this.isStopped) { 
             this.rlvStatus.isStalled = true
             this.rlvStatus.tsStalled = timeToCheck===timeSinceLastUpdate ? this.rlvStatus.tsProgress : this.rlvStatus.tsResume
             this.logEvent( {message:'video stalled', time:this.rlvStatus.time,source:'timeout' })
@@ -1194,8 +1213,19 @@ export class VideoSyncHelper extends IncyclistService{
             this.giveUpRecovery()
     }
 
+    /**
+     * The rate that was asked for decides, if the video should be playing: a player that was paused does not
+     * report anymore, so its last reported rate stays
+     */
+    protected isPlaybackRequested():boolean {
+        return (this.lastRateSent ?? this.rlvStatus.rate)>=MIN_PLAYING_RATE
+    }
+
     /** why the player needs to be woken up - undefined, if it does not */
     protected getRecoveryKind():StallRecovery['kind']|undefined {
+        // nothing requested yet (just resumed) is no request to stand still
+        if (this.lastRateSent!==undefined && this.lastRateSent<MIN_PLAYING_RATE)
+            return
         if (this.isStuckAfterResume())
             return 'resume'
         if (this.isStuckWithData())

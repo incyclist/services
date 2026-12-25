@@ -86,6 +86,21 @@ describe('VideoFreezeMonitor', () => {
         })
     })
 
+    test('the position jumps of seeks do not end a freeze', () => {
+        play(5)
+        jest.advanceTimersByTime(4000)
+
+        monitor.onForward(time + 4)
+        monitor.onProgress(time + 3.98)     // never confirmed, and a frame early
+        jest.advanceTimersByTime(3000)
+        monitor.onForward(time + 8)
+        monitor.onProgress(time + 8)
+        jest.advanceTimersByTime(3000)
+
+        expect(events('video freeze')).toHaveLength(1)
+        expect(events('video freeze end')).toHaveLength(0)
+    })
+
     test('a small blip does not end a freeze', () => {
         play(5)
         jest.advanceTimersByTime(10000)
