@@ -7,6 +7,7 @@ const FREEZE_AFTER = 3000
 const RECOVERY_PROGRESS = 1         // video seconds which have to be played ...
 const RECOVERY_WINDOW = 3000        // ... within this time, to end a freeze
 const TRIGGER_WINDOW = 8000
+const SEEK_TOLERANCE = 0.1          // video seconds a player can land before the requested time
 
 type Trigger = 'rate-change' | 'resume' | 'seek'
 
@@ -22,6 +23,7 @@ export class VideoFreezeMonitor {
     private tsProgress = 0
     private progressPoint: number | undefined
     private recovery: { ts: number, time: number } | undefined
+    private seekTarget: number | undefined
     private freeze: { no: number, ms: number } | undefined
     private readonly actions: Partial<Record<Trigger, number>> = {}
     private finished = false
@@ -67,6 +69,13 @@ export class VideoFreezeMonitor {
 
         this.tick()
 
+        // the position jump of a seek is no playback, also if the seek was never confirmed
+        if (this.seekTarget !== undefined && time >= this.seekTarget - SEEK_TOLERANCE) {
+            this.seekTarget = undefined
+            this.progressPoint = time
+            return
+        }
+
         if (this.progressPoint === undefined || time < this.progressPoint) {
             this.progressPoint = time
             return
@@ -82,6 +91,7 @@ export class VideoFreezeMonitor {
 
     /** a completed seek moves the position, but is no playback progress */
     onSeek(): void {
+        this.seekTarget = undefined
         this.progressPoint = undefined
         this.recovery = undefined
     }
@@ -99,7 +109,8 @@ export class VideoFreezeMonitor {
         this.actions['rate-change'] = Date.now()
     }
 
-    onForward(): void {
+    onForward(target?: number): void {
+        this.seekTarget = target
         this.forwards++
         this.actions.seek = Date.now()
     }

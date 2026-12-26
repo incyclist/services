@@ -383,14 +383,24 @@ describe('VideoSyncHelper',()=>{
             expect(sh.maxSuccessRate).toBe(0.0625)
         })
 
-        test('rate increases are not requested while the video is stalled', () => {
+        test('a stall alone does not block rate increases', () => {
+            const sh = setup({isStalled:true, rate:1.5}, {}, 'local')
+            sh.updateRate(2.5)
+            expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+        })
+
+        test('rate increases are not requested while a remote video starves', () => {
             const sh = setup({isStalled:true, rate:1.5})
+            sh.playerState = {readyState:2}
+            sh.bufferedTime = 1
             sh.updateRate(2.5)
             expect(sh.send).not.toHaveBeenCalled()
         })
 
-        test('rate decreases are still requested while the video is stalled', () => {
+        test('rate decreases are still requested while the video starves', () => {
             const sh = setup({isStalled:true, rate:2})
+            sh.playerState = {readyState:2}
+            sh.bufferedTime = 1
             sh.updateRate(1)
             expect(sh.send).toHaveBeenCalledWith('rate-update',1)
         })
@@ -425,11 +435,12 @@ describe('VideoSyncHelper',()=>{
             expect(sh2.maxRate).toBe(1)
         })
 
-        test('the rate limit is not raised while the video is stalled', () => {
-            const sh = setup({isStalled:true})
+        test('the rate limit is not raised while a remote video starves', () => {
+            const sh = setup()
+            sh.playerState = {readyState:2}
             sh.maxRate = 1
             sh.tsLastIssue = Date.now()-20000
-            sh.bufferedTime = 10
+            sh.bufferedTime = 2
             sh.recoverRateLimit()
             expect(sh.maxRate).toBe(1)
         })
@@ -740,6 +751,79 @@ describe('VideoSyncHelper',()=>{
             sh.resume()
             wait(sh, 10)
             expect(nudges(sh)).toHaveLength(0)
+        })
+    })
+
+    describe('a video which is paused on purpose',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = () => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true, videoSource:'local'})
+            sh.logEvent = jest.fn()
+            sh.onUpdate = jest.fn()
+            sh.observer = {emit:jest.fn()}
+            sh.isPaused = false
+            sh.bufferedTime = 5000
+            sh.rlvStatus = { ...sh.rlvStatus, rate:0.45, speed:30, time:100, ts:Date.now(), tsProgress:Date.now()}
+            sh.activityStatus = { ...sh.activityStatus, speed:5, ts:Date.now()}
+            return sh
+        }
+        const events = (sh:any, message:string) => sh.logEvent.mock.calls.filter( c => c[0].message===message)
+        let distance = 0
+        const wait = (sh:any, seconds:number) => {
+            for (let i=0;i<seconds;i++) {
+                jest.advanceTimersByTime(1000)
+                sh.onActivityUpdate(++distance, 5)
+            }
+        }
+
+        beforeEach(()=>{ jest.useFakeTimers(); distance=0 })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('is no stall, although the player still reports its last rate', () => {
+            const sh = setup()
+            sh.send('rate-update',0)
+            wait(sh, 10)
+
+            expect(events(sh,'video stalled')).toHaveLength(0)
+            expect(events(sh,'video stall recovery')).toHaveLength(0)
+        })
+
+        test('is not restarted by a resume recovery', () => {
+            const sh = setup()
+            sh.pause()
+            sh.resume()
+            sh.send('rate-update',0)
+            wait(sh, 10)
+
+            expect(events(sh,'video stall recovery')).toHaveLength(0)
+        })
+
+        test('gets the full time to start again', () => {
+            const sh = setup()
+            sh.send('rate-update',0)
+            wait(sh, 10)
+            sh.send('rate-update',1)
+            wait(sh, 1)
+
+            expect(events(sh,'video stalled')).toHaveLength(0)
+        })
+
+        test('ends a stall', () => {
+            const sh = setup()
+            sh.rlvStatus.isStalled = true
+            sh.send('rate-update',0)
+
+            expect(sh.rlvStatus.isStalled).toBe(false)
+        })
+
+        test('a seek which lands a frame early is completed', () => {
+            const sh = setup()
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(599.98, 1, {bufferedTime:5000})
+
+            expect(sh.rlvStatus.timeRequested).toBeUndefined()
+            expect(events(sh,'video forwarded')).toHaveLength(1)
         })
     })
 })
