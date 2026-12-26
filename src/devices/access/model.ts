@@ -58,6 +58,8 @@ export interface InterfaceList {[index: string]: InterfaceInfo}
 export interface EnrichedInterfaceSetting extends InterfaceSetting{
     state: InterfaceState
     isScanning: boolean;
+    /** the app isn't allowed to use the interface (e.g. the Bluetooth permission is missing on Android) */
+    permissionDenied?: boolean
 }
 
 
