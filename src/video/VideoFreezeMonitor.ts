@@ -115,6 +115,12 @@ export class VideoFreezeMonitor {
         this.actions.seek = Date.now()
     }
 
+    /** the video is loaded again and continues at the given time */
+    onReload(target: number): void {
+        this.seekTarget = target
+        this.actions.seek = Date.now()
+    }
+
     onWaiting(): void {
         this.waitingCount++
     }
@@ -145,7 +151,8 @@ export class VideoFreezeMonitor {
             measuredRateMax: state.measuredRateMax===undefined ? undefined : Math.round(state.measuredRateMax*100)/100,
             forwardsSuppressed: state.forwardsSuppressed,
             stallRecoveries: state.stallRecoveries,
-            stallRecoveryFailures: state.stallRecoveryFailures
+            stallRecoveryFailures: state.stallRecoveryFailures,
+            reloads: state.reloads
         })
     }
 

@@ -39,6 +39,10 @@ const RECOVERY_NUDGE = 0.1              // s
 const RECOVERY_PROGRESS = 0.5           // s of video beyond the seek target, which prove that it plays again
 const RECOVERY_MIN_SEEK = 1             // s - a seek to the rider goes at least this far
 const RECOVERY_RETRY_OFFSET = 2         // s - the second attempt goes further
+// A player which does not react to seeks anymore only gets going again by loading the video anew
+const MIN_RELOAD_INTERVAL = 2*60*1000
+const MAX_FAILURES_BEFORE_RELOAD = 2
+const HAVE_METADATA = 1                 // readyState: the player has no data to play
 
 // Some players (e.g. AVPlayer on iOS) can not follow frequent playback rate changes: every change disturbs
 // the playback, so the video falls behind further, which triggers even more changes.
@@ -97,6 +101,11 @@ export class VideoSyncHelper extends IncyclistService{
     protected videoTimeAtResume?: number
     protected seekTarget?: number
     protected buffers?: Array<{start:number,end:number}>
+    protected failuresWithoutProgress = 0
+    protected seekConfirmed?: boolean
+    protected reload?: {time:number, ts:number}
+    protected tsReload?: number
+    protected reloads = 0
     protected stallRecoveries = 0
     protected stallRecoveryFailures = 0
     
@@ -250,6 +259,7 @@ export class VideoSyncHelper extends IncyclistService{
 
             if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested-SEEK_TOLERANCE) {
                 delete this.rlvStatus.timeRequested
+                this.seekConfirmed = true
                 if (!this.recovery)
                     this.resetRateLimitAfterForward()
                 this.progressSamples = []
@@ -281,6 +291,7 @@ export class VideoSyncHelper extends IncyclistService{
             }
 
             this.checkRecovered(time)
+            this.checkReloaded(time)
             this.checkIfStalledEnded(time)
             this.checkSeekTimeout()
 
@@ -701,6 +712,8 @@ export class VideoSyncHelper extends IncyclistService{
         if (this.seekRetried) {
             this.logEvent({message:'video forward timeout', newTime:time})
             delete this.rlvStatus.timeRequested
+            if (this.failuresWithoutProgress>0)
+                this.requestReload('seek-timeout')
             return
         }
 
@@ -996,6 +1009,11 @@ export class VideoSyncHelper extends IncyclistService{
             delete this.videoTimeAtResume
             delete this.seekTarget
             delete this.buffers
+            delete this.reload
+            delete this.tsReload
+            delete this.seekConfirmed
+            this.failuresWithoutProgress = 0
+            this.reloads = 0
             delete this.measuredRateMax
             delete this.tsLastFwdSuppressedLog
             delete this.tsStart;
@@ -1019,7 +1037,7 @@ export class VideoSyncHelper extends IncyclistService{
         const requestedRate = this.lastRateSent ?? this.rlvStatus.rate
         return {
             // while a recovery seek is pending, the video is still frozen
-            expectedPlaying: !this.isPaused && !this.isStopped && (this.rlvStatus.timeRequested===undefined || this.recovery!==undefined) && requestedRate>=MIN_PLAYING_RATE,
+            expectedPlaying: !this.isPaused && !this.isStopped && (this.rlvStatus.timeRequested===undefined || this.recovery!==undefined || this.reload!==undefined) && requestedRate>=MIN_PLAYING_RATE,
             videoTime: this.rlvStatus.time,
             requestedRate,
             playerRate: this.rlvStatus.rate,
@@ -1029,7 +1047,8 @@ export class VideoSyncHelper extends IncyclistService{
             measuredRateMax: this.measuredRateMax,
             forwardsSuppressed: this.forwardsSuppressed,
             stallRecoveries: this.stallRecoveries,
-            stallRecoveryFailures: this.stallRecoveryFailures
+            stallRecoveryFailures: this.stallRecoveryFailures,
+            reloads: this.reloads
         }
     }
 
@@ -1202,6 +1221,10 @@ export class VideoSyncHelper extends IncyclistService{
         if (this.isPaused || this.isStopped || (this.rlvStatus.timeRequested!==undefined && !this.recovery))
             return
 
+        // after a failure only a confirmed seek shows that the player still reacts
+        if (this.failuresWithoutProgress>0 && !this.seekConfirmed)
+            return
+
         const kind = this.getRecoveryKind()
         if (!kind || Date.now()-(this.recovery?.tsAttempt??0)<RECOVERY_AFTER)
             return
@@ -1261,9 +1284,7 @@ export class VideoSyncHelper extends IncyclistService{
         const {time} = this.rlvStatus
         const fallback = time + (kind==='nudge' ? RECOVERY_NUDGE : 0)
 
-        const {routeDistance,speed,ts} = this.activityStatus
-        const position = routeDistance + (Date.now()-ts)/1000*(speed??0)/3.6
-        const riderTime = this.getVideoTimeByPosition(this.loopMode ? position % this.route.description.distance : position)
+        const riderTime = this.getRiderVideoTime()
         const offset = attempt>1 ? RECOVERY_RETRY_OFFSET : 0
         const target = Math.min(Math.max(riderTime, time+RECOVERY_MIN_SEEK)+offset, this.getTotalTime()-RECOVERY_MIN_SEEK)
 
@@ -1297,6 +1318,13 @@ export class VideoSyncHelper extends IncyclistService{
         this.stallRecoveryFailures++
         delete this.rlvStatus.timeRequested
         this.logEvent({message:'video stall recovery failed', attempts:this.recovery.attempts, videoSource:this.videoSource, bufferedTime:n(this.bufferedTime,1)})
+
+        this.failuresWithoutProgress++
+        this.seekConfirmed = false
+        if (this.playerState?.readyState<=HAVE_METADATA)
+            this.requestReload('no-data')
+        else if (this.failuresWithoutProgress>=MAX_FAILURES_BEFORE_RELOAD)
+            this.requestReload('recovery-failed')
     }
 
     protected checkRecovered(time:number) {
@@ -1308,6 +1336,51 @@ export class VideoSyncHelper extends IncyclistService{
 
         this.logEvent({message:'video stall recovered', durationMs:Date.now()-this.recovery.tsStalled})
         delete this.recovery
+        this.failuresWithoutProgress = 0
+    }
+
+    protected checkReloaded(time:number) {
+        if (!this.reload || time<=this.reload.time+RECOVERY_PROGRESS)
+            return
+
+        this.logEvent({message:'video reload done', durationMs:Date.now()-this.reload.ts})
+        delete this.reload
+    }
+
+    /**
+     * Asks the player to load the video again and to continue at the position of the rider.
+     * A player which does not support this ignores the request
+     */
+    protected requestReload(reason:'no-data'|'seek-timeout'|'recovery-failed') {
+        if (this.isPaused || this.isStopped || this.videoSource==='converted')
+            return
+        if (Date.now()-(this.tsReload??0)<MIN_RELOAD_INTERVAL)
+            return
+
+        const riderTime = this.getRiderVideoTime()
+        const time = Number.isFinite(riderTime) ? Math.max(0,Math.min(riderTime, this.getTotalTime()-RECOVERY_MIN_SEEK)) : this.rlvStatus.time
+
+        this.tsReload = Date.now()
+        this.reload = {time, ts:Date.now()}
+        this.reloads++
+        this.failuresWithoutProgress = 0
+        delete this.recovery
+        delete this.rlvStatus.rateRequested
+        this.logEvent({message:'video reload', reason, readyState:this.playerState?.readyState, newTime:n(time,1)})
+
+        this.rlvStatus.timeRequested = time
+        this.seekTarget = time
+        this.tsSeek = Date.now()
+        this.seekRetried = false
+        this.freezeMonitor?.onReload(time)
+        this.send('reload', time)
+    }
+
+    /** the video time which belongs to the current position of the rider */
+    protected getRiderVideoTime():number {
+        const {routeDistance,speed,ts} = this.activityStatus
+        const position = routeDistance + (Date.now()-ts)/1000*(speed??0)/3.6
+        return this.getVideoTimeByPosition(this.loopMode ? position % this.route.description.distance : position)
     }
 
     protected checkIfStalledEnded(time:number) {
@@ -1323,6 +1396,7 @@ export class VideoSyncHelper extends IncyclistService{
             return
 
         if (time>this.rlvPrev.time) {
+            this.failuresWithoutProgress = 0
             this.rlvStatus.isStalled = false
             const duration = Date.now()-(this.rlvStatus.tsStalled??0)
             delete this.rlvStatus.tsStalled
