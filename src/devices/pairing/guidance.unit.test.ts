@@ -199,25 +199,19 @@ describe('getPairingGuidanceText', () => {
                 .toBe("Can't search: ANT+ unavailable.")
         })
 
-        it('mobile with Bluetooth off links to Bluetooth settings', () => {
-            expect(getPairingGuidanceText('S1', { platform: 'mobile', unavailable: ['ble'] }, 'full')).toEqual({
-                text: "Can't search: Bluetooth is off.",
-                link: 'Bluetooth settings',
-            })
+        it('mobile with a Bluetooth issue names it, with what solves it', () => {
+            const params = { platform: 'mobile' as const, unavailable: ['ble' as const], hint: 'bluetooth-permission' as const }
+            expect(getPairingGuidanceText('S1', params)).toEqual({ text: "Incyclist isn't allowed to use Bluetooth.", link: 'Allow', action: 'request-permission' })
+            expect(getPairingGuidanceText('S1', params, 'short').text).toBe('Bluetooth not allowed.')
         })
 
-        it('mobile with Bluetooth off, short variant', () => {
-            expect(getPairingGuidanceText('S1', { platform: 'mobile', unavailable: ['ble'] }, 'short')).toEqual({
-                text: 'Bluetooth is off.',
-                link: 'Settings',
-            })
+        it('mobile with Wi-Fi and Bluetooth both off names both, and still offers to turn Bluetooth on', () => {
+            const params = { platform: 'mobile' as const, unavailable: ['ble' as const, 'wifi' as const], hint: 'bluetooth-off' as const, bluetooth: { turnOn: 'prompt' as const } }
+            expect(getPairingGuidanceText('S1', params)).toEqual({ text: "Can't search: Bluetooth and Wi-Fi are off.", link: 'Turn on', action: 'turn-on' })
         })
 
-        it('mobile with Wi-Fi and Bluetooth both off uses plural and generic settings link', () => {
-            expect(getPairingGuidanceText('S1', { platform: 'mobile', unavailable: ['ble', 'wifi'] })).toEqual({
-                text: "Can't search: Bluetooth and Wi-Fi are off.",
-                link: 'Settings',
-            })
+        it('mobile with only Wi-Fi to search with, and that is off', () => {
+            expect(getPairingGuidanceText('S1', { platform: 'mobile', unavailable: ['wifi'] })).toEqual({ text: "Can't search: Wi-Fi is off." })
         })
     })
 
@@ -380,18 +374,41 @@ describe('getPairingHint (S1b)', () => {
     })
 
     it('copy for each hint, full and short', () => {
-        expect(getPairingGuidanceText('S1b', { hint: 'bluetooth-permission' }).link).toBe('Open settings')
+        expect(getPairingGuidanceText('S1b', { hint: 'bluetooth-permission' })).toMatchObject({ link: 'Allow', action: 'request-permission' })
         expect(getPairingGuidanceText('S1b', { hint: 'bluetooth-permission' }, 'short').text).toBe('Bluetooth not allowed.')
-        expect(getPairingGuidanceText('S1b', { hint: 'bluetooth-off' })).toEqual({ text: "Bluetooth is off, so most trainers won't show up.", link: 'Bluetooth settings' })
+        expect(getPairingGuidanceText('S1b', { hint: 'bluetooth-off', bluetooth: { turnOn: 'prompt' } }))
+            .toEqual({ text: 'Bluetooth is off on this device.', link: 'Turn on', action: 'turn-on' })
         expect(getPairingGuidanceText('S1b', { hint: 'ant' }).text)
             .toBe('ANT+ stick not found. If you use one, plug it in, try another USB port, or close other apps that use it.')
         expect(getPairingGuidanceText('S1b', { hint: 'ant' }).link).toBeUndefined()
     })
 
-    it('S1 mobile with Bluetooth denied does not say off', () => {
-        expect(getPairingGuidanceText('S1', { platform: 'mobile', bluetoothDenied: true })).toEqual({
-            text: "Can't search: Bluetooth is not allowed.",
-            link: 'Open settings',
+    describe('mobile: with a configured trainer', () => {
+        const outage = { ...mobile, ...held, interfaces: [down('ble'), up('wifi')], anyDeviceSelected: true, trainerName: 'Neo' }
+
+        it.each(['connecting', 'unavailable'] as const)('the Bluetooth issue replaces the state of a Bluetooth trainer (%s)', (trainerPhase) => {
+            expect(derivePairingStatus({ ...outage, trainerPhase, trainerInterface: 'ble' })).toBe('S1b')
+        })
+
+        it('a Wi-Fi trainer keeps its own state, as Bluetooth does not matter to it', () => {
+            expect(derivePairingStatus({ ...outage, trainerPhase: 'unavailable', trainerInterface: 'wifi' })).toBe('S7')
+        })
+
+        it('a row that is ready to ride wins', () => {
+            expect(derivePairingStatus({ ...outage, trainerInterface: 'ble', canStartRide: true })).toBe('S2')
+        })
+    })
+
+    describe('mobile: Bluetooth turned off in the app', () => {
+        const input = { platform: 'mobile' as const, interfaces: [off('ble'), up('wifi')], anyDeviceSelected: false }
+
+        it('is not mentioned while the search runs', () => {
+            expect(getPairingHint(input)).toBeUndefined()
+        })
+
+        it('is mentioned once nothing was found, or if the trainer needs it', () => {
+            expect(getPairingHint({ ...input, searchEndedWithNothing: true })).toBe('bluetooth-disabled')
+            expect(getPairingHint({ ...input, anyDeviceSelected: true, trainerInterface: 'ble' })).toBe('bluetooth-disabled')
         })
     })
 })

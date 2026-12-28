@@ -1,6 +1,7 @@
 export * from './service'
 export * from './model'
 export * from './guidance'
+export * from './bluetooth'
 export * from './status'
 export * from './capability'
 export * from './helper'

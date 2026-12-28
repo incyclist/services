@@ -21,9 +21,9 @@ describe('getPairingStatusDisplay', () => {
     it('S1 on mobile when Bluetooth is the only interface and it is off', () => {
         const status = getPairingStatusDisplay({ ...base, interfaces: [{ id: 'ble', enabled: true, available: false }] })
         expect(status.id).toBe('S1')
-        expect(status.text).toBe("Can't search: Bluetooth is off.")
+        expect(status.text).toBe('Bluetooth is off on this device.')
         expect(status.shortText).toBe('Bluetooth is off.')
-        expect(status.link).toBe('Bluetooth settings')
+        expect(status.link).toBeUndefined()
         expect(status.dot).toBe('red')
     })
 
@@ -125,13 +125,13 @@ describe('getPairingStatusDisplay', () => {
             expect(status.link).toBeUndefined()
         })
 
-        it('carries the settings link for Bluetooth off on mobile', () => {
+        it('offers to turn Bluetooth on on mobile', () => {
             const status = getPairingStatusDisplay({
                 ...base,
-                interfaces: [{ id: 'ble', enabled: true, available: false }, { id: 'wifi', enabled: true, available: true }],
+                interfaces: [{ id: 'ble', enabled: true, available: false, bluetooth: { turnOn: 'prompt' } }, { id: 'wifi', enabled: true, available: true }],
                 partialOutageSince: 0, now: PARTIAL_OUTAGE_DEBOUNCE_MS,
             })
-            expect(status).toMatchObject({ id: 'S1b', link: 'Bluetooth settings', shortText: 'Bluetooth is off.', shortLink: 'Settings' })
+            expect(status).toMatchObject({ id: 'S1b', link: 'Turn on', shortText: 'Bluetooth is off.', shortLink: 'Turn on', action: 'turn-on' })
         })
 
         it('is not shown before it has held long enough', () => {
@@ -281,14 +281,34 @@ describe('toPairingInterfaceStates', () => {
 
         // nothing else can search: the status itself names the permission
         const noSearch = getPairingStatusDisplay({ ...base, interfaces: states })
-        expect(noSearch.text).toBe("Can't search: Bluetooth is not allowed.")
+        expect(noSearch.text).toBe("Incyclist isn't allowed to use Bluetooth.")
 
         // Wi-Fi can still search: the hint names it
         const partial = getPairingStatusDisplay({
             ...base, interfaces: [...states, { id: 'wifi', enabled: true, available: true }],
             partialOutageSince: 0, now: PARTIAL_OUTAGE_DEBOUNCE_MS,
         })
-        expect(partial).toMatchObject({ id: 'S1b', text: "Incyclist isn't allowed to use Bluetooth, so most trainers won't show up." })
+        expect(partial).toMatchObject({ id: 'S1b', text: "Incyclist isn't allowed to use Bluetooth." })
+    })
+})
+
+describe('getPairingStatusDisplay - Location off (mobile)', () => {
+    const interfaces: PairingStatusSource['interfaces'] = [
+        { id: 'ble', enabled: true, available: true, bluetooth: { locationOff: true } }, { id: 'wifi', enabled: false, available: false },
+    ]
+    const trainer = (iface: string) => ({ capability: 'control', selected: 'udid-1', deviceName: 'Neo', connectState: 'failed', interface: iface })
+    const src: PairingStatusSource = { ...base, interfaces, trainerPhase: 'unavailable', partialOutageSince: 0, now: PARTIAL_OUTAGE_DEBOUNCE_MS }
+
+    it('is named instead of a Bluetooth trainer that cannot be reached', () => {
+        expect(getPairingStatusDisplay({ ...src, capabilities: [trainer('ble')] })).toMatchObject({
+            id: 'S1b', shortText: 'Turn on Location to find devices.', link: 'Open settings', action: 'open-location-settings',
+        })
+    })
+
+    it('is not blamed for a Wi-Fi trainer that cannot be reached', () => {
+        const status = getPairingStatusDisplay({ ...src, capabilities: [trainer('wifi')] })
+        expect(status.id).toBe('S7')
+        expect(status.action).toBeUndefined()
     })
 })
 

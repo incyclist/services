@@ -86,6 +86,7 @@ describe('DevicesPageService - characterization of current pairing page behaviou
 
     beforeEach( ()=> {
         Inject('DevicePairing', pairing)
+        Inject('DeviceAccess', { enrichWithAccessState: jest.fn( (i:unknown)=>i) })
         Inject('AppState', appState)
         Inject('DeviceConfiguration', deviceConfig)
         Inject('Bindings', { ui })
@@ -105,6 +106,7 @@ describe('DevicesPageService - characterization of current pairing page behaviou
     afterEach( ()=> {
         (service as any).reset()
         Inject('DevicePairing', null)
+        Inject('DeviceAccess', null)
         Inject('AppState', null)
         Inject('DeviceConfiguration', null)
         Inject('Bindings', null)
