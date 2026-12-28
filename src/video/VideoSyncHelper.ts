@@ -214,12 +214,7 @@ export class VideoSyncHelper extends IncyclistService{
 
     /** raises the rate limit step by step, once the player copes again after it had to wait for data */
     protected recoverRateLimit() {
-        if (this.videoSource==='remote') {
-            this.remoteRateLimit?.onPlaying(this.bufferedTime, this.playerState?.readyState!==undefined)
-            return
-        }
-
-        if (this.tsLastIssue===undefined || this.isStarving())
+        if (this.videoSource==='remote' || this.tsLastIssue===undefined || this.isStarving())
             return
 
         const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
@@ -269,6 +264,11 @@ export class VideoSyncHelper extends IncyclistService{
 
             if (e.bufferedTime!==undefined) {
                 this.setBufferedTime(e.bufferedTime)
+            }
+
+            if (this.videoSource==='remote' && this.rlvStatus.timeRequested===undefined) {
+                this.deliveryMeter?.onProgress(time, this.bufferedTime, e.networkState)
+                this.remoteRateLimit?.onProgress(this.bufferedTime, e.networkState)
             }
 
             if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested-SEEK_TOLERANCE) {
@@ -424,6 +424,12 @@ export class VideoSyncHelper extends IncyclistService{
         //this.onUpdate(['rlv:waiting'])
     }
 
+    /** the speed the connection currently delivers, undefined (and therefore not logged) if it is not known */
+    protected getDeliveredRate():number|undefined {
+        const rate = this.deliveryMeter?.getCurrent()?.rate
+        return rate===undefined ? undefined : n(rate,2) as number
+    }
+
     /** a remote video waits because of its connection: it gets limited to what the connection delivers */
     protected onRemoteVideoWaiting(time:number, rate:number) {
         delete this.rlvStatus.rateRequested
@@ -533,7 +539,7 @@ export class VideoSyncHelper extends IncyclistService{
                     debug = { ...debug, rlvStatus:this.rlvStatus, activityStatus: this.activityStatus }
                 }
                 this.logEvent({message:'video playback update',updates:updates.join('|'),delta:n(delta,1), bufferedTime:n(this.bufferedTime,1), rlvDistance:f(rlvDistance), actDistance:f(actDistance), 
-                                    rlvTime: n(this.rlvStatus?.time,2),rate: n(this.rlvStatus.rate,2), maxRate: n(this.maxRate,2), maxSuccessRate: n(this.maxSuccessRate,2),...debug  })
+                                    rlvTime: n(this.rlvStatus?.time,2),rate: n(this.rlvStatus.rate,2), maxRate: n(this.maxRate,2), maxSuccessRate: n(this.maxSuccessRate,2), measuredRate: this.getDeliveredRate(),...debug  })
 
             }
 

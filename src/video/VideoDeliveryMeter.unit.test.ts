@@ -89,6 +89,69 @@ describe('VideoDeliveryMeter', () => {
         })
     })
 
+    describe('current speed', () => {
+        const LOADING = 2
+        const IDLE = 1
+
+        // the end of the buffer moves on with the given speed, reported in steps (as some players do)
+        let time: number, end: number
+        const download = (seconds: number, speed: number, { step = 0, networkState = LOADING as number | undefined } = {}) => {
+            for (let i = 0; i < seconds * 4; i++) {
+                jest.advanceTimersByTime(250)
+                time += 0.1
+                end += speed / 4
+                const reported = step ? Math.floor(end / step) * step : end
+                meter.onProgress(time, Math.max(0, reported - time), networkState)
+            }
+        }
+        beforeEach(() => { time = 0; end = 5 })
+
+        test('is measured while the player downloads', () => {
+            download(12, 0.8)
+            expect(meter.getCurrent()?.rate).toBeCloseTo(0.8, 1)
+        })
+
+        test('is not known during the first seconds', () => {
+            download(5, 0.8)
+            expect(meter.getCurrent()).toBeUndefined()
+        })
+
+        test('follows a change within about 10s', () => {
+            download(20, 0.6)
+            download(11, 2)
+            expect(meter.getCurrent()?.rate).toBeCloseTo(2, 1)
+        })
+
+        test('drops, if nothing arrives anymore', () => {
+            download(20, 1)
+            download(20, 0)
+            expect(meter.getCurrent()?.rate).toBeLessThan(0.5)
+        })
+
+        test('is not known with a full buffer', () => {
+            download(20, 1)
+            download(1, 0, { networkState: IDLE })
+            expect(meter.getCurrent()).toBeUndefined()
+        })
+
+        test('is not known after a seek or if the video starts again', () => {
+            download(20, 1)
+            meter.interrupt()
+            expect(meter.getCurrent()).toBeUndefined()
+
+            download(20, 1)
+            time = end = 0
+            download(1, 1)
+            expect(meter.getCurrent()).toBeUndefined()
+        })
+
+        test('tells how precise it is', () => {
+            download(60, 1, { step: 12, networkState: undefined })
+            expect(meter.getCurrent()?.resolution).toBeCloseTo(12)
+            expect(meter.getCurrent()?.rate).toBeCloseTo(1, 0)
+        })
+    })
+
     test('ignores a video which jumped back', () => {
         waitingAfter(0, 100)
         waitingAfter(10, 5)

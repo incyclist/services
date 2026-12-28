@@ -506,13 +506,15 @@ describe('VideoSyncHelper',()=>{
                 expect(sh.limitRate(4)).toBeCloseTo(0.72)
             })
 
-            test('is raised while the video plays with a well filled buffer', () => {
+            test('follows, when the connection gets faster', () => {
                 const sh = limited()
                 sh.rlvStatus.time = 108
-                const before = sh.limitRate(4)
-                sh.playerState = {readyState:4}
-                play(sh, 10, 1, 1, {bufferedTime:35, readyState:4})
-                expect(sh.limitRate(4)).toBeGreaterThan(before+0.5)
+                for (let i=0;i<50;i++) {        // played at 0.5x, loaded at 2x
+                    jest.advanceTimersByTime(250)
+                    sh.rlvStatus.time += 0.125
+                    sh.onVideoPlaybackUpdate(sh.rlvStatus.time, 0.5, {bufferedTime:1+i*0.375, readyState:4, networkState:2})
+                }
+                expect(sh.limitRate(4)).toBeGreaterThan(1.7)
             })
 
             test('suppresses forwards, also with some buffer', () => {

@@ -1,21 +1,34 @@
 import { RemoteRateLimit } from './RemoteRateLimit'
+import { DeliveryMeasurement } from './VideoDeliveryMeter'
+
+const LOADING = 2
+const IDLE = 1
 
 describe('RemoteRateLimit', () => {
     let delivered: number | undefined
+    let current: DeliveryMeasurement | undefined
     let limit: RemoteRateLimit
 
     const after = (seconds: number) => jest.advanceTimersByTime(seconds * 1000)
-    const play = (seconds: number, buffer: number | undefined, knowsReadyState = true) => {
+    const play = (seconds: number, buffer: number | undefined, networkState: number | undefined = LOADING) => {
         for (let i = 0; i < seconds; i++) {
             after(1)
-            limit.onPlaying(buffer, knowsReadyState)
+            limit.onProgress(buffer, networkState)
         }
     }
+    const playUnknown = (seconds: number, buffer: number) => {
+        for (let i = 0; i < seconds; i++) {
+            after(1)
+            limit.onProgress(buffer)
+        }
+    }
+    const measured = (rate: number, props: Partial<DeliveryMeasurement> = {}) => ({ rate, age: 500, resolution: 0.5, ...props })
 
     beforeEach(() => {
         jest.useFakeTimers()
         delivered = undefined
-        limit = new RemoteRateLimit({ getRecentRate: () => delivered } as any)
+        current = undefined
+        limit = new RemoteRateLimit({ getRecentRate: () => delivered, getCurrent: () => current } as any)
     })
     afterEach(() => { jest.useRealTimers() })
 
@@ -30,7 +43,7 @@ describe('RemoteRateLimit', () => {
         expect(limit.getLimit(0)).toBe(1)
     })
 
-    test.each([[1.2, 1.08], [0.9, 0.81], [0.5, 0.7], [10, 4]])('stays below the delivered speed of %s', (speed, expected) => {
+    test.each([[1.2, 1.08], [0.9, 0.81], [0.3, 0.5], [10, 4]])('stays below the delivered speed of %s', (speed, expected) => {
         delivered = speed
         limit.onWaiting()
         expect(limit.getLimit(0)).toBeCloseTo(expected)
@@ -67,11 +80,53 @@ describe('RemoteRateLimit', () => {
         expect(limit.getLimit(0)).toBe(1)
     })
 
-    test('ends, once the buffer stayed well filled', () => {
+    test('does not limit before the player had to wait, even if the connection seems to be slow', () => {
+        current = measured(0.3)
+        play(60, 1)
+        expect(limit.isActive()).toBe(false)
+    })
+
+    test('uses the current speed on a stop, if it is known precisely', () => {
+        delivered = 1.5
+        current = measured(1)
         limit.onWaiting()
-        play(10, 40)
+        expect(limit.getLimit(0)).toBeCloseTo(0.9)
+    })
+
+    test.each([
+        ['outdated', { age: 6000 }],
+        ['too coarse', { resolution: 36 }]
+    ])('uses the speed between the stops, if the current one is %s', (_, props) => {
+        delivered = 1.5
+        current = measured(1, props)
+        limit.onWaiting()
+        expect(limit.getLimit(0)).toBeCloseTo(1.35)
+    })
+
+    test('follows the current speed up and down', () => {
+        limit.onWaiting()
+        current = measured(2)
+        play(1, 3)
+        expect(limit.getLimit(0)).toBeCloseTo(1.8)
+        current = measured(0.8)
+        play(1, 3)
+        expect(limit.getLimit(0)).toBeCloseTo(0.72)
+    })
+
+    test('is not lowered by a measurement that is too coarse', () => {
+        limit.onWaiting()
+        current = measured(0.6, { resolution: 36 })
+        play(1, 10)
+        expect(limit.getLimit(0)).toBe(1)
+    })
+
+    test.each([['reported by the player', IDLE], ['assumed from its size', undefined]])('is raised with a full buffer (%s), until it ends', (_, networkState) => {
+        limit.onWaiting()
+        current = measured(0.6)
+        const run = (seconds: number) => networkState ? play(seconds, 25, networkState) : playUnknown(seconds, 25)
+        run(5)
         expect(limit.getLimit(0)).toBeCloseTo(1.5)
-        play(60, 40)
+        run(30)
         expect(limit.isActive()).toBe(false)
     })
 
@@ -84,28 +139,35 @@ describe('RemoteRateLimit', () => {
     describe('player which might report an empty buffer although it has data', () => {
         test('gets more in small steps, 30s after the last stop', () => {
             limit.onWaiting()
-            play(30, 0, false)
+            playUnknown(30, 0)
             expect(limit.getLimit(0)).toBe(1)
-            play(11, 0, false)
+            playUnknown(6, 0)
             expect(limit.getLimit(0)).toBeCloseTo(1.1)
+        })
+
+        test('gets nothing extra while the speed is known', () => {
+            limit.onWaiting()
+            current = measured(1, { resolution: 6 })
+            playUnknown(60, 0)
+            expect(limit.getLimit(0)).toBeCloseTo(0.9)
         })
 
         test('has to play longer without a stop, if that was too much', () => {
             limit.onWaiting()
-            play(35, 0, false)
+            playUnknown(35, 0)
             limit.onWaiting()
-            play(60, 0, false)
+            playUnknown(60, 0)
             expect(limit.getLimit(0)).toBe(1)
-            play(1, 0, false)
+            playUnknown(1, 0)
             expect(limit.getLimit(0)).toBeCloseTo(1.05)
         })
 
         test('does not have to play longer, if the stop was caused by a seek', () => {
             limit.onWaiting()
-            play(35, 0, false)
+            playUnknown(35, 0)
             limit.onSeek()
             limit.onWaiting()
-            play(31, 0, false)
+            playUnknown(31, 0)
             expect(limit.getLimit(0)).toBeCloseTo(1.05)
         })
     })
