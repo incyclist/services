@@ -147,6 +147,20 @@ describe('DevicePairingService - switching a capability while the mobile page is
         expectConnected([Control, Power, Speed, Cadence])
     })
 
+    test('switching the interface off releases the trainer, switching it on connects it again', async () => {
+        await pairing.changeInterfaceSettings('ble', { name: 'ble', enabled: false })
+        await jest.advanceTimersByTimeAsync(10000)
+
+        expect(states()).toEqual([])
+        expect(ride.started.size).toBe(0)
+        expect((pairing as any).state.canStartRide).toBe(false)
+
+        await pairing.changeInterfaceSettings('ble', { name: 'ble', enabled: true })
+        await jest.advanceTimersByTimeAsync(90000)
+
+        expectConnected([Control, Power, Speed, Cadence])
+    })
+
     test('a page that was left right after the switch starts nothing', async () => {
         const attempts = ride.startAdapters.mock.calls.length
         pairing.useCapability(Cadence)
