@@ -55,6 +55,13 @@ describe('VideoFreezeMonitor', () => {
         expect(events('video freeze')).toEqual([expect.objectContaining({ freezeNo: 1, trigger: 'rate-change' })])
     })
 
+    test('the freeze tells if the window was hidden', () => {
+        state.windowHidden = true
+        play(5)
+        jest.advanceTimersByTime(10000)
+        expect(events('video freeze')).toEqual([expect.objectContaining({ windowHidden: true })])
+    })
+
     describe('when the app itself was stalled', () => {
 
         // the timer and the player reports are delivered by the same event loop: if it is blocked,

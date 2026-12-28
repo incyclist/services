@@ -6,6 +6,7 @@ import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
 import { RemoteRateLimit } from './RemoteRateLimit';
+import { isWindowHidden } from '../utils/platform';
 import { v4 as generateUUID } from 'uuid';
 
 
@@ -1094,6 +1095,7 @@ export class VideoSyncHelper extends IncyclistService{
             playerRate: this.rlvStatus.rate,
             bufferedAhead: this.bufferedTime,
             ...this.playerState,
+            windowHidden: isWindowHidden(),
             videoSource: this.videoSource,
             measuredRateMax: this.measuredRateMax,
             ...this.deliveryMeter?.getResult(),
@@ -1263,7 +1265,7 @@ export class VideoSyncHelper extends IncyclistService{
         if (timeToCheck>2000 && !this.rlvStatus.isStalled && this.isPlaybackRequested() && !this.isPaused && !this.isStopped) { 
             this.rlvStatus.isStalled = true
             this.rlvStatus.tsStalled = timeToCheck===timeSinceLastUpdate ? this.rlvStatus.tsProgress : this.rlvStatus.tsResume
-            this.logEvent( {message:'video stalled', time:this.rlvStatus.time,source:'timeout' })
+            this.logEvent( {message:'video stalled', time:this.rlvStatus.time,source:'timeout', windowHidden:isWindowHidden() })
             if (this.videoSource==='remote')
                 this.remoteRateLimit?.onStalled()
             else
@@ -1362,7 +1364,7 @@ export class VideoSyncHelper extends IncyclistService{
 
         this.recovery = {kind, attempts:attempt, tsAttempt:Date.now(), tsStalled, time}
         this.stallRecoveries++
-        this.logEvent({message:'video stall recovery', attempt, kind, bufferedTime:n(this.bufferedTime,1), rateBefore:n(rateBefore,2), newTime:n(time,1)})
+        this.logEvent({message:'video stall recovery', attempt, kind, bufferedTime:n(this.bufferedTime,1), rateBefore:n(rateBefore,2), newTime:n(time,1), windowHidden:isWindowHidden()})
 
         this.send('rate-update', Math.min(rateBefore||1, 1))
         // not a forward: it does not count against the forward limit, so a forward remains as fallback
@@ -1373,7 +1375,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.recovery.failed = true
         this.stallRecoveryFailures++
         delete this.rlvStatus.timeRequested
-        this.logEvent({message:'video stall recovery failed', attempts:this.recovery.attempts, videoSource:this.videoSource, bufferedTime:n(this.bufferedTime,1)})
+        this.logEvent({message:'video stall recovery failed', attempts:this.recovery.attempts, videoSource:this.videoSource, bufferedTime:n(this.bufferedTime,1), windowHidden:isWindowHidden()})
 
         this.failuresWithoutProgress++
         this.seekConfirmed = false
@@ -1423,7 +1425,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.failuresWithoutProgress = 0
         delete this.recovery
         delete this.rlvStatus.rateRequested
-        this.logEvent({message:'video reload', reason, readyState:this.playerState?.readyState, newTime:n(time,1)})
+        this.logEvent({message:'video reload', reason, readyState:this.playerState?.readyState, newTime:n(time,1), windowHidden:isWindowHidden()})
 
         this.rlvStatus.timeRequested = time
         this.seekTarget = time
