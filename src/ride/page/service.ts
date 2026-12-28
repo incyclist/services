@@ -587,7 +587,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             video,
             videos,
             route: props.route,
-            autosaveNotice: props.autosaveNotice
+            autosaveNotice: props.autosaveNotice,
+            slowConnectionNotice: props.slowConnectionNotice
         }
         return displayProps
     }
