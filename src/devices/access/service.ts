@@ -281,6 +281,8 @@ export class DeviceAccessService  extends IncyclistService{
         return interfaces.map( i => {
             const info = this.interfaces[i.name]
             const enriched={...i} as EnrichedInterfaceSetting
+            // the given interfaces may already be enriched: don't keep a flag that no longer applies
+            delete enriched.permissionDenied
 
             if(!info) {
                 enriched.state = 'unavailable'
