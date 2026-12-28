@@ -1,4 +1,5 @@
 import type { DevicePairingStatus } from "../../pairing/model"
+import type { BluetoothIssueDisplayProps } from "../../pairing/bluetooth"
 import type { PairingStatusDisplayProps } from "../../pairing/status"
 import type { PairingTrainerRole } from "../../pairing/guidance"
 import type { PairingHelperReason } from "../../pairing/helper"
@@ -133,6 +134,8 @@ export type DeviceSelectionProps = {
     canSelectAll: boolean
     /** set after a pick in the Resistance list that takes slots held by a different device */
     conflictStep?: ConflictStepProps
+    /** why Bluetooth devices are missing in the list (mobile) */
+    bluetoothIssue?: BluetoothIssueDisplayProps
     onClose: ()=>void
 }
 
@@ -205,6 +208,8 @@ export type InterfaceSettingsDisplayProps = {
     state?: InterfaceDisplayState
     error?: string
     enabled: boolean
+    /** why Bluetooth can't find devices, and what solves it; not set if all is fine */
+    bluetoothIssue?: BluetoothIssueDisplayProps
 }
 
 export type NextPageAction = { nextPage:string}

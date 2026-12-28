@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { PairingGuidance, TRAINER_ATTEMPT_TIMEOUT_MS } from './guidance'
+import { HELPER_THRESHOLD_MS, PairingGuidance, TRAINER_ATTEMPT_TIMEOUT_MS } from './guidance'
 import { PARTIAL_OUTAGE_DEBOUNCE_MS } from '../../../pairing'
 import type { PairingState, PairingStatusSource } from '../../../pairing'
 
@@ -436,6 +436,22 @@ describe('PairingGuidance - status line', ()=> {
             expect(guidance.getStatus(antMissing).id).toBe('S5')
             jest.advanceTimersByTime(PARTIAL_OUTAGE_DEBOUNCE_MS)
             expect(guidance.getStatus(antMissing).id).toBe('S1b')
+        })
+
+        test('the helper does not open while a Bluetooth issue has to be solved first', ()=> {
+            guidance.openVisit({visitId:'visit-2', platform:'mobile'})
+            const fine:PairingStatusSource = { ...antBack, platform:'mobile', interfaces:[{ id:'ble', enabled:true, available:true }] }
+            const locationOff:PairingStatusSource = { ...fine, interfaces:[{ id:'ble', enabled:true, available:true, bluetooth:{ locationOff:true } }] }
+
+            // the page renders again whenever the guidance reports a change
+            onChange.mockImplementation( ()=>{ guidance.getStatus(locationOff) })
+            guidance.getStatus(locationOff)
+            jest.advanceTimersByTime(HELPER_THRESHOLD_MS.mobile + 1000)
+            expect(guidance.getStatus(locationOff).id).toBe('S1b')
+            expect(guidance.getHelper().phase).toBe('hidden')
+
+            guidance.getStatus(fine)
+            expect(guidance.getHelper().phase).toBe('open')
         })
 
         test('an outage that clears within the hold never shows, and no update fires for it', ()=> {

@@ -60,6 +60,23 @@ export interface EnrichedInterfaceSetting extends InterfaceSetting{
     isScanning: boolean;
     /** the app isn't allowed to use the interface (e.g. the Bluetooth permission is missing on Android) */
     permissionDenied?: boolean
+    /** what the app's Bluetooth binding knows about the device's Bluetooth access, if it reports it */
+    bluetooth?: BluetoothAccessInfo
+}
+
+/**
+ * Facts about the device's Bluetooth access that only the app knows. An app's Bluetooth binding can
+ * report them as `accessInfo`.
+ */
+export interface BluetoothAccessInfo {
+    /** the rider can't be asked for the missing permission (again), only the device's settings can change it */
+    permissionBlocked?: boolean
+    /** the permission the device needs to search for Bluetooth devices ('location' up to Android 11) */
+    permission?: 'bluetooth' | 'location'
+    /** how Bluetooth is turned on: by a system prompt that the app can show, or by the rider in the Control Centre */
+    turnOn?: 'prompt' | 'control-centre'
+    /** Location is off, on a device that finds no Bluetooth devices without it (Android 11 and older) */
+    locationOff?: boolean
 }
 
 
