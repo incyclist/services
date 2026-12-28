@@ -7,6 +7,7 @@ import { Workout } from '../../workouts'
 import { RideDisplayService } from './service'
 import { Observer } from '../../base/types'
 import { RideType } from '../base'
+import { RideModeService } from '../base/base'
 import sydney from '../../../__tests__/data/routes/sydney.json'
 import { Route } from '../../routes/base/model/route'
 import { createFromJson } from '../../routes'
@@ -221,6 +222,7 @@ describe('RideDisplayService', () => {
     describe('adjustDevicePower', () => {
         let service: any
         let sendUpdate: jest.Mock
+        let getExpectedTargetPower: jest.Mock
         let gearChange: jest.Mock
         let simulatorPowerUp: jest.Mock
         let getControlAdapter: jest.Mock
@@ -237,13 +239,14 @@ describe('RideDisplayService', () => {
         beforeEach(() => {
             service = new RideDisplayService()
             sendUpdate = jest.fn()
+            getExpectedTargetPower = jest.fn()
             gearChange = jest.fn()
             simulatorPowerUp = jest.fn()
             getControlAdapter = jest.fn().mockReturnValue({ udid: '123' })
             getCyclingMode = jest.fn()
 
             service.getDeviceRide = jest.fn().mockReturnValue({ getControlAdapter, getCyclingMode })
-            service.getRideModeService = jest.fn().mockReturnValue({ sendUpdate })
+            service.getRideModeService = jest.fn().mockReturnValue({ sendUpdate, getExpectedTargetPower })
             service.gearChange = gearChange
             service.simulatorPowerUp = simulatorPowerUp
         })
@@ -282,14 +285,62 @@ describe('RideDisplayService', () => {
             expect(result).toEqual({ type: 'targetPower', value: NaN })
         })
 
-        test('ERG mode -> reports the change that takes effect: the mode ignores one to less than 10W', () => {
-            const erg = (targetPower: number) => mockMode({ isERG: jest.fn().mockReturnValue(true), prevRequest: { targetPower } })
+        test('ERG mode -> a change to less than 10W is not sent and reported as not applied', () => {
+            getCyclingMode.mockReturnValue(mockMode({ isERG: jest.fn().mockReturnValue(true) }))
 
-            getCyclingMode.mockReturnValue(erg(100))
+            getExpectedTargetPower.mockReturnValue(60)
             expect(service.adjustDevicePower(-50)?.applied).toBe(-50)
+            expect(sendUpdate).toHaveBeenCalledTimes(1)
 
-            getCyclingMode.mockReturnValue(erg(50))
+            getExpectedTargetPower.mockReturnValue(59)
             expect(service.adjustDevicePower(-50)?.applied).toBe(0)
+            expect(sendUpdate).toHaveBeenCalledTimes(1)
+        })
+
+        // the first change is sent at once, the ones that follow while it is processed are sent as one
+        test.each([
+            ['the first change is applied at once', 0],
+            ['the first change has to wait for another update of the device', 100],
+        ])('ERG mode -> quick changes: reports what takes effect in total, %s', async (_title, applyDelay) => {
+            jest.useFakeTimers()
+            try {
+                const mode = mockMode({ isERG: jest.fn().mockReturnValue(true), prevRequest: { targetPower: 140 } }) as any
+                // same rule as in PowerBasedCyclingModeBase.checkForTempPowerAdjustments()
+                const apply = (delta: number) => {
+                    const targetPower = mode.prevRequest.targetPower + delta
+                    if (targetPower >= 10)
+                        mode.prevRequest = { targetPower }
+                }
+                const deviceUpdate = jest.fn(async (request: { targetPowerDelta: number }) => {
+                    if (applyDelay)
+                        await new Promise(done => setTimeout(done, applyDelay))
+                    apply(request.targetPowerDelta)
+                    await new Promise(done => setTimeout(done, 150))
+                })
+                getCyclingMode.mockReturnValue(mode)
+
+                const rideMode = new RideModeService() as any
+                rideMode.getDeviceRide = jest.fn().mockReturnValue({ getControlAdapter, getCyclingMode, sendUpdate: deviceUpdate })
+                service.getRideModeService.mockReturnValue(rideMode)
+
+                let applied = 0
+                for (const step of [-50, -50, -50, -50, 5, -5]) {
+                    applied += service.adjustDevicePower(step).applied
+                    await jest.advanceTimersByTimeAsync(30)
+                }
+                await jest.advanceTimersByTimeAsync(2000)
+
+                expect(applied).toBe(-100)
+                expect(mode.prevRequest.targetPower).toBe(40)
+
+                // UNDO
+                service.adjustDevicePower(-applied)
+                await jest.advanceTimersByTimeAsync(2000)
+                expect(mode.prevRequest.targetPower).toBe(140)
+            }
+            finally {
+                jest.useRealTimers()
+            }
         })
 
         test('Simulator mode -> reports the change that takes effect: the power does not go below 0', () => {

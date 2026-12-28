@@ -1585,9 +1585,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             return { type: 'targetPower', value: Number.NaN, applied }
         }
         else if (mode.isERG()) {
-            const applied = this.getAppliedPowerDelta(mode,inc)
-            this.getRideModeService().sendUpdate({targetPowerDelta:inc} )
-            return { type: 'targetPower', value: Number.NaN, applied }
+            return { type: 'targetPower', value: Number.NaN, applied: this.changeTargetPower(inc) }
         }
         else if (mode.isSIM() || mode.isResistance()) {
             let gearDelta = inc/5
@@ -1607,17 +1605,20 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
     /**
      * The power based cycling modes ignore a change that would set less than MIN_TARGET_POWER
-     * (`PowerBasedCyclingModeBase.checkForTempPowerAdjustments()` in incyclist-devices).
+     * (`PowerBasedCyclingModeBase.checkForTempPowerAdjustments()` in incyclist-devices). Such a change
+     * is not sent: changes requested in quick succession are sent as one, which would be ignored as a whole.
      *
-     * To be called before the change is sent.
-     *
-     * @returns the change that will take effect, or `undefined` if the current target is not known
+     * @returns the change (W) that takes effect, or `undefined` if the current target is not known
      */
-    protected getAppliedPowerDelta(mode:CyclingMode, inc:number):number|undefined {
-        const target = (mode as unknown as {prevRequest?:{targetPower?:number}}).prevRequest?.targetPower
-        if (!target)
-            return undefined
-        return target+inc<MIN_TARGET_POWER ? 0 : inc
+    protected changeTargetPower(inc:number):number|undefined {
+        const rideMode = this.getRideModeService()
+        const target = rideMode.getExpectedTargetPower()
+
+        if (target!==undefined && target+inc<MIN_TARGET_POWER)
+            return 0
+
+        rideMode.sendUpdate({targetPowerDelta:inc} )
+        return target===undefined ? undefined : inc
     }
 
     /** @returns the change (W) that took effect: neither power nor speed go below 0 */

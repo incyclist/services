@@ -283,6 +283,8 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
 
     getScreenshotInfo(fileName:string, time:number):ScreenShotInfo
     sendUpdate(request?:UpdateRequest)
+    /** The target power (W) once all requested power changes are processed. Undefined if it is not known */
+    getExpectedTargetPower(): number|undefined
     getLogProps():object
 
     getCurrentRoute():Route
