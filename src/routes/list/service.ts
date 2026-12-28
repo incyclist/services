@@ -210,9 +210,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             this.subscribeStats()
             this.emit('opened', this.observer, this.stats===undefined )
 
-            // enforce redraw of cards if units have changed by user (metric<->imperial)
-            const unitsObserver = this.getUserSettings().requestNotifyOnChange('routeList','preferences.units' )
-            unitsObserver.on( 'changed',this.redrawCards.bind(this))
+            this.subscribeUnits()
 
                 
         }
@@ -225,7 +223,18 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         return {observer: this.observer, lists:this.getLists() }
     }
 
+    // enforce redraw of cards if units have changed by user (metric<->imperial)
+    // search() runs on every filter change: removing the previous subscription keeps it to a single one
+    protected subscribeUnits() {
+        const settings = this.getUserSettings()
+        settings.stopNotifyOnChange('routeList')
+        settings.requestNotifyOnChange('routeList','preferences.units').on('changed',this.redrawCards.bind(this))
+    }
+
     protected redrawCards() {
+        // the cards out of view aren't redrawn, and their cached properties have the old units
+        this.cardPropsCache.clear()
+
         const lists = this.getLists()
         lists.forEach( list=> {
             const cards = list.getCards()
@@ -237,8 +246,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                 
             })
         })
-        
 
+        this.emitLists('updated')
     }
 
     private resetLists() {
@@ -378,6 +387,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         const res = this.searchRepo(filters)
 
         this.subscribeStats()
+        this.subscribeUnits()
         this.emit('opened', this.observer, this.stats===undefined )
 
 
