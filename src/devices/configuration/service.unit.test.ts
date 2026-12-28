@@ -299,47 +299,32 @@ describe( 'DeviceConfigurationService',()=>{
             expect(toggle.add).not.toHaveBeenCalledWith('KettlerRacerBluetooth')
         })
 
-        test('VIRTUAL_SHIFTING_FC82 not set: VirtualShiftingFC82 is not enabled',()=>{
+        test('KETTLER_V2 received after the start: KettlerRacerBluetooth is enabled immediately', async ()=>{
             testData = {}
             service.initFeatureToggles()
-            expect(toggle.add).not.toHaveBeenCalledWith('VirtualShiftingFC82')
-        })
-
-        test('VIRTUAL_SHIFTING_FC82 set: VirtualShiftingFC82 is enabled',()=>{
-            testData = {VIRTUAL_SHIFTING_FC82:true}
-            service.initFeatureToggles()
-            expect(toggle.add).toHaveBeenCalledWith('VirtualShiftingFC82')
-        })
-
-        test.each([
-            ['KETTLER_V2','KettlerRacerBluetooth'],
-            ['VIRTUAL_SHIFTING_FC82','VirtualShiftingFC82']
-        ])('%s received after the start: %s is enabled immediately', async (key,feature)=>{
-            testData = {}
-            service.initFeatureToggles()
-            await changeSetting(key,true)
-            expect(toggle.has(feature)).toBe(true)
+            await changeSetting('KETTLER_V2',true)
+            expect(toggle.has('KettlerRacerBluetooth')).toBe(true)
         })
 
         test('a toggle changing several times: every change is applied', async ()=>{
             testData = {}
             service.initFeatureToggles()
 
-            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
-            expect(toggle.has('VirtualShiftingFC82')).toBe(true)
+            await changeSetting('KETTLER_V2',true)
+            expect(toggle.has('KettlerRacerBluetooth')).toBe(true)
 
-            await changeSetting('VIRTUAL_SHIFTING_FC82',false)
-            expect(toggle.has('VirtualShiftingFC82')).toBe(false)
+            await changeSetting('KETTLER_V2',false)
+            expect(toggle.has('KettlerRacerBluetooth')).toBe(false)
 
-            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
-            expect(toggle.has('VirtualShiftingFC82')).toBe(true)
+            await changeSetting('KETTLER_V2',true)
+            expect(toggle.has('KettlerRacerBluetooth')).toBe(true)
         })
 
         test('the same value received again: the feature is not added twice', async ()=>{
-            testData = {VIRTUAL_SHIFTING_FC82:true}
+            testData = {KETTLER_V2:true}
             service.initFeatureToggles()
-            await changeSetting('VIRTUAL_SHIFTING_FC82',true)
-            expect(toggle.add.mock.calls.filter( ([f]) => f==='VirtualShiftingFC82')).toHaveLength(1)
+            await changeSetting('KETTLER_V2',true)
+            expect(toggle.add.mock.calls.filter( ([f]) => f==='KettlerRacerBluetooth')).toHaveLength(1)
         })
 
         test('each toggle is only registered once for changes', async ()=>{
@@ -349,7 +334,7 @@ describe( 'DeviceConfigurationService',()=>{
             service.initFeatureToggles()
 
             const keys = userSettings.requestNotifyOnChange.mock.calls.map( ([,key]) => key)
-            expect(keys).toEqual(['KETTLER_V2','VIRTUAL_SHIFTING_FC82'])
+            expect(keys).toEqual(['KETTLER_V2'])
         })
     })
 
