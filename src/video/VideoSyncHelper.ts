@@ -212,6 +212,11 @@ export class VideoSyncHelper extends IncyclistService{
         if (this.tsLastIssue===undefined || this.isStarving())
             return
 
+        if (this.videoSource==='remote') {
+            this.recoverRemoteRateLimit()
+            return
+        }
+
         const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
         const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
         if (timeSinceLastIssue<=5 || timeSinceLastRateIncrease<=1 || !Number.isFinite(this.bufferedTime) || this.bufferedTime<0.75)
@@ -224,6 +229,34 @@ export class VideoSyncHelper extends IncyclistService{
         if (timeSinceLastIssue>10 && this.bufferedTime>=2.5)
             this.maxRate = MAX_PLAYBACK_RATE
 
+        this.clearRateIssueAtMaxRate()
+    }
+
+    /**
+     * A connection which was too slow once, usually stays slow: the limit of a remote video is only raised step by step.
+     * Not all players report the buffered time precisely (it can be 0 although there is some data). If such a player
+     * cannot tell whether it is waiting for data, the limit is also raised - slowly - while no buffer is reported
+     */
+    protected recoverRemoteRateLimit() {
+        const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
+        const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
+        if (!Number.isFinite(this.bufferedTime))
+            return
+
+        let step:number
+        if (this.bufferedTime>=MIN_STARVING_BUFFER && timeSinceLastIssue>5 && timeSinceLastRateIncrease>1)
+            step = 0.2
+        else if (this.playerState?.readyState===undefined && timeSinceLastIssue>30 && timeSinceLastRateIncrease>10)
+            step = 0.1
+        else
+            return
+
+        this.maxRate = Math.min(this.maxRate+step, MAX_PLAYBACK_RATE)
+        this.tsLastRateIncrease = Date.now()
+        this.clearRateIssueAtMaxRate()
+    }
+
+    protected clearRateIssueAtMaxRate() {
         if (this.maxRate===MAX_PLAYBACK_RATE) {
             delete this.tsLastIssue
             delete this.bufferedTimePrevIncrease
@@ -385,7 +418,8 @@ export class VideoSyncHelper extends IncyclistService{
         this.cntWaitingEvents++
 
         // rate was requested might have caused the waiting event (too fast)
-        if (this.rlvStatus.rateRequested) {
+        // a remote video waits because of its connection: it is only limited to what was really played (see below)
+        if (this.rlvStatus.rateRequested && this.videoSource!=='remote') {
             if (this.rlvStatus.rateRequested>this.maxSuccessRate) { // we are beyond the fastest confirmed playback rate
                 this.maxRate = Math.max(this.maxSuccessRate,0.5)
             }
@@ -746,7 +780,8 @@ export class VideoSyncHelper extends IncyclistService{
         if (this.recovery?.failed)
             requested = Math.min(requested,1)
 
-        if (this.tsLastIssue===undefined) {
+        // for a remote video the rate that once worked does not count anymore, once the player had to wait for data
+        if (this.tsLastIssue===undefined || this.videoSource==='remote') {
             return Math.max(0, Math.min(requested, this.maxRate))
         }
 
@@ -763,12 +798,13 @@ export class VideoSyncHelper extends IncyclistService{
             return
         }
 
-        if (!this.isPaused && !this.isStopped && this.rlvStatus.rate!==undefined && Math.abs(requested-this.rlvStatus.rate)<0.01)  {
+        const rate = this.limitRate(requested)
+
+        // compared after limiting: a video that plays faster than the limit has to be slowed down
+        if (!this.isPaused && !this.isStopped && this.rlvStatus.rate!==undefined && Math.abs(rate-this.rlvStatus.rate)<0.01)  {
             delete this.rlvStatus.rateRequested
             return;
         }
-
-        const rate = this.limitRate(requested)
 
         if (rate===this.rlvStatus.rate)
             return;

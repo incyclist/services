@@ -469,6 +469,88 @@ describe('VideoSyncHelper',()=>{
             expect(sh.tsLastIssue).toBeUndefined()
         })
 
+        describe('limit of a remote video',()=>{
+            const limited = (rlvStatus:Record<string,any>={}, videoSource:any='remote') => {
+                const sh = setup(rlvStatus, {}, videoSource)
+                sh.maxRate = 1
+                sh.maxSuccessRate = 4
+                sh.tsLastIssue = Date.now()
+                sh.bufferedTime = 0
+                return sh
+            }
+
+            test('applies with an empty buffer, whatever rate worked before', () => {
+                const sh = limited({rate:2})
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',1)
+            })
+
+            test('is not replaced by a success rate that was never learned', () => {
+                const sh = limited({rate:2})
+                sh.maxSuccessRate = 0.0625
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',1)
+            })
+
+            test('is sent, if the requested rate is the one the video is playing with', () => {
+                const sh = limited({rate:2.5})
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',1)
+            })
+
+            test('does not drop below 1 when waiting for data with pending rate requests', () => {
+                const sh = limited()
+                for (const pending of [0.9, 0.05, 1]) {
+                    sh.rlvStatus.rateRequested = pending
+                    sh.onVideoWaiting(sh.rlvStatus.time, 1, 0, [])
+                }
+                expect(sh.maxRate).toBe(1)
+            })
+
+            test('is raised step by step with a filled buffer, without jumping to the maximum', () => {
+                const sh = limited()
+                sh.bufferedTime = 5
+                jest.advanceTimersByTime(20000)
+                sh.recoverRateLimit()
+                sh.recoverRateLimit()
+                expect(sh.maxRate).toBeCloseTo(1.2)
+
+                for (let i=0;i<20;i++) {
+                    jest.advanceTimersByTime(1100)
+                    sh.recoverRateLimit()
+                }
+                expect(sh.maxRate).toBe(4)
+                expect(sh.tsLastIssue).toBeUndefined()
+            })
+
+            test('is raised slowly, if a player without a ready state reports no buffer', () => {
+                const sh = limited()
+                jest.advanceTimersByTime(29000)
+                sh.recoverRateLimit()
+                expect(sh.maxRate).toBe(1)
+
+                jest.advanceTimersByTime(2000)
+                sh.recoverRateLimit()
+                jest.advanceTimersByTime(5000)
+                sh.recoverRateLimit()
+                expect(sh.maxRate).toBeCloseTo(1.1)
+            })
+
+            test('is not raised, if the player reports a ready state and no buffer', () => {
+                const sh = limited()
+                sh.playerState = {readyState:4}
+                jest.advanceTimersByTime(60000)
+                sh.recoverRateLimit()
+                expect(sh.maxRate).toBe(1)
+            })
+
+            test('of a local video still considers the rate that worked before', () => {
+                const sh = limited({rate:2}, 'local')
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+            })
+        })
+
         describe('forward with a starving buffer',()=>{
             const behind = (sh:any, distance:number) => {
                 sh.rlvStatus.tsLastTimeRequest = Date.now()-120000
