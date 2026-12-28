@@ -274,6 +274,22 @@ describe('toPairingInterfaceStates', () => {
             { id: 'wifi', enabled: false, available: false },
         ])
     })
+
+    it('passes a denied permission on, so the hint can name it', () => {
+        const states = toPairingInterfaceStates([{ name: 'ble', state: 'unavailable', permissionDenied: true }])
+        expect(states).toEqual([{ id: 'ble', enabled: true, available: false, permissionDenied: true }])
+
+        // nothing else can search: the status itself names the permission
+        const noSearch = getPairingStatusDisplay({ ...base, interfaces: states })
+        expect(noSearch.text).toBe("Can't search: Bluetooth is not allowed.")
+
+        // Wi-Fi can still search: the hint names it
+        const partial = getPairingStatusDisplay({
+            ...base, interfaces: [...states, { id: 'wifi', enabled: true, available: true }],
+            partialOutageSince: 0, now: PARTIAL_OUTAGE_DEBOUNCE_MS,
+        })
+        expect(partial).toMatchObject({ id: 'S1b', text: "Incyclist isn't allowed to use Bluetooth, so most trainers won't show up." })
+    })
 })
 
 describe('getPairingStatusDisplay - the page search', () => {

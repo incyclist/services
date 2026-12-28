@@ -75,12 +75,13 @@ export interface PairingStatusSource {
 const REQUIRED_CAPABILITIES = ['control', 'power', 'speed']
 
 export const toPairingInterfaceStates = (
-    interfaces: ReadonlyArray<{ name: string, enabled?: boolean, state?: string }>
+    interfaces: ReadonlyArray<{ name: string, enabled?: boolean, state?: string, permissionDenied?: boolean }>
 ): PairingInterfaceState[] =>
     interfaces.map(i => ({
         id: i.name as PairingInterfaceId,
         enabled: i.enabled !== false,
         available: i.state !== 'disconnected' && i.state !== 'unavailable',
+        ...(i.permissionDenied ? { permissionDenied: true } : {}),
     }))
 
 const DOT_BY_STATUS: Partial<Record<PairingStatusId, PairingStatusDot>> = {
@@ -187,6 +188,7 @@ export const getPairingStatusDisplay = (src: PairingStatusSource): PairingStatus
     const params = {
         platform: src.platform,
         unavailable: getUnavailableInterfaces(src.interfaces, src.platform),
+        bluetoothDenied: src.interfaces.some(i => i.id === 'ble' && i.enabled && !i.available && i.permissionDenied),
         hint: getPairingHint({ platform: src.platform, interfaces: src.interfaces, anyDeviceSelected: caps.anyDeviceSelected }),
         deviceName: getStatusDeviceName(id, src, caps),
         isTrainer: src.trainerPhase === 'connecting' || caps.connecting?.capability === 'control',
