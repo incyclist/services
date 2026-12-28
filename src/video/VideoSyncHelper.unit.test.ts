@@ -421,40 +421,18 @@ describe('VideoSyncHelper',()=>{
             expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
         })
 
-        test('a waiting event caps the rate at the achieved rate, but not below 1', () => {
-            const sh = setup()
+        test('a waiting event caps the rate of a local video at the achieved rate, but not below 1', () => {
+            const sh = setup({}, {}, 'local')
             play(sh, 6, 2, 1.4)
             delete sh.rlvStatus.rateRequested
             sh.onVideoWaiting(sh.rlvStatus.time, 2, 1, [])
             expect(sh.maxRate).toBeCloseTo(1.4,1)
 
-            const sh2 = setup()
+            const sh2 = setup({}, {}, 'local')
             play(sh2, 6, 2, 0.5)
             delete sh2.rlvStatus.rateRequested
             sh2.onVideoWaiting(sh2.rlvStatus.time, 2, 1, [])
             expect(sh2.maxRate).toBe(1)
-        })
-
-        test('the rate limit is not raised while a remote video starves', () => {
-            const sh = setup()
-            sh.playerState = {readyState:2}
-            sh.maxRate = 1
-            sh.tsLastIssue = Date.now()-20000
-            sh.bufferedTime = 2
-            sh.recoverRateLimit()
-            expect(sh.maxRate).toBe(1)
-        })
-
-        test('a completed forward keeps the learned limit for remote video', () => {
-            const sh = setup()
-            sh.maxRate = 1.3
-            sh.maxSuccessRate = 1.2
-            sh.tsLastIssue = Date.now()
-            sh.updateTime(600)
-            sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
-            expect(sh.maxRate).toBe(1.3)
-            expect(sh.maxSuccessRate).toBe(1.2)
-            expect(sh.tsLastIssue).toBeDefined()
         })
 
         test('a completed forward resets the learned limit for local video', () => {
@@ -467,6 +445,107 @@ describe('VideoSyncHelper',()=>{
             expect(sh.maxRate).toBe(4)
             expect(sh.maxSuccessRate).toBe(1)
             expect(sh.tsLastIssue).toBeUndefined()
+        })
+
+        describe('limit of a remote video',()=>{
+            // the connection delivered 8s of video in 10s
+            const limited = (rlvStatus:Record<string,any>={}, videoSource:any='remote') => {
+                const sh = setup(rlvStatus, {}, videoSource)
+                sh.onVideoWaiting(100, sh.rlvStatus.rate, 0, [])
+                jest.advanceTimersByTime(10000)
+                sh.onVideoWaiting(108, sh.rlvStatus.rate, 0, [])
+                sh.bufferedTime = 0
+                return sh
+            }
+
+            test('does not exist before the player had to wait', () => {
+                const sh = setup()
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+            })
+
+            test('is based on the delivered speed, whatever rate worked before', () => {
+                const sh = limited({rate:2})
+                sh.maxSuccessRate = 4
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',expect.closeTo(0.72))
+            })
+
+            test('is no minimum: a slow rider still gets a slow video', () => {
+                // recorded in a car at 50 km/h, climbing at 10 km/h
+                const sh = limited({rate:0.72})
+                sh.updateRate(0.2)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',0.2)
+            })
+
+            test('is sent, if the requested rate is the one the video is playing with', () => {
+                const sh = limited({rate:2.5})
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',expect.closeTo(0.72))
+            })
+
+            test('is normal speed if the video does not progress and the speed is not known', () => {
+                const sh = setup({rate:2, tsProgress:Date.now()})
+                jest.advanceTimersByTime(3000)
+                sh.checkIfStalled()
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',1)
+            })
+
+            test('does not follow from a pause of the download, while the video is still playing', () => {
+                const sh = setup()
+                sh.onVideoStalled(50, 20)
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+            })
+
+            test('is kept after a forward', () => {
+                const sh = limited()
+                sh.updateTime(600)
+                sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
+                expect(sh.limitRate(4)).toBeCloseTo(0.72)
+            })
+
+            test('follows, when the connection gets faster', () => {
+                const sh = limited()
+                sh.rlvStatus.time = 108
+                for (let i=0;i<50;i++) {        // played at 0.5x, loaded at 2x
+                    jest.advanceTimersByTime(250)
+                    sh.rlvStatus.time += 0.125
+                    sh.onVideoPlaybackUpdate(sh.rlvStatus.time, 0.5, {bufferedTime:1+i*0.375, readyState:4, networkState:2})
+                }
+                expect(sh.limitRate(4)).toBeGreaterThan(1.7)
+            })
+
+            test('suppresses forwards, also with some buffer', () => {
+                const sh = limited()
+                sh.bufferedTime = 10
+                expect(sh.suppressForward(-400)).toBe(true)
+                expect(events(sh,'video forward suppressed')).toEqual([expect.objectContaining({reason:'slow-connection'})])
+                expect(sh.suppressForward(-1500)).toBe(false)
+            })
+
+            test('does not apply to a local video', () => {
+                const sh = limited({rate:2}, 'local')
+                sh.maxSuccessRate = 4
+                sh.updateRate(2.5)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',2.5)
+                expect(sh.suppressForward(-400)).toBe(false)
+            })
+        })
+
+        test('the delivered rate is measured for a remote video and dropped on a seek', () => {
+            const sh = setup()
+            sh.onVideoWaiting(100, 1.5, 0, [])
+            jest.advanceTimersByTime(10000)
+            sh.onVideoWaiting(108, 1.5, 0, [])
+            expect(sh.getFreezeMonitorState()).toEqual(expect.objectContaining({deliveryRate:0.8, deliverySeconds:10}))
+
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
+            jest.advanceTimersByTime(10000)
+            sh.onVideoWaiting(605, 1.5, 0, [])
+            expect(sh.getFreezeMonitorState().deliverySeconds).toBe(10)
         })
 
         describe('forward with a starving buffer',()=>{
@@ -867,6 +946,20 @@ describe('VideoSyncHelper',()=>{
 
             expect(sent(sh,'reload')).toHaveLength(1)
             expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'seek-timeout'})])
+        })
+
+        test('a reload is not reported as done on the position jump of a later seek', () => {
+            const sh = setup()
+            sh.playerState = {readyState:1}
+            wait(sh, 10)
+            const target = sh.send.mock.calls.find( c => c[0]==='reload')[1]
+
+            sh.seek(target+20)
+            sh.checkReloaded(target+20)
+            expect(events(sh,'video reload done')).toHaveLength(0)
+
+            sh.checkReloaded(target+21)
+            expect(events(sh,'video reload done')).toHaveLength(1)
         })
 
         test('the video is reloaded right away, if the player has no data', () => {
