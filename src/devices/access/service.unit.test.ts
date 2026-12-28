@@ -252,6 +252,16 @@ describe('DeviceAccessService', () => {
 
       expect(granted[0]).not.toHaveProperty('permissionDenied')
     })
+
+    test('passes on what the Bluetooth binding knows about the access, as long as it says so', () => {
+      const binding: { state: string, accessInfo?: { locationOff: boolean } } = { state: 'poweredOn', accessInfo: { locationOff: true } }
+      service.initInterface('ble', binding)
+      const before = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+      expect(before[0].bluetooth).toEqual({ locationOff: true })
+
+      delete binding.accessInfo
+      expect(service.enrichWithAccessState(before)[0]).not.toHaveProperty('bluetooth')
+    })
   })
 
   /*

@@ -5,11 +5,11 @@ import { createStateMachineOrchestrator } from './orchestrator'
 import type { PairingOrchestrator } from '../base/orchestrator'
 
 import { Observer } from '../../../base/types'
-import type { InterfaceDisplayProps, InterfaceDisplayState, InterfaceSettingsDisplayProps, PairingDisplayProps, TInterface } from '../../../types'
+import type { DeviceSelectionProps, InterfaceDisplayProps, InterfaceDisplayState, InterfaceSettingsDisplayProps, PairingDisplayProps, TInterface } from '../../../types'
 
 import { EnrichedInterfaceSetting, InterfaceState, useDeviceAccess } from '../../access'
-import { toPairingInterfaceStates } from '../../pairing'
-import type { PairingPlatform } from '../../pairing'
+import { getBluetoothIssue, getBluetoothIssueDisplay, toPairingInterfaceStates } from '../../pairing'
+import type { BluetoothIssueDisplayProps, PairingPlatform } from '../../pairing'
 import { useIncyclist } from '../../../ui'
 
 /**
@@ -53,8 +53,7 @@ export class MobilePairingPageService extends PairingPageService {
         }
 
         try {
-            const ifs = this.state.interfaces??[]
-            useDeviceAccess().enrichWithAccessState(ifs)
+            const ifs = this.getInterfaces()
 
             const interfaces = ifs.map( i=>{ return this.getInterfaceDisplayProps(i) })
 
@@ -68,7 +67,7 @@ export class MobilePairingPageService extends PairingPageService {
                 status,
                 capabilities: this.getCapabilityRowsDisplayProps(noSearch),
                 interfaces,
-                deviceSelection: this.getDeviceListDisplayProps(),
+                deviceSelection: this.withBluetoothIssue(this.getDeviceListDisplayProps(), ifs),
                 showInterfaceSettings: this.openedInterfaceSettings,
                 buttons: this.getButtonsDisplayProps(noSearch),
                 onExit,
@@ -103,12 +102,13 @@ export class MobilePairingPageService extends PairingPageService {
         if (!this.openedInterfaceSettings)
             return
 
-        const ifs = this.state.interfaces??[]
+        const ifs = this.getInterfaces()
         const info = ifs.find( isd => isd.name == this.openedInterfaceSettings)
 
         return {
             state: this.getInterfaceDisplayState(info),
             enabled: info.enabled,
+            bluetoothIssue: this.getBluetoothIssueDisplayProps(ifs),
         }
 
     }
@@ -121,11 +121,14 @@ export class MobilePairingPageService extends PairingPageService {
         this.switchInterface(i,false)
     }
 
-    // not yet implemented: BleInterfaceSettings already calls these, but mobile has no backing
-    // action for reconnect/refresh yet
+    // not yet implemented: BleInterfaceSettings already calls it, but mobile has no backing
+    // action for reconnect yet
     reconnectInterface( i?:TInterface) { /* not yet implemented */ }
-    refreshInterface( i?:TInterface) { /* not yet implemented */ }
 
+    /** To be called when the app has checked the access to an interface again (e.g. its permission). */
+    refreshInterface( i?:TInterface) {
+        this.updatePage()
+    }
 
     closeInterfaceSettings() {
         this.openedInterfaceSettings = undefined
@@ -148,9 +151,31 @@ export class MobilePairingPageService extends PairingPageService {
             this.interfaceSettingsObserver?.emit('update')
     }
 
+    // the interfaces with their current access state, which can change without a new pairing state
+    protected getInterfaces():EnrichedInterfaceSetting[] {
+        return this.getDeviceAccess().enrichWithAccessState(this.state.interfaces??[])
+    }
+
+    protected getBluetoothIssueDisplayProps(ifs:EnrichedInterfaceSetting[]):BluetoothIssueDisplayProps|undefined {
+        const ble = toPairingInterfaceStates(ifs).find( i=>i.id==='ble')
+        const issue = getBluetoothIssue(ble)
+        return issue ? getBluetoothIssueDisplay(issue, ble?.bluetooth) : undefined
+    }
+
+    // a list that shows devices doesn't need to mention that the rider has turned Bluetooth off
+    protected withBluetoothIssue(props:DeviceSelectionProps|undefined, ifs:EnrichedInterfaceSetting[]):DeviceSelectionProps|undefined {
+        const bluetoothIssue = props ? this.getBluetoothIssueDisplayProps(ifs) : undefined
+        if (!bluetoothIssue || (bluetoothIssue.issue==='disabled' && props.devices.length>0))
+            return props
+        return {...props, bluetoothIssue}
+    }
+
     // an interface that the rider has switched off is not in an error state
-    protected getInterfaceDisplayState( {enabled,state}:EnrichedInterfaceSetting):InterfaceDisplayState {
-        return enabled===false ? 'disabled' : this.mapInterfaceState(state)
+    protected getInterfaceDisplayState( info:EnrichedInterfaceSetting):InterfaceDisplayState {
+        const {enabled,state,permissionDenied,bluetooth} = info
+        if (enabled===false)
+            return 'disabled'
+        return permissionDenied || bluetooth?.locationOff ? 'error' : this.mapInterfaceState(state)
     }
 
     protected mapInterfaceState( state:InterfaceState ):InterfaceDisplayState {
@@ -180,6 +205,11 @@ export class MobilePairingPageService extends PairingPageService {
     protected openInterfaceSettings( i:TInterface) {
         this.openedInterfaceSettings = i
         this.updatePage()
+    }
+
+    @Injectable
+    protected getDeviceAccess() {
+        return useDeviceAccess()
     }
 
     @Injectable

@@ -81,7 +81,10 @@ const toInterfaceState = (i: PairingInterfaceState): string => {
 
 const PARTIAL_OUTAGE_BY_HINT: Record<PairingHint, PartialOutage> = {
     'bluetooth-permission': { interface: 'ble', reason: 'permission' },
+    'bluetooth-blocked': { interface: 'ble', reason: 'blocked' },
     'bluetooth-off': { interface: 'ble', reason: 'off' },
+    'bluetooth-location': { interface: 'ble', reason: 'location' },
+    'bluetooth-disabled': { interface: 'ble', reason: 'disabled' },
     'ant': { interface: 'ant', reason: 'not-found' },
 }
 
@@ -162,6 +165,7 @@ export class PairingGuidance {
     protected partialOutageTimer?: ReturnType<typeof setTimeout>
     protected partialOutageShown?: PartialOutage
     protected lastStatusId?: PairingStatusId
+    protected bluetoothIssueShown = false
 
     protected platform: PairingPlatform = 'desktop'
     protected forRide = false
@@ -471,6 +475,7 @@ export class PairingGuidance {
 
         if (this.visitOpen) {
             this.lastStatusId = status.id
+            this.bluetoothIssueShown = status.id === 'S1b' && hint !== 'ant'
             if (status.id === 'S1b' && hint)
                 this.onPartialOutageShown(src, hint)
             this.observeForHelper(src)
@@ -645,6 +650,9 @@ export class PairingGuidance {
         if (this.helperAutoOpened || this.helperDismissed || this.helperPhase !== 'hidden')
             return false
         if (this.rowReady || this.deviceListOpen || this.lastStatusId === 'S8')
+            return false
+        // its tips are about the trainer, but the rider has to solve the Bluetooth issue first
+        if (this.bluetoothIssueShown)
             return false
         return this.getState().trainerPhase !== 'connecting'
     }
@@ -1127,6 +1135,7 @@ export class PairingGuidance {
         delete this.visitId
         delete this.partialOutageShown
         delete this.lastStatusId
+        this.bluetoothIssueShown = false
     }
 
     protected resetHelper(): void {
