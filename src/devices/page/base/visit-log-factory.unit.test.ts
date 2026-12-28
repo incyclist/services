@@ -60,6 +60,7 @@ describe('pairing visit tracker factory', () => {
     it.each([
         ['mobile', 'mobile'],
         ['mobile/webview', 'mobile'],
+        ['tv', 'mobile'],
         ['desktop', 'desktop'],
         ['web', 'desktop'],
         [undefined, 'desktop'],

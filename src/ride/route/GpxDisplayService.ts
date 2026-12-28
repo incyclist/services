@@ -1,4 +1,5 @@
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { GoogleMapsService, useGoogleMaps } from "../../apps";
 import { useAppState } from "../../appstate";
 import { Injectable } from "../../base/decorators";
@@ -1035,7 +1036,7 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     protected isMobile() {
-        return this.getBindings().appInfo?.getChannel()==='mobile'
+        return isMobileApp(this.getBindings().appInfo?.getChannel())
     }
 
     protected isIOS():boolean {

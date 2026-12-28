@@ -1,5 +1,6 @@
 import { CyclingMode } from "incyclist-devices";
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { Singleton } from "../../base/types";
 import { Observer } from "../../base/types/observer";
 import { DeviceRideService, getLoadButtonMode, useDeviceRide } from "../../devices/ride";
@@ -1343,7 +1344,7 @@ export class WorkoutRide extends TimeAwareService{
 
         const limit = this.workout.getLimits(time,true);
         const segment = this.workout.getSegment(time)
-        const isMobile = this.getBindings()?.appInfo?.getChannel()==='mobile'
+        const isMobile = isMobileApp(this.getBindings()?.appInfo?.getChannel())
 
         const repeatSuffix = (segment?.repeat>0)
             ? (() => {

@@ -1,4 +1,5 @@
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { IDownloadSession, PartState } from "../../api/download";
 import { useAppState } from "../../appstate";
 import { Injectable, Singleton } from "../../base/decorators";
@@ -632,7 +633,7 @@ export class RouteDownloadService extends IncyclistService {
     }
 
     protected isMobile() {
-        return this.getBindings()?.appInfo?.getChannel()==='mobile'
+        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     @Injectable

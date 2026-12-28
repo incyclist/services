@@ -1,4 +1,5 @@
 import { FileInfo, getBindings} from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { Card, CardList } from "../../base/cardlist";
 import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
@@ -2977,7 +2978,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             return false
         }
         const channel = appInfo?.getChannel()
-        return channel==='mobile'
+        return isMobileApp(channel)
     }
 
 

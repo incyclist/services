@@ -1,4 +1,5 @@
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { Injectable } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
@@ -208,7 +209,7 @@ export class GoogleMapsService extends IncyclistService {
     }
 
     protected isMobile(): boolean {
-        return this.getBindings()?.appInfo?.getChannel() === 'mobile'
+        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     protected getSecret(key:string):string {

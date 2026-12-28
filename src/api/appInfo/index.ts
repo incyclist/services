@@ -8,6 +8,15 @@ export type OSInfo = {
 
 export type AppChannel = 'desktop' | 'mobile' | 'web' | 'tv' | 'backend'
 
+/**
+ * Does Incyclist run as the mobile app? That app reports 'mobile' on phones and tablets and 'tv' on TVs. Both
+ * have the same bindings (file system, downloads, secrets, native maps), so use this instead of comparing
+ * with 'mobile'. Compare with 'tv' only for what differs on a TV.
+ *
+ * @param channel the channel reported by the appInfo binding
+ */
+export const isMobileApp = (channel?: string): boolean => channel === 'mobile' || channel === 'tv'
+
 
 export interface IAppInfo {
     getOS():OSInfo

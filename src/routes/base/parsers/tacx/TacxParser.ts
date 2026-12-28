@@ -1,4 +1,5 @@
 import { FileInfo, getBindings } from "../../../../api";
+import { isMobileApp } from "../../../../api/appInfo";
 import { getFileName } from "../../../../utils";
 import clone from "../../../../utils/clone";
 import { RouteApiDetail } from "../../api/types";
@@ -442,7 +443,7 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
 
     protected isMobile():boolean {
-        return this.getBindings().appInfo?.getChannel()==='mobile'
+        return isMobileApp(this.getBindings().appInfo?.getChannel())
     }
 
     @Injectable

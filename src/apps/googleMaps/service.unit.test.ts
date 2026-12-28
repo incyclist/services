@@ -79,8 +79,8 @@ describe('GoogleMapsService', () => {
             expect(service.hasActivePersonalApiKey()).toBe(true)
         })
 
-        test('always false on mobile', async () => {
-            channel = 'mobile'
+        test.each(['mobile', 'tv'])('always false on %s', async (appChannel) => {
+            channel = appChannel
             settingsValues['GOOGLE_MAPS_API_KEY'] = 'AIzaKey'
             create()
             await service.getApiKey()
@@ -139,8 +139,8 @@ describe('GoogleMapsService', () => {
             expect(service.isPersonalApiKeyPendingRestart()).toBe(false)
         })
 
-        test('always false on mobile', async () => {
-            channel = 'mobile'
+        test.each(['mobile', 'tv'])('always false on %s', async (appChannel) => {
+            channel = appChannel
             create()
             await service.getApiKey()
             settingsValues['GOOGLE_MAPS_API_KEY'] = 'AIzaKey'

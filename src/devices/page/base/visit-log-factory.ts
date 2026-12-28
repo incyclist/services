@@ -1,5 +1,6 @@
 import { EventLogger } from 'gd-eventlog'
 import { getBindings } from '../../../api'
+import { isMobileApp } from '../../../api/appInfo'
 import { useAppState } from '../../../appstate'
 import { PairingVisitTracker } from './visit-log'
 import type { PairingVisitRecord, PairingVisitStore, PairingVisitTrackerDeps } from './types'
@@ -25,7 +26,7 @@ export const formatLocalDate = (date: Date): string => {
 }
 
 export const toVisitPlatform = (platform: string | undefined): PairingVisitTrackerDeps['platform'] =>
-    platform?.startsWith('mobile') ? 'mobile' : 'desktop'
+    isMobileApp(platform) || platform?.startsWith('mobile/') ? 'mobile' : 'desktop'
 
 const log = (message: string, fields: Record<string, unknown>): void => {
     logger = logger ?? new EventLogger('Pairing')

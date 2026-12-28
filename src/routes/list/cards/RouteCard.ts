@@ -1,4 +1,5 @@
 import { FileInfo, getBindings } from "../../../api";
+import { isMobileApp } from "../../../api/appInfo";
 import { Card, CardList } from "../../../base/cardlist";
 import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { useUserSettings } from "../../../settings";
@@ -1668,7 +1669,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
             return false
         }
         const channel = appInfo.getChannel()
-        return channel==='mobile'
+        return isMobileApp(channel)
     }
 
     @Injectable

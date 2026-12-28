@@ -1,4 +1,5 @@
 import { getBindings } from '../../api'
+import { isMobileApp } from '../../api/appInfo'
 import { MAPS_KEY_HELP_URL, MAPS_KEY_TEXTS } from '../../apps/googleMaps/consts'
 import { useGoogleMaps } from '../../apps/googleMaps/service'
 import { Injectable } from '../../base/decorators'
@@ -203,7 +204,7 @@ export class RideViewRestrictionService extends IncyclistService {
     }
 
     protected isMobile(): boolean {
-        return this.getBindings()?.appInfo?.getChannel() === 'mobile'
+        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     @Injectable

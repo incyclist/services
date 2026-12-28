@@ -1,5 +1,6 @@
 import { ConsoleAdapter, EventLogger } from "gd-eventlog";
 import { getBindings, IncyclistBindings } from "../api";
+import { isMobileApp } from "../api/appInfo";
 import { Injectable, Singleton } from "../base/decorators";
 import { IncyclistService } from "../base/service";
 import { useUserSettings } from "../settings";
@@ -597,7 +598,7 @@ export class UserInterfaceServcie extends IncyclistService {
             return false
         }
         const channel = appInfo.getChannel()
-        return channel==='mobile'
+        return isMobileApp(channel)
     }
 
 

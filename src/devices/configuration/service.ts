@@ -8,6 +8,7 @@ import clone from "../../utils/clone";
 import { IncyclistService } from "../../base/service";
 import { Injectable,Singleton } from "../../base/decorators";
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import semver from 'semver'
 import { useAppState } from "../../appstate";
 import { TwinControllers } from "./twins";
@@ -1573,7 +1574,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             return features?.interfaces?.includes(i)
         }
 
-        if (this.getAppChannel()==='mobile')
+        if (isMobileApp(this.getAppChannel()))
             return isEnabled('wifi')
         
         try {
@@ -1613,7 +1614,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             return false
         }
         const channel = appInfo.getChannel()
-        return channel==='mobile'
+        return isMobileApp(channel)
     }
 
     protected addWifiInterface():void {

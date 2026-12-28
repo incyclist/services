@@ -33,6 +33,7 @@ import { useRideDisplay } from "../display";
 import { useDeviceConfiguration } from "../../devices";
 import { sleep } from "../../utils/sleep";
 import { ISecretBinding } from "../../api/secret";
+import { isMobileApp } from "../../api/appInfo";
 import { useOnlineStatusMonitoring } from "../../monitoring";
 import { ActiveRideListDisplayItem, PrevRidesListDisplayProps, useActivityRide } from "../../activities";
 import { useUserSettings } from "../../settings";
@@ -912,7 +913,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected async checkSecretValidity() {
-        if (this.getBindings().appInfo?.getChannel() === 'mobile') {
+        if (isMobileApp(this.getBindings().appInfo?.getChannel())) {
             const secretsStatus = this.getSecretBinding()?.getSecretsStatus?.()
 
             if (secretsStatus === 'stale' || secretsStatus === 'missing' || secretsStatus === undefined) {

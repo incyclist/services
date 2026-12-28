@@ -1,5 +1,6 @@
 import { EventLogger } from "gd-eventlog";
 import { JsonRepository, getBindings } from "../../../api";
+import { isMobileApp } from "../../../api/appInfo";
 import { Singleton } from "../../../base/types";
 import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { waitNextTick } from "../../../utils";
@@ -812,7 +813,7 @@ export class ActivitiesRepository {
         if (!appInfo) {
             return false
         }
-        return appInfo?.getChannel()==='mobile'
+        return isMobileApp(appInfo?.getChannel())
     }
 
     @Injectable

@@ -1,5 +1,6 @@
 import { Observer } from "../../../base/types/observer";
 import { getBindings } from "../../../api";
+import { isMobileApp } from "../../../api/appInfo";
 import { waitNextTick } from "../../../utils";
 import { valid } from "../../../utils/valid";
 import { RouteApiDescription, RouteApiDetail } from "../../base/api/types";
@@ -103,7 +104,7 @@ export abstract class Loader<T extends MinimalDescription> {
     // matches RouteCard.isMobile() / RLVDisplayService.isMobile()
     /* istanbul ignore next */
     protected isMobile():boolean {
-        return getBindings()?.appInfo?.getChannel()==='mobile'
+        return isMobileApp(getBindings()?.appInfo?.getChannel())
     }
 
     protected verifyRouteHash(route:Route):boolean {

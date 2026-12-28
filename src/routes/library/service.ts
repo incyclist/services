@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
 import { getBindings } from '../../api'
+import { isMobileApp } from '../../api/appInfo'
 import { ReadDirResult } from '../../api/fs'
 import { JsonRepository } from '../../api/repository/json'
 import { FileInfo } from '../../api/repository/types'
@@ -1378,7 +1379,7 @@ export class RouteLibraryScannerService extends IncyclistService {
     }
 
     private isMobile():boolean {
-        return this.getBindings()?.appInfo?.getChannel()==='mobile'
+        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     @Injectable

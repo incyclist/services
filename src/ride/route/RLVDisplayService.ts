@@ -1,5 +1,6 @@
 import { ActivityUpdate } from "../../activities/ride/types";
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../api/appInfo";
 import { Injectable } from "../../base/decorators";
 import { Observer } from "../../base/types";
 import { getCoachesService } from "../../coaches";
@@ -1091,7 +1092,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
     /* istanbul ignore next */
     protected isMobile() {
-        return this.getBindings()?.appInfo?.getChannel()==='mobile'
+        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     /* istanbul ignore next */
