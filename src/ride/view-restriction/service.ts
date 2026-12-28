@@ -1,5 +1,5 @@
 import { getBindings } from '../../api'
-import { isMobileApp } from '../../utils/platform'
+import { isMobileApp, isTV } from '../../utils/platform'
 import { MAPS_KEY_HELP_URL, MAPS_KEY_TEXTS } from '../../apps/googleMaps/consts'
 import { useGoogleMaps } from '../../apps/googleMaps/service'
 import { Injectable } from '../../base/decorators'
@@ -17,6 +17,7 @@ import {
 const NOTICE_OFF_STATE_KEY = 'simulatedRideViewNoticeOff'
 const DIALOG_TITLE = 'Street View in simulated rides'
 const DIALOG_BODY = 'Street View and Satellite View use Google Maps, and Google charges Incyclist for every ride that uses them. To keep Incyclist free, these views come with rides on a connected device. A simulated ride shows the Map instead.'
+const REMOTE_HINT = 'Details and settings: press OK for the menu, then Ride Settings.'
 const DEVICE_TEXT = 'Connect your smart trainer, power meter or speed sensor before you start. Street View then works as usual.'
 const DEVICE_TEXT_MOBILE = 'To get Street View: connect your smart trainer, power meter or speed sensor before you start.'
 const OWN_KEY_TEXT = `With your own key, Street View and Satellite View also work in simulated rides. ${MAPS_KEY_TEXTS.billing}`
@@ -91,6 +92,11 @@ export class RideViewRestrictionService extends IncyclistService {
      * `onNoticeAction()` / `onNoticeClosed()`.
      */
     getNotice(): RideViewRestrictionNoticeProps | undefined {
+        const notice = this.buildNotice()
+        return notice && isTV(this.getBindings()?.appInfo) ? { ...notice, remoteHint: REMOTE_HINT } : notice
+    }
+
+    protected buildNotice(): RideViewRestrictionNoticeProps | undefined {
         const id = this.noticeId
 
         if (this.noticeState === 'due' && this.restriction) {

@@ -15,6 +15,14 @@ export const isMobileApp = (appInfo?: ChannelSource): boolean => {
 }
 
 /**
+ * Does Incyclist run on a TV, where it is used with a remote instead of touch? Use this only for what differs
+ * from phones and tablets.
+ *
+ * @param appInfo the appInfo binding. Pass the one of the calling class, which might have been injected
+ */
+export const isTV = (appInfo?: ChannelSource): boolean => appInfo?.getChannel?.() === 'tv'
+
+/**
  * Does Incyclist run as the desktop app, or as its UI in a browser?
  *
  * @param appInfo the appInfo binding. Pass the one of the calling class, which might have been injected

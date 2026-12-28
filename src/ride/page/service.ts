@@ -10,6 +10,8 @@ import {
     LoadBurstState,
     StepBurstProps,
     StepBurstState,
+    RideControlsHintContent,
+    RideMenuActionId,
     SwipeLockProps,
     SwipeLockSource,
     PrevRidesRowProps,
@@ -45,7 +47,8 @@ import { RouteVideoAvailabilityService, useRouteVideoAvailability } from "../../
 import { RouteVideoPageActions, useRouteVideoPageActions } from "../../routes/video-availability/pageActions";
 import { RouteListService, useRouteList } from "../../routes/list/service";
 import { getNextVideoId } from "../../routes/base/utils/route";
-import { isMobileApp } from "../../utils/platform";
+import { isMobileApp, isTV } from "../../utils/platform";
+import { getRemoteControlsHint, getRemoteMenuActions } from "./remote-controls";
 import type { Route } from "../../routes/base/model/route";
 import type { StartOverlayProps, VideoDisplayProps } from "../base/types";
 import { useClock } from "../../clock";
@@ -55,6 +58,8 @@ import type { RideViewNoticeActionId, RideViewRestrictionDialogProps } from "../
 const BACKGROUND_PAUSE_TIMEOUT_MS = 300000
 const UPCOMING_STEPS_COUNT = 3
 const DEFAULT_LOAD_INCREMENT = 1
+// magnitude of the left/right swipe (and arrow keys) in a ride without a workout
+const BIG_LOAD_INCREMENT = 5
 const HINTS_WORKOUT_GESTURES_KEY = 'hints.workoutRideGestures'
 // Same key mobile's useWorkoutRideGestures.ts already reads - do not introduce a
 // second key for the same setting.
@@ -865,6 +870,20 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         }
     }
 
+    onMenuAction(id: RideMenuActionId): void {
+        switch (id) {
+            case 'toggle-corner-widget':
+                this.onToggleCornerWidget()
+                break
+            case 'toggle-prev-rides':
+                this.setPrevRidesMode(this.prevRidesMode === 'condensed' ? 'list' : 'condensed')
+                break
+            case 'stop-workout':
+                this.onStopWorkout()
+                break
+        }
+    }
+
     /**
      * Phone-only - the corner-slot chevron's expand/collapse. No-op on tablet callers
      * (prevRides.mode is always 'list' there via the view's own setPrevRidesMode() - see that
@@ -1220,12 +1239,15 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
      */
     onToggleSwipeLock(source: SwipeLockSource): void {
         try {
+            if (this.isTV())
+                return
+
             const locked = !this.isSwipeLocked()
             this.getUserSettings().set(SWIPES_LOCKED_SETTING_KEY, locked)
             this.logEvent({ message: 'swipe lock changed', locked, source })
 
             if (this.menuProps)
-                this.menuProps = { ...this.menuProps, swipeLock: { locked } }
+                this.menuProps = { ...this.menuProps, swipeLock: this.buildMenuSwipeLock() }
             this.updatePageDisplay()
         }
         catch (err: any) {
@@ -1233,22 +1255,26 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         }
     }
 
+    /** Always false on a TV: there are no swipes to lock, and nothing to unlock them with */
     protected isSwipeLocked(): boolean {
-        return this.getUserSettings().get(SWIPES_LOCKED_SETTING_KEY, false) === true
+        return !this.isTV() && this.getUserSettings().get(SWIPES_LOCKED_SETTING_KEY, false) === true
     }
 
-    protected buildMenuSwipeLock(): { locked: boolean } {
-        return { locked: this.isSwipeLocked() }
+    protected buildMenuSwipeLock(): { locked: boolean } | undefined {
+        return this.isTV() ? undefined : { locked: this.isSwipeLocked() }
     }
 
     /** The start overlay tells the rider about the swipe gestures - or that they are locked */
     protected withGestureLegend<T extends StartOverlayProps | null | undefined>(props: T): T {
-        if (!props)
+        if (!props || this.isTV())
             return props
         return { ...props, gestureLegend: this.isSwipeLocked() ? 'locked' : 'swipes' } as T
     }
 
-    protected buildSwipeLockProps(): SwipeLockProps {
+    protected buildSwipeLockProps(): SwipeLockProps | undefined {
+        if (this.isTV())
+            return undefined
+
         const locked = this.isSwipeLocked()
         const chipDetail = locked ? this.getSwipeLockChipDetail() : undefined
         return chipDetail === undefined ? { locked } : { locked, chipDetail }
@@ -1686,7 +1712,37 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         if (this.getUserSettings().get(HINTS_WORKOUT_GESTURES_KEY, false))
             return null
 
-        return { visible: true }
+        return this.isTV() ? { visible: true, remoteControls: this.buildRemoteControlsHint() } : { visible: true }
+    }
+
+    protected buildRemoteControlsHint(): RideControlsHintContent {
+        const loadIncrement = this.getLoadIncrement()
+        return getRemoteControlsHint({
+            workoutAttached: this.isWorkoutAttached(),
+            loadButtonMode: this.getLoadButtonMode(),
+            loadIncrement,
+            bigIncrement: BIG_LOAD_INCREMENT,
+            watts: { small: this.getNominalErgWatts(loadIncrement), big: this.getNominalErgWatts(BIG_LOAD_INCREMENT) }
+        })
+    }
+
+    /** built on every read, as the labels depend on what the ride screen currently shows */
+    protected withRemoteActions(menuProps: RideMenuProps | null): RideMenuProps | null {
+        if (!menuProps || !this.isTV())
+            return menuProps
+
+        // a route-less workout has no other corner widget, and it ends together with its workout
+        const hasRoute = !this.isRideType('Workout')
+        const actions = getRemoteMenuActions({
+            cornerWidget: hasRoute ? this.getCornerWidget() : undefined,
+            prevRidesMode: this.buildPrevRides()?.mode,
+            canStopWorkout: hasRoute && this.isWorkoutAttached()
+        })
+        return { ...menuProps, actions }
+    }
+
+    protected isTV(): boolean {
+        return isTV(this.getBindings()?.appInfo)
     }
 
     protected getCurrentCadence(): number {
@@ -2024,7 +2080,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             rideState: state,
             rideType: this.getRideDisplay().getRideType(),
             startOverlayProps,
-            menuProps: this.menuProps,
+            menuProps: this.withRemoteActions(this.menuProps),
             startGateProps: this.startGateProps,
             gestureHint: this.buildGestureHint(startOverlayProps === null),
             stepBurst: this.buildStepBurstProps(),

@@ -1031,6 +1031,84 @@ describe('RidePageService', () => {
         })
     })
 
+    describe('on a TV', () => {
+        const actionsOf = () => s.getPageDisplayProps().menuProps?.actions
+        let settings: Record<string, unknown>
+
+        beforeEach(() => {
+            settings = { 'preferences.ride.swipesLocked': true }
+            MockBindings.appInfo.getChannel.mockReturnValue('tv')
+            MockRideDisplay.getRideType.mockReturnValue('Video')
+            MockRideDisplay.getState.mockReturnValue('Active')
+            MockRideDisplay.stopWorkout = jest.fn()
+            MockWorkoutRide.inUse.mockReturnValue(true)
+            MockUserSettings.get.mockImplementation((key: string, defValue: unknown) => settings[key] ?? defValue)
+            MockUserSettings.set.mockImplementation((key: string, value: unknown) => { settings[key] = value })
+            s.openPage()
+            s.onMenuOpen()
+        })
+
+        test('no swipe lock, even if it was set before', () => {
+            const props = s.getPageDisplayProps()
+            expect(props.swipeLock).toBeUndefined()
+            expect(props.menuProps?.swipeLock).toBeUndefined()
+
+            s.onToggleSwipeLock('gesture')
+            expect(MockUserSettings.set).not.toHaveBeenCalled()
+        })
+
+        test('no swipe legend while the ride is starting', () => {
+            MockRideDisplay.getState.mockReturnValue('Starting')
+            MockRideDisplay.getStartOverlayProps.mockReturnValue({ mode: 'Video' })
+            expect(s.getPageDisplayProps().startOverlayProps).toEqual({ mode: 'Video' })
+        })
+
+        test('the gesture hint explains the keys of the remote', () => {
+            const { gestureHint } = s.getPageDisplayProps()
+            expect(gestureHint?.visible).toBe(true)
+            expect(gestureHint?.remoteControls?.legend[1].label).toBe('Load ±1%')
+        })
+
+        test('the menu offers what is a button on the ride screen elsewhere', () => {
+            expect(actionsOf()?.map(a => a.id)).toEqual(['toggle-corner-widget', 'stop-workout'])
+        })
+
+        test('toggling the corner widget changes the label', () => {
+            expect(actionsOf()?.[0].label).toBe('Show Elevation')
+            s.onMenuAction('toggle-corner-widget')
+            expect(actionsOf()?.[0].label).toBe('Show Steps')
+        })
+
+        test('toggling the previous rides changes the label', () => {
+            MockActivityRide.getPrevRidesListDisplay.mockReturnValue([{ title: 'current', position: 1 }])
+            const label = () => actionsOf()?.find(a => a.id === 'toggle-prev-rides')?.label
+
+            expect(label()).toBe('Hide Previous Rides')
+            s.onMenuAction('toggle-prev-rides')
+            expect(label()).toBe('Show Previous Rides')
+            s.onMenuAction('toggle-prev-rides')
+            expect(label()).toBe('Hide Previous Rides')
+        })
+
+        test('stop-workout stops the workout', () => {
+            s.onMenuAction('stop-workout')
+            expect(MockRideDisplay.stopWorkout).toHaveBeenCalled()
+        })
+
+        test('a workout without a route ends with the ride: no actions', () => {
+            MockRideDisplay.getRideType.mockReturnValue('Workout')
+            expect(actionsOf()).toEqual([])
+        })
+
+        test('on a phone, none of this is provided', () => {
+            MockBindings.appInfo.getChannel.mockReturnValue('mobile')
+            const props = s.getPageDisplayProps()
+            expect(props.menuProps?.actions).toBeUndefined()
+            expect(props.gestureHint).toEqual({ visible: true })
+            expect(props.swipeLock).toEqual({ locked: true })
+        })
+    })
+
     describe('onGestureHintDismissed', () => {
 
         beforeEach(() => {
