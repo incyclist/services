@@ -287,6 +287,18 @@ describe( 'DeviceConfigurationService',()=>{
             expect(toggle.add).toHaveBeenCalledWith('KettlerRacerBluetooth')
         })
 
+        test('KETTLER_V2 set as text "true": KettlerRacerBluetooth is enabled',()=>{
+            testData = {KETTLER_V2:'true'}
+            service.initFeatureToggles()
+            expect(toggle.add).toHaveBeenCalledWith('KettlerRacerBluetooth')
+        })
+
+        test('KETTLER_V2 set as text "false": KettlerRacerBluetooth is not enabled',()=>{
+            testData = {KETTLER_V2:'false'}
+            service.initFeatureToggles()
+            expect(toggle.add).not.toHaveBeenCalledWith('KettlerRacerBluetooth')
+        })
+
         test('VIRTUAL_SHIFTING_FC82 not set: VirtualShiftingFC82 is not enabled',()=>{
             testData = {}
             service.initFeatureToggles()
