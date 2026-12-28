@@ -200,7 +200,7 @@ export class DeviceConfigurationService  extends IncyclistService{
     }
 
     // reads a feature toggle and keeps the devices features up to date if its value changes later
-    protected hasFeature(name:string):boolean {
+    protected hasFeature(name:string):boolean|string {
         this.observeFeature(name)
         return this.getUserSettings().getValue(name,false)
     }
@@ -229,9 +229,10 @@ export class DeviceConfigurationService  extends IncyclistService{
         this.setDevicesFeature('VirtualShiftingFC82', this.hasFeature('VIRTUAL_SHIFTING_FC82'))
     }
 
-    protected setDevicesFeature(feature:Parameters<ReturnType<typeof useFeatureToggle>['add']>[0], value:boolean) {
+    protected setDevicesFeature(feature:Parameters<ReturnType<typeof useFeatureToggle>['add']>[0], value:boolean|string) {
         const toggle = this.getDevicesFeatureToggle()
-        const enabled = value===true
+        // toggles that are set manually in the settings.json might be stored as text
+        const enabled = value===true || value==='true'
 
         // adding a feature twice would require removing it twice
         if (enabled===toggle.has(feature))
