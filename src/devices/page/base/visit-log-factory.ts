@@ -1,5 +1,7 @@
 import { EventLogger } from 'gd-eventlog'
 import { getBindings } from '../../../api'
+import type { IAppInfo } from '../../../api/appInfo'
+import { isMobileApp } from '../../../utils/platform'
 import { useAppState } from '../../../appstate'
 import { PairingVisitTracker } from './visit-log'
 import type { PairingVisitRecord, PairingVisitStore, PairingVisitTrackerDeps } from './types'
@@ -24,8 +26,16 @@ export const formatLocalDate = (date: Date): string => {
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
-export const toVisitPlatform = (platform: string | undefined): PairingVisitTrackerDeps['platform'] =>
-    platform?.startsWith('mobile') ? 'mobile' : 'desktop'
+/**
+ * @param platform the platform the UI was started with, e.g. 'mobile/webview'. If unknown, the channel of the app is used
+ * @param appInfo the appInfo binding
+ */
+export const toVisitPlatform = (
+    platform: string | undefined, appInfo?: Pick<IAppInfo, 'getChannel'>
+): PairingVisitTrackerDeps['platform'] => {
+    const isMobile = platform ? platform.split('/')[0] === 'mobile' : isMobileApp(appInfo)
+    return isMobile ? 'mobile' : 'desktop'
+}
 
 const log = (message: string, fields: Record<string, unknown>): void => {
     logger = logger ?? new EventLogger('Pairing')
@@ -37,7 +47,7 @@ export const initPairingVisitTracker = (platform?: string): PairingVisitTracker 
     instance = new PairingVisitTracker({
         store: createPairingVisitStore(useAppState()),
         sessionId: appInfo?.session ?? '',
-        platform: toVisitPlatform(platform ?? appInfo?.getChannel()),
+        platform: toVisitPlatform(platform, appInfo),
         now: () => Date.now(),
         today: () => formatLocalDate(new Date()),
         log,

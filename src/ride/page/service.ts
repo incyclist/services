@@ -45,6 +45,7 @@ import { RouteVideoAvailabilityService, useRouteVideoAvailability } from "../../
 import { RouteVideoPageActions, useRouteVideoPageActions } from "../../routes/video-availability/pageActions";
 import { RouteListService, useRouteList } from "../../routes/list/service";
 import { getNextVideoId } from "../../routes/base/utils/route";
+import { isMobileApp } from "../../utils/platform";
 import type { Route } from "../../routes/base/model/route";
 import type { StartOverlayProps, VideoDisplayProps } from "../base/types";
 import { useClock } from "../../clock";
@@ -912,7 +913,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected async checkSecretValidity() {
-        if (this.getBindings().appInfo?.getChannel() === 'mobile') {
+        if (isMobileApp(this.getBindings()?.appInfo)) {
             const secretsStatus = this.getSecretBinding()?.getSecretsStatus?.()
 
             if (secretsStatus === 'stale' || secretsStatus === 'missing' || secretsStatus === undefined) {

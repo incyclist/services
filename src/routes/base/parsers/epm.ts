@@ -5,7 +5,7 @@ import { JSONObject } from '../../../utils/xml';
 import { BinaryReader, fixIncorrectFileInfo, replaceExtension } from './utils';
 import { XMLParser, XmlParserContext } from './xml';
 import { getFileName } from '../../../utils';
-import { AppChannel } from '../../../api/appInfo';
+import { isMobileApp } from '../../../utils/platform';
 
 export interface EpmParserContext extends XmlParserContext {
     noPositions?:boolean
@@ -102,7 +102,7 @@ export class EPMParser extends XMLParser{
 
         const onError = ()=> {
 
-            const nameInfo   = this.getChannel()==='mobile' ? base : getFileName(file)
+            const nameInfo   = isMobileApp(this.getAppInfo()) ? base : getFileName(file)
             throw new Error('Could not open EPP file: '+ nameInfo)
         }
 
@@ -324,10 +324,6 @@ export class EPMParser extends XMLParser{
         if (context.noPositions)
             route.gpxDisabled = true;
 
-    }
-
-    protected getChannel():AppChannel {
-        return this.getAppInfo()?.getChannel()
     }
 
     protected getAppInfo() {

@@ -1090,11 +1090,6 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
     /* istanbul ignore next */
-    protected isMobile() {
-        return this.getBindings()?.appInfo?.getChannel()==='mobile'
-    }
-
-    /* istanbul ignore next */
     @Injectable
     protected getBindings() {
         return getBindings()

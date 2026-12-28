@@ -1,4 +1,5 @@
 import { getBindings } from '../../api'
+import { isMobileApp } from '../../utils/platform'
 import { MAPS_KEY_HELP_URL, MAPS_KEY_TEXTS } from '../../apps/googleMaps/consts'
 import { useGoogleMaps } from '../../apps/googleMaps/service'
 import { Injectable } from '../../base/decorators'
@@ -158,7 +159,7 @@ export class RideViewRestrictionService extends IncyclistService {
      */
     getDialogProps(props: { inRide?: boolean } = {}): RideViewRestrictionDialogProps {
         const options: RideViewRestrictionDialogProps['options'] = [this.getDeviceOption(props.inRide === true)]
-        if (!this.isMobile())
+        if (!isMobileApp(this.getBindings()?.appInfo))
             options.push(this.getOwnKeyOption())
 
         const dialog: RideViewRestrictionDialogProps = { title: DIALOG_TITLE, body: DIALOG_BODY, options }
@@ -172,7 +173,7 @@ export class RideViewRestrictionService extends IncyclistService {
     }
 
     protected getDeviceOption(inRide: boolean): RideViewDeviceOption {
-        const mobile = this.isMobile()
+        const mobile = isMobileApp(this.getBindings()?.appInfo)
         const option: RideViewDeviceOption = {
             id: 'device',
             text: mobile ? DEVICE_TEXT_MOBILE : DEVICE_TEXT,
@@ -200,10 +201,6 @@ export class RideViewRestrictionService extends IncyclistService {
         else
             option.addKey = { label: 'Add my key' }
         return option
-    }
-
-    protected isMobile(): boolean {
-        return this.getBindings()?.appInfo?.getChannel() === 'mobile'
     }
 
     @Injectable

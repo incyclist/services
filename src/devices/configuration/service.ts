@@ -5,6 +5,7 @@ import { AddDeviceResult, AdapterInfo, AutoSelectRule, CapabilityExclusion, Capa
 import { v4 as generateUdid } from 'uuid';
 import { merge } from "../../utils/merge";
 import clone from "../../utils/clone";
+import { isMobileApp } from "../../utils/platform"
 import { IncyclistService } from "../../base/service";
 import { Injectable,Singleton } from "../../base/decorators";
 import { getBindings } from "../../api";
@@ -1573,7 +1574,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             return features?.interfaces?.includes(i)
         }
 
-        if (this.getAppChannel()==='mobile')
+        if (isMobileApp(getBindings()?.appInfo))
             return isEnabled('wifi')
         
         try {
@@ -1589,10 +1590,6 @@ export class DeviceConfigurationService  extends IncyclistService{
         const {appInfo} = getBindings()
         return appInfo?.getAppVersion()??'0.0.0'
     }
-    protected getAppChannel():string {
-        const {appInfo} = getBindings()
-        return appInfo?.getChannel()
-    }
 
     protected isWindows():boolean {
         const {appInfo} = getBindings()
@@ -1603,17 +1600,6 @@ export class DeviceConfigurationService  extends IncyclistService{
         }
         const os = appInfo.getOS()
         return os.platform==='win32'
-    }
-
-    protected isMobile():boolean {
-        const {appInfo} = getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo.getChannel()
-        return channel==='mobile'
     }
 
     protected addWifiInterface():void {

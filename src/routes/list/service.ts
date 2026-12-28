@@ -43,6 +43,7 @@ import { useRouteSharingClient } from "../sharing/client/service";
 import type { DescriptorTrigger } from "../sharing/client/types";
 import { useIncyclistRoutesApi } from "../base/api/factory";
 import { pascalCase } from "../../utils";
+import { isMobileApp } from "../../utils/platform";
 import { useFreeRideService } from "../free-ride";
 import { RouteServerValidationError } from "../servers/errors";
 import { checkRouteServer } from "../servers/probe";
@@ -2255,7 +2256,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
         }
 
-        const maxPreload = this.isMobile() ? PRELOAD_MOBILE : PRELOAD_DESKTOP
+        const maxPreload = isMobileApp(this.getBindings()?.appInfo) ? PRELOAD_MOBILE : PRELOAD_DESKTOP
         
         cards.forEach( card => {
             if (!card || promises.length>maxPreload)
@@ -2394,7 +2395,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     // with the current timestamp minus one minute. 
     // This will ensure that any new routes added to the repo will show up as "New" in the UI for those users, which otherwise would not happen
     protected async checkUIUpdateWithNoRepoStats() {
-        if (this.isMobile())
+        if (isMobileApp(this.getBindings()?.appInfo))
             return;
 
         const repoUpdate = this.getRepoUpdates();
@@ -2967,17 +2968,6 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             }
         }
      
-    }
-
-    protected isMobile():boolean {
-        const {appInfo} = this.getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo?.getChannel()
-        return channel==='mobile'
     }
 
 

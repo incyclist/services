@@ -132,10 +132,6 @@ export class RideSettingsDisplayService extends IncyclistService {
         map.set(key,{label})
     }
 
-    protected isMobile() {
-        return this.getBindings().appInfo?.getChannel()==='mobile'
-    }
-
     protected isAndroid() {
         return this.getBindings().appInfo?.getOS()?.platform==='android'
     }
