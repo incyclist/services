@@ -1376,7 +1376,8 @@ export class VideoSyncHelper extends IncyclistService{
     }
 
     protected checkReloaded(time:number) {
-        if (!this.reload || time<=this.reload.time+RECOVERY_PROGRESS)
+        // the position jump of a later seek is no playback
+        if (!this.reload || time<=Math.max(this.reload.time, this.seekTarget??0)+RECOVERY_PROGRESS)
             return
 
         this.logEvent({message:'video reload done', durationMs:Date.now()-this.reload.ts})

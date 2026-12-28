@@ -951,6 +951,20 @@ describe('VideoSyncHelper',()=>{
             expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'seek-timeout'})])
         })
 
+        test('a reload is not reported as done on the position jump of a later seek', () => {
+            const sh = setup()
+            sh.playerState = {readyState:1}
+            wait(sh, 10)
+            const target = sh.send.mock.calls.find( c => c[0]==='reload')[1]
+
+            sh.seek(target+20)
+            sh.checkReloaded(target+20)
+            expect(events(sh,'video reload done')).toHaveLength(0)
+
+            sh.checkReloaded(target+21)
+            expect(events(sh,'video reload done')).toHaveLength(1)
+        })
+
         test('the video is reloaded right away, if the player has no data', () => {
             const sh = setup()
             sh.playerState = {readyState:1}
