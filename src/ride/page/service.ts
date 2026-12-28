@@ -1509,8 +1509,13 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         if (result.type === 'gear')
             return ['gear', result.value]
 
+        if (!plainErgAdjustment)
+            return ['targetPower', 0]
+
+        // at the lower limit, less than the nominal step took effect - undoing the nominal steps
+        // would set a much higher load than before
         const sign = deltaPct >= 0 ? 1 : -1
-        return ['targetPower', plainErgAdjustment ? sign * this.getNominalErgWatts(deltaPct) : 0]
+        return ['targetPower', result.applied ?? sign * this.getNominalErgWatts(deltaPct)]
     }
 
     /**

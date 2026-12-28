@@ -1316,6 +1316,22 @@ describe('RidePageService', () => {
                     expect(loadBurstOf()).toBeNull()
                 })
 
+                test('only the change that took effect is undone', () => {
+                    // 15 W: the first swipe reaches 0 W, the others change nothing
+                    MockRideDisplay.adjustDevicePower
+                        .mockReturnValueOnce({ type: 'targetPower', value: Number.NaN, applied: -15 })
+                        .mockReturnValue({ type: 'targetPower', value: Number.NaN, applied: 0 })
+                    s.adjustLoad(-5)
+                    s.adjustLoad(-5)
+                    s.adjustLoad(-5)
+                    expect(loadBurstOf()).toEqual({ label: '-15 W', canUndo: true })
+
+                    MockRideDisplay.adjustDevicePower.mockClear()
+                    s.onUndoLoadBurst()
+
+                    expect(MockRideDisplay.adjustDevicePower).toHaveBeenCalledWith(15)
+                })
+
                 test('onUndoLoadBurst reverts the net change', () => {
                     s.adjustLoad(1)
                     s.adjustLoad(5)
