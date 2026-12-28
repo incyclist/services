@@ -5,6 +5,7 @@ import { Route } from "../routes/base/model/route"
 import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery, VideoSourceType } from "./types"
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
+import { RemoteRateLimit } from './RemoteRateLimit';
 import { v4 as generateUUID } from 'uuid';
 
 
@@ -102,6 +103,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected videoTimeAtResume?: number
     protected seekTarget?: number
     protected deliveryMeter?: VideoDeliveryMeter
+    protected remoteRateLimit?: RemoteRateLimit
     protected buffers?: Array<{start:number,end:number}>
     protected failuresWithoutProgress = 0
     protected seekConfirmed?: boolean
@@ -212,13 +214,13 @@ export class VideoSyncHelper extends IncyclistService{
 
     /** raises the rate limit step by step, once the player copes again after it had to wait for data */
     protected recoverRateLimit() {
-        if (this.tsLastIssue===undefined || this.isStarving())
-            return
-
         if (this.videoSource==='remote') {
-            this.recoverRemoteRateLimit()
+            this.remoteRateLimit?.onPlaying(this.bufferedTime, this.playerState?.readyState!==undefined)
             return
         }
+
+        if (this.tsLastIssue===undefined || this.isStarving())
+            return
 
         const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
         const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
@@ -232,30 +234,6 @@ export class VideoSyncHelper extends IncyclistService{
         if (timeSinceLastIssue>10 && this.bufferedTime>=2.5)
             this.maxRate = MAX_PLAYBACK_RATE
 
-        this.clearRateIssueAtMaxRate()
-    }
-
-    /**
-     * A connection which was too slow once, usually stays slow: the limit of a remote video is only raised step by step.
-     * Not all players report the buffered time precisely (it can be 0 although there is some data). If such a player
-     * cannot tell whether it is waiting for data, the limit is also raised - slowly - while no buffer is reported
-     */
-    protected recoverRemoteRateLimit() {
-        const timeSinceLastIssue = (Date.now()-this.tsLastIssue)/1000
-        const timeSinceLastRateIncrease = (Date.now()-(this.tsLastRateIncrease??0))/1000
-        if (!Number.isFinite(this.bufferedTime))
-            return
-
-        let step:number
-        if (this.bufferedTime>=MIN_STARVING_BUFFER && timeSinceLastIssue>5 && timeSinceLastRateIncrease>1)
-            step = 0.2
-        else if (this.playerState?.readyState===undefined && timeSinceLastIssue>30 && timeSinceLastRateIncrease>10)
-            step = 0.1
-        else
-            return
-
-        this.maxRate = Math.min(this.maxRate+step, MAX_PLAYBACK_RATE)
-        this.tsLastRateIncrease = Date.now()
         this.clearRateIssueAtMaxRate()
     }
 
@@ -406,7 +384,9 @@ export class VideoSyncHelper extends IncyclistService{
         this.logEvent({message:'video stalled', time, source:'event'})
         this.rlvStatus.isStalled = true
         this.rlvStatus.tsStalled = this.rlvStatus.tsStalled ?? this.rlvStatus.tsProgress ?? Date.now()
-        this.limitRateToAchieved()
+        // the download of a remote video can pause for a moment, while it is still played from the buffer
+        if (this.videoSource!=='remote')
+            this.limitRateToAchieved()
     }
     onVideoWaiting(time:number, rate:number, bufferedTime:number,buffers:Array<{start:number,end:number}>) {
         this.logEvent({message: 'video waiting',time, bufferedTime,buffers, ...this.playerState})
@@ -419,12 +399,13 @@ export class VideoSyncHelper extends IncyclistService{
         }
 
         this.cntWaitingEvents++
-        if (this.videoSource==='remote' && !this.isPaused)
-            this.deliveryMeter?.onWaiting(time, this.lastRateSent)
+        if (this.videoSource==='remote') {
+            this.onRemoteVideoWaiting(time, rate)
+            return
+        }
 
         // rate was requested might have caused the waiting event (too fast)
-        // a remote video waits because of its connection: it is only limited to what was really played (see below)
-        if (this.rlvStatus.rateRequested && this.videoSource!=='remote') {
+        if (this.rlvStatus.rateRequested) {
             if (this.rlvStatus.rateRequested>this.maxSuccessRate) { // we are beyond the fastest confirmed playback rate
                 this.maxRate = Math.max(this.maxSuccessRate,0.5)
             }
@@ -441,6 +422,17 @@ export class VideoSyncHelper extends IncyclistService{
         this.limitRateToAchieved()
 
         //this.onUpdate(['rlv:waiting'])
+    }
+
+    /** a remote video waits because of its connection: it gets limited to what the connection delivers */
+    protected onRemoteVideoWaiting(time:number, rate:number) {
+        delete this.rlvStatus.rateRequested
+        this.rlvStatus.rate = rate
+        if (this.isPaused)
+            return
+
+        this.deliveryMeter?.onWaiting(time, this.lastRateSent)
+        this.remoteRateLimit?.onWaiting()
     }
 
     onActivityUpdate(routeDistance:number,speed:number) {
@@ -627,10 +619,14 @@ export class VideoSyncHelper extends IncyclistService{
     /**
      * The player of a remote video has (almost) nothing buffered: a forward would seek into data that is not 
      * downloaded and freeze the video again. The video is left to lag behind the rider (the rate correction
-     * continues, limited to what the connection delivers) until the buffer has recovered
+     * continues, limited to what the connection delivers) until the buffer has recovered.
+     * The same applies as long as the connection is known to be slow: the forward would throw away the buffer
      */
     protected suppressForward(delta:number):boolean {
-        if (this.videoSource!=='remote' || !Number.isFinite(this.bufferedTime) || this.bufferedTime>=MIN_STARVING_BUFFER)
+        if (this.videoSource!=='remote')
+            return false
+        const starving = Number.isFinite(this.bufferedTime) && this.bufferedTime<MIN_STARVING_BUFFER
+        if (!starving && !this.remoteRateLimit?.isActive())
             return false
         if (Math.abs(delta)>MAX_LAG_STARVING)
             return false
@@ -638,7 +634,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.forwardsSuppressed++
         if (Date.now()-(this.tsLastFwdSuppressedLog??0)>=FWD_SUPPRESSED_LOG_INTERVAL) {
             this.tsLastFwdSuppressedLog = Date.now()
-            this.logEvent({message:'video forward suppressed', reason:'starving-buffer', delta:n(delta,0), bufferedTime:n(this.bufferedTime,1)})
+            this.logEvent({message:'video forward suppressed', reason:starving ? 'starving-buffer' : 'slow-connection', delta:n(delta,0), bufferedTime:n(this.bufferedTime,1)})
         }
         return true
     }
@@ -785,8 +781,12 @@ export class VideoSyncHelper extends IncyclistService{
         if (this.recovery?.failed)
             requested = Math.min(requested,1)
 
-        // for a remote video the rate that once worked does not count anymore, once the player had to wait for data
-        if (this.tsLastIssue===undefined || this.videoSource==='remote') {
+        if (this.videoSource==='remote') {
+            this.maxRate = this.remoteRateLimit?.getLimit(this.bufferedTime) ?? MAX_PLAYBACK_RATE
+            return Math.max(0, Math.min(requested, this.maxRate))
+        }
+
+        if (this.tsLastIssue===undefined) {
             return Math.max(0, Math.min(requested, this.maxRate))
         }
 
@@ -865,6 +865,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.seekRetried = false
         this.freezeMonitor?.onForward(time)
         this.deliveryMeter?.interrupt()
+        this.remoteRateLimit?.onSeek()
         delete this.tsLastRateUpdate
         delete this.rlvStatus.rateRequested
         delete this.rlvStatus.tsLastRateRequest
@@ -1064,6 +1065,7 @@ export class VideoSyncHelper extends IncyclistService{
             this.cpuTime = 0;
             this.id = generateUUID()
             this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event) )
+            this.remoteRateLimit = new RemoteRateLimit(this.deliveryMeter)
             this.freezeMonitor = new VideoFreezeMonitor(
                 (event) => this.logEvent(event),
                 () => this.getFreezeMonitorState()
@@ -1256,7 +1258,10 @@ export class VideoSyncHelper extends IncyclistService{
             this.rlvStatus.isStalled = true
             this.rlvStatus.tsStalled = timeToCheck===timeSinceLastUpdate ? this.rlvStatus.tsProgress : this.rlvStatus.tsResume
             this.logEvent( {message:'video stalled', time:this.rlvStatus.time,source:'timeout' })
-            this.limitRateToAchieved()
+            if (this.videoSource==='remote')
+                this.remoteRateLimit?.onStalled()
+            else
+                this.limitRateToAchieved()
         }
     }
 
@@ -1420,6 +1425,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.seekRetried = false
         this.freezeMonitor?.onReload(time)
         this.deliveryMeter?.interrupt()
+        this.remoteRateLimit?.onSeek()
         this.send('reload', time)
     }
 

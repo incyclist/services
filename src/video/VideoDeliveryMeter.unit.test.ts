@@ -60,6 +60,35 @@ describe('VideoDeliveryMeter', () => {
         expect(meter.getResult()).toEqual({})
     })
 
+    describe('recent rate', () => {
+        test('is unknown before the first measurement', () => {
+            expect(meter.getRecentRate()).toBeUndefined()
+        })
+
+        test('averages the latest measurements over 30s', () => {
+            waitingAfter(0, 0)
+            waitingAfter(20, 40)        // 2.0, too old to be needed
+            waitingAfter(20, 50)        // 0.5
+            waitingAfter(10, 60)        // 1.0
+            expect(meter.getRecentRate()).toBeCloseTo(20 / 30)
+        })
+
+        test('forgets measurements after two minutes', () => {
+            waitingAfter(0, 0)
+            waitingAfter(10, 8)
+            expect(meter.getRecentRate()).toBeCloseTo(0.8)
+            jest.advanceTimersByTime(121000)
+            expect(meter.getRecentRate()).toBeUndefined()
+        })
+
+        test('is kept after a seek', () => {
+            waitingAfter(0, 0)
+            waitingAfter(10, 8)
+            meter.interrupt()
+            expect(meter.getRecentRate()).toBeCloseTo(0.8)
+        })
+    })
+
     test('ignores a video which jumped back', () => {
         waitingAfter(0, 100)
         waitingAfter(10, 5)
