@@ -33,7 +33,6 @@ import { useRideDisplay } from "../display";
 import { useDeviceConfiguration } from "../../devices";
 import { sleep } from "../../utils/sleep";
 import { ISecretBinding } from "../../api/secret";
-import { isMobileApp } from "../../api/appInfo";
 import { useOnlineStatusMonitoring } from "../../monitoring";
 import { ActiveRideListDisplayItem, PrevRidesListDisplayProps, useActivityRide } from "../../activities";
 import { useUserSettings } from "../../settings";
@@ -46,6 +45,7 @@ import { RouteVideoAvailabilityService, useRouteVideoAvailability } from "../../
 import { RouteVideoPageActions, useRouteVideoPageActions } from "../../routes/video-availability/pageActions";
 import { RouteListService, useRouteList } from "../../routes/list/service";
 import { getNextVideoId } from "../../routes/base/utils/route";
+import { isMobileApp } from "../../utils/platform";
 import type { Route } from "../../routes/base/model/route";
 import type { StartOverlayProps, VideoDisplayProps } from "../base/types";
 import { useClock } from "../../clock";
@@ -913,7 +913,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected async checkSecretValidity() {
-        if (isMobileApp(this.getBindings().appInfo?.getChannel())) {
+        if (isMobileApp(this.getBindings()?.appInfo)) {
             const secretsStatus = this.getSecretBinding()?.getSecretsStatus?.()
 
             if (secretsStatus === 'stale' || secretsStatus === 'missing' || secretsStatus === undefined) {

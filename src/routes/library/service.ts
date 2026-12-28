@@ -1,6 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
 import { getBindings } from '../../api'
-import { isMobileApp } from '../../api/appInfo'
 import { ReadDirResult } from '../../api/fs'
 import { JsonRepository } from '../../api/repository/json'
 import { FileInfo } from '../../api/repository/types'
@@ -20,6 +19,7 @@ import { Route } from '../base/model/route'
 import { sleep } from '../../utils/sleep'
 import { useUnitConverter } from '../../i18n'
 import { findMp4Replacement, fixIncorrectFileInfo, safeDecode } from '../base/parsers/utils'
+import { isMobileApp } from '../../utils/platform'
 import { useExternalFileService } from '../../fileaccess/externalFiles'
 import type { ExternalFileScope } from '../../fileaccess/types'
 import { usePreviewStore } from '../previews/store'
@@ -1071,7 +1071,7 @@ export class RouteLibraryScannerService extends IncyclistService {
             const replaced = this.useMatchingMp4(route, folderUri, folderFiles)
 
             // mobile cannot play AVI at all, all other platforms convert it while it is played
-            if (this.isMobile()) {
+            if (isMobileApp(this.getBindings()?.appInfo)) {
                 if (!replaced)
                     this.rejectAviVideo(url ?? file)
                 return
@@ -1113,7 +1113,7 @@ export class RouteLibraryScannerService extends IncyclistService {
     private findMatchingMp4(videoRef:string|undefined, folderUri:string, folderFiles:ReadDirResult[]):string|undefined {
         // the listing is the one of the route file's folder: it says nothing about a video stored
         // elsewhere. Mobile routes cannot reference videos outside of that folder.
-        if (!videoRef || (!this.isMobile() && !this.isInFolder(videoRef, folderUri)))
+        if (!videoRef || (!isMobileApp(this.getBindings()?.appInfo) && !this.isInFolder(videoRef, folderUri)))
             return
 
         return findMp4Replacement(videoRef, folderFiles.map( f => f.name))
@@ -1222,11 +1222,11 @@ export class RouteLibraryScannerService extends IncyclistService {
         }
         // a video the parser has already resolved to a URL (e.g. the `video://` URL of an RLV
         // route) - there is nothing left to look up in the listing
-        if (!this.isMobile() && /^[a-z][a-z0-9+.-]*:\/\//i.test(videoRef)) {
+        if (!isMobileApp(this.getBindings()?.appInfo) && /^[a-z][a-z0-9+.-]*:\/\//i.test(videoRef)) {
             return videoRef
         }
         if (videoRef.startsWith('/') || /^[A-Za-z]:[/\\]/.test(videoRef)) {
-            if (this.isMobile())
+            if (isMobileApp(this.getBindings()?.appInfo))
                 throw new Error('Absolute video path references are not supported')
             return videoRef
         }
@@ -1376,10 +1376,6 @@ export class RouteLibraryScannerService extends IncyclistService {
     private getExtension(filename: string): string {
         const dot = filename.lastIndexOf('.')
         return dot >= 0 ? filename.slice(dot + 1).toLowerCase() : ''
-    }
-
-    private isMobile():boolean {
-        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     @Injectable

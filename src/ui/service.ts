@@ -1,6 +1,5 @@
 import { ConsoleAdapter, EventLogger } from "gd-eventlog";
 import { getBindings, IncyclistBindings } from "../api";
-import { isMobileApp } from "../api/appInfo";
 import { Injectable, Singleton } from "../base/decorators";
 import { IncyclistService } from "../base/service";
 import { useUserSettings } from "../settings";
@@ -20,6 +19,7 @@ import { AppFeatures, Interfaces, useAppState, useFeatureToggleSync } from "../a
 import { IncyclistPageService } from "../base/pages";
 import { waitNextTick } from "../utils";
 import { sleep } from "../utils/sleep";
+import { isMobileApp } from "../utils/platform";
 import { useLocalLinkClient } from "../link/client/service";
 import { useClock } from "../clock";
 
@@ -266,7 +266,7 @@ export class UserInterfaceServcie extends IncyclistService {
             }
 
             
-            if (this.isMobile()|| this.isOnline()) {
+            if (isMobileApp(this.getBindings()?.appInfo)|| this.isOnline()) {
                 sent = this.sendMessage(topic,payload)
             }
 
@@ -590,17 +590,6 @@ export class UserInterfaceServcie extends IncyclistService {
       
     } 
     
-    protected isMobile():boolean {
-        const {appInfo} = getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo.getChannel()
-        return isMobileApp(channel)
-    }
-
 
     async preloadData() {
         try {

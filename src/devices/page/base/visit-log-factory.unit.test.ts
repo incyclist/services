@@ -60,12 +60,20 @@ describe('pairing visit tracker factory', () => {
     it.each([
         ['mobile', 'mobile'],
         ['mobile/webview', 'mobile'],
-        ['tv', 'mobile'],
         ['desktop', 'desktop'],
         ['web', 'desktop'],
         [undefined, 'desktop'],
     ])('maps platform %s to %s', (platform, expected) => {
         expect(toVisitPlatform(platform)).toBe(expected)
+    })
+
+    it.each([
+        ['mobile', 'mobile'],
+        ['tv', 'mobile'],
+        ['desktop', 'desktop'],
+        ['web', 'desktop'],
+    ] as const)('without a platform, maps channel %s to %s', (channel, expected) => {
+        expect(toVisitPlatform(undefined, { getChannel: () => channel })).toBe(expected)
     })
 
     it('builds a tracker that logs with the app session, platform and persisted state', () => {

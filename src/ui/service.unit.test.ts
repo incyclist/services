@@ -18,8 +18,10 @@ describe('UserInterfaceServcie - onSessionStart', () => {
         ;(service as any).startHeartbeatWorker = jest.fn()
         ;(service as any).getUserSettings = jest.fn().mockReturnValue({ getValue: jest.fn().mockReturnValue({}) })
         ;(service as any).getFeatureToggleSync = jest.fn().mockReturnValue({ start: jest.fn() })
-        ;(service as any).getBindings = jest.fn().mockReturnValue({ appInfo: { getOS: () => ({ platform: 'linux' }) } })
-        ;(service as any).isMobile = jest.fn().mockReturnValue(props.isMobile ?? false)
+        ;(service as any).getBindings = jest.fn().mockReturnValue({ appInfo: {
+            getOS: () => ({ platform: 'linux' }),
+            getChannel: () => props.isMobile ? 'mobile' : 'desktop'
+        } })
         ;(service as any).isOnline = jest.fn().mockReturnValue(props.isOnline ?? false)
         ;(service as any).sendMessage = jest.fn().mockReturnValue(props.sendResult ?? true)
         ;(service as any).queueMessage = jest.fn()

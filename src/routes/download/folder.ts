@@ -1,5 +1,5 @@
 import { getBindings } from '../../api'
-import { isMobileApp } from '../../api/appInfo'
+import { isMobileApp } from '../../utils/platform'
 import { useUserSettings } from '../../settings'
 
 /**
@@ -11,7 +11,7 @@ import { useUserSettings } from '../../settings'
  */
 export const getDownloadFolder = ():string|undefined => {
     const bindings = getBindings()
-    if (isMobileApp(bindings?.appInfo?.getChannel()))
+    if (isMobileApp(bindings?.appInfo))
         return bindings.downloadManager?.getVideoDir?.()
     return useUserSettings().get('videos.directory', null) ?? undefined
 }

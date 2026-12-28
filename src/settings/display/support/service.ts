@@ -1,4 +1,5 @@
 import { getBindings } from "../../../api";
+import { isDesktopApp } from "../../../utils/platform";
 import { IAppInfo } from "../../../api/appInfo";
 import { Injectable, Singleton } from "../../../base/decorators";
 import { IncyclistService } from "../../../base/service";
@@ -112,12 +113,6 @@ export class SupportSettingsDisplayService extends IncyclistService {
         catch { /* logging must never break the UI */ }
     }
 
-    /** desktop (web-ui) copies to the clipboard, everything else (mobile) shares */
-    protected isDesktop(): boolean {
-        const channel = this.getAppInfo().getChannel()
-        return channel === 'desktop' || channel === 'web'
-    }
-
     protected buildAppInfo(): SupportAppInfoDisplayProps {
         const appInfo = this.getAppInfo()
         const appVersion = appInfo.getAppVersion()
@@ -136,13 +131,14 @@ export class SupportSettingsDisplayService extends IncyclistService {
                 privacyLink: COPY.privacyLinkLabel,
             },
             compactVersionText: compactVersionText(appVersion, uiVersion),
-            uuidActionLabel: this.isDesktop() ? COPY.uuidCopyAction : COPY.uuidShareAction,
+            // desktop (web-ui) copies to the clipboard, everything else (mobile) shares
+            uuidActionLabel: isDesktopApp(appInfo) ? COPY.uuidCopyAction : COPY.uuidShareAction,
         }
     }
 
     protected buildHelpLinks(): SupportHelpLink[] {
         const appInfo = this.getAppInfo()
-        const desktop = this.isDesktop()
+        const desktop = isDesktopApp(appInfo)
         const mail = buildSupportEmail({
             address: getSupportEmail(),
             uuid: this.getUserSettings().get('uuid', null),

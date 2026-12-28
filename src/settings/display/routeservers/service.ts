@@ -11,6 +11,7 @@ import type { KnownRouteServer, RouteServerProbeResult, RouteServerUrlResult } f
 import { RouteServerValidationError } from '../../../routes/servers/errors'
 import { normalizeRouteServerUrl, validateRouteServerUrl } from '../../../routes/servers/validator'
 import { formatSize, suggestServerName } from './utils'
+import { isDesktopApp } from '../../../utils/platform'
 import type {
     KnownServerItem, ManualEntryProps, ManualEntryState, RemoveServerDialogProps, RouteServerItem,
     RouteServersClosedEvent, RouteServersCloseReason, RouteServersOrigin, RouteServersSettingsDisplayProps, RouteServersView
@@ -87,7 +88,7 @@ export class RouteServersSettingsDisplayService extends IncyclistService {
      * On any other platform, or if the OS is unknown, `http://` is refused.
      */
     protected get allowsLocalHttp(): boolean {
-        if (this.isDesktop())
+        if (isDesktopApp(this.getBindings()?.appInfo))
             return true
         const platform = this.getBindings()?.appInfo?.getOS?.()?.platform
         return typeof platform === 'string' && platform.toLowerCase() === 'ios'
@@ -98,12 +99,7 @@ export class RouteServersSettingsDisplayService extends IncyclistService {
      * names on the home network, so they get a hint to use the IP address instead
      */
     protected getUnreachableHint(isHomeNetwork: boolean): string | undefined {
-        return !this.isDesktop() && isHomeNetwork ? MSG.probeLocalHint : undefined
-    }
-
-    protected isDesktop(): boolean {
-        const channel = this.getBindings()?.appInfo?.getChannel?.()
-        return channel === 'desktop' || channel === 'web'
+        return !isDesktopApp(this.getBindings()?.appInfo) && isHomeNetwork ? MSG.probeLocalHint : undefined
     }
 
     // ----- lifecycle -----

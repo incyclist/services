@@ -1,5 +1,5 @@
 import { getBindings } from "../../api";
-import { isMobileApp } from "../../api/appInfo";
+import { isMobileApp } from "../../utils/platform";
 import { GoogleMapsService, useGoogleMaps } from "../../apps";
 import { useAppState } from "../../appstate";
 import { Injectable } from "../../base/decorators";
@@ -204,7 +204,7 @@ export class GpxDisplayService extends RouteDisplayService {
             sideViews
         }
 
-        if ( this.isMobile()) {
+        if ( isMobileApp(this.getBindings()?.appInfo)) {
             // The native Street View component needs a concrete start position (including a
             // heading) so it can load the first panorama while the start overlay is still
             // shown. `this.position` honours the ride's start offset - the route's first
@@ -396,7 +396,7 @@ export class GpxDisplayService extends RouteDisplayService {
             }
         }
 
-        if (rideView === 'map' || (this.isMobile() && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
+        if (rideView === 'map' || (isMobileApp(this.getBindings()?.appInfo) && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
             return {
                 mapType: this.getRideViewName(),
                 mapState: 'Loaded'
@@ -461,7 +461,7 @@ export class GpxDisplayService extends RouteDisplayService {
             return this.mapLoaded
         }
 
-        if (rideView==='map' || (this.isMobile() && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
+        if (rideView==='map' || (isMobileApp(this.getBindings()?.appInfo) && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
             this.mapLoaded = true
             return true;
         }
@@ -679,7 +679,7 @@ export class GpxDisplayService extends RouteDisplayService {
         // adaptive update delay is taken from the panorama change instead. Without this,
         // updateDurations never fills on mobile and getStreetViewUpdateDelay() stays pinned at
         // the default frequency no matter how slow the device actually is.
-        if (this.isMobile())
+        if (isMobileApp(this.getBindings()?.appInfo))
             this.recordUpdateDuration()
     }
 
@@ -1033,10 +1033,6 @@ export class GpxDisplayService extends RouteDisplayService {
         catch {
             // intentionally empty
         }
-    }
-
-    protected isMobile() {
-        return isMobileApp(this.getBindings().appInfo?.getChannel())
     }
 
     protected isIOS():boolean {

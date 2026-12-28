@@ -1,6 +1,5 @@
 import { EventLogger } from "gd-eventlog";
 import { JsonRepository, getBindings } from "../../../api";
-import { isMobileApp } from "../../../api/appInfo";
 import { Singleton } from "../../../base/types";
 import { Observer, PromiseObserver } from "../../../base/types/observer";
 import { waitNextTick } from "../../../utils";
@@ -8,6 +7,7 @@ import { ActivityDB, ActivityDetails, ActivityInfo, UploadInfo  } from "../model
 import { ActivitySaveResult, ActivitySearchCriteria } from "./types";
 import { buildSummary } from "../utils";
 import { JSONObject } from "../../../utils/xml";
+import { isMobileApp } from "../../../utils/platform";
 import { useRouteList } from "../../../routes";
 import { ActivitiesDBMigratorFactory } from "./migration/factory";
 import { Injectable } from "../../../base/decorators/Injection";
@@ -368,7 +368,7 @@ export class ActivitiesRepository {
 
 
         let result = this.activities
-        if (!this.isMobile()) {
+        if (!isMobileApp(this.getBindings()?.appInfo)) {
             result = result?.filter(ai => {
                 const {rideTime,startTime} = ai.summary
                 if (rideTime<1)
@@ -804,16 +804,6 @@ export class ActivitiesRepository {
     protected getRouteList()
     {
         return useRouteList()
-    }
-
-    protected isMobile():boolean {
-        const {appInfo} = this.getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        return isMobileApp(appInfo?.getChannel())
     }
 
     @Injectable

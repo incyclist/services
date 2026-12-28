@@ -1,5 +1,4 @@
 import { FileInfo, getBindings } from "../../../../api";
-import { isMobileApp } from "../../../../api/appInfo";
 import { getFileName } from "../../../../utils";
 import clone from "../../../../utils/clone";
 import { RouteApiDetail } from "../../api/types";
@@ -12,6 +11,7 @@ import { TacxFileReader } from "./TacxReader";
 
 import type { Parser, ParseResult } from "../types";
 import { buildVideoUrl, fixIncorrectFileInfo, replaceExtension } from "../utils";
+import { isMobileApp } from "../../../../utils/platform";
 import { EventLogger } from "gd-eventlog";
 import { Injectable } from "../../../../base/decorators";
 
@@ -320,7 +320,7 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
         const file = path.parse(fileName) as Partial<FileInfo>
         data.videoFormat = file.ext.split('.').pop().toLowerCase();
 
-        if (this.isMobile()) {
+        if (isMobileApp(this.getBindings()?.appInfo)) {
             fixIncorrectFileInfo(file);
             data.videoUrl = this.buildMobileVideoUrl(context.pgmfFile, file.base)
             return;
@@ -441,10 +441,6 @@ export class TacxParser implements Parser<ArrayBuffer,RouteApiDetail> {
 
     }
 
-
-    protected isMobile():boolean {
-        return isMobileApp(this.getBindings().appInfo?.getChannel())
-    }
 
     @Injectable
     protected getBindings() {

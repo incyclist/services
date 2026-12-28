@@ -1,10 +1,10 @@
 import { getBindings } from "../../api";
-import { isMobileApp } from "../../api/appInfo";
 import { Injectable } from "../../base/decorators";
 import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { useUserSettings } from "../../settings";
 import { getDomainUrl } from '../../utils/domain'
+import { isMobileApp } from "../../utils/platform";
 import { MapsLicenseSource, MapsViewType } from './types'
 
 
@@ -77,7 +77,7 @@ export class GoogleMapsService extends IncyclistService {
      */
     hasActivePersonalApiKey(): boolean {
         try {
-            if (this.isMobile())
+            if (isMobileApp(this.getBindings()?.appInfo))
                 return false
 
             this.latchPersonalKey(this.readPersonalKey())
@@ -95,7 +95,7 @@ export class GoogleMapsService extends IncyclistService {
      */
     isPersonalApiKeyPendingRestart(): boolean {
         try {
-            if (this.isMobile())
+            if (isMobileApp(this.getBindings()?.appInfo))
                 return false
 
             this.latchPersonalKey(this.readPersonalKey())
@@ -206,10 +206,6 @@ export class GoogleMapsService extends IncyclistService {
 
     protected latchPersonalKey(key: unknown): void {
         this.latchedKey ??= this.normalizeKey(key)
-    }
-
-    protected isMobile(): boolean {
-        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     protected getSecret(key:string):string {

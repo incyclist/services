@@ -1,5 +1,4 @@
 import { getBindings } from "../../api";
-import { isMobileApp } from "../../api/appInfo";
 import { IDownloadSession, PartState } from "../../api/download";
 import { useAppState } from "../../appstate";
 import { Injectable, Singleton } from "../../base/decorators";
@@ -9,6 +8,7 @@ import { waitNextTick } from "../../utils";
 import { sleep } from "../../utils/sleep";
 import { Route } from "../base/model/route";
 import { buildVideoUrl } from "../base/parsers/utils";
+import { isMobileApp } from "../../utils/platform";
 import { RoutesApiLoader } from "../list/loaders/api";
 import { RoutesDbLoader } from "../list/loaders/db";
 import { ActiveDownload, DownloadObserver, RecoveryStart } from "./types";
@@ -247,7 +247,7 @@ export class RouteDownloadService extends IncyclistService {
 
     protected waitForVideoDir(observer:DownloadObserver):Promise<string|undefined> {
 
-        if (this.isMobile()) {
+        if (isMobileApp(this.getBindings()?.appInfo)) {
             this.logEvent({message:'setting fixed video dir on mobile'})
             try {
                 const videoDir = this.getBindings()?.downloadManager?.getVideoDir?.()
@@ -488,7 +488,7 @@ export class RouteDownloadService extends IncyclistService {
     /** the video folder, without asking the user to select it */
     protected getKnownVideoDir():string|undefined {
         try {
-            if (this.isMobile())
+            if (isMobileApp(this.getBindings()?.appInfo))
                 return this.getBindings()?.downloadManager?.getVideoDir?.()
             return useUserSettings().get('videos.directory',null) ?? undefined
         }
@@ -618,7 +618,7 @@ export class RouteDownloadService extends IncyclistService {
     protected onDownloadProgress(id:string, observer:DownloadObserver, pct:number|string,speed:number|string,downloaded:number|string) {
 
         // don't log on mobile devices, as the binding already does it
-        if (!this.isMobile()) {
+        if (!isMobileApp(this.getBindings()?.appInfo)) {
             const prev = this.progressLogTs[id]||0
             const ts = Date.now()
             if (ts-prev>5000) {
@@ -630,10 +630,6 @@ export class RouteDownloadService extends IncyclistService {
 
         // emit progress event
         observer.emit('progress',Number(pct))
-    }
-
-    protected isMobile() {
-        return isMobileApp(this.getBindings()?.appInfo?.getChannel())
     }
 
     @Injectable

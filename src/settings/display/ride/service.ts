@@ -1,5 +1,4 @@
 import { getBindings } from "../../../api";
-import { isMobileApp } from "../../../api/appInfo";
 import { Injectable, Singleton } from "../../../base/decorators";
 import { IncyclistService } from "../../../base/service";
 import { Observer } from "../../../base/types";
@@ -131,10 +130,6 @@ export class RideSettingsDisplayService extends IncyclistService {
         }
 
         map.set(key,{label})
-    }
-
-    protected isMobile() {
-        return isMobileApp(this.getBindings().appInfo?.getChannel())
     }
 
     protected isAndroid() {
