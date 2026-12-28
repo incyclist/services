@@ -157,6 +157,8 @@ export interface VideoDisplayProps  {
 export interface RLVDisplayProps extends RouteDisplayProps {
     video?: VideoDisplayProps
     videos?: Array<VideoDisplayProps>
+    /** set once per ride, when the video lags behind the rider because of a slow connection. Cleared after being read. */
+    slowConnectionNotice?: {ts: number}
 }
 
 export interface MapOverlayDisplayProps extends OverlayDisplayProps {
