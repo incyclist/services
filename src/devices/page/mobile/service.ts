@@ -130,6 +130,8 @@ export class MobilePairingPageService extends PairingPageService {
     closeInterfaceSettings() {
         this.openedInterfaceSettings = undefined
         this.interfaceSettingsObserver?.stop()
+        // the next time the dialog is opened, it gets a new observer without the listeners of this one
+        this.interfaceSettingsObserver = undefined
         this.updatePage()
     }
 

@@ -59,6 +59,20 @@ describe('DevicesPageService - switching an interface off and on', ()=> {
         expect(emit).not.toHaveBeenCalledWith('update')
     })
 
+    test('a reopened dialog does not update the listeners of the one before', ()=> {
+        const before = jest.fn()
+        const current = jest.fn()
+        service.getInterfaceSettingsObserver().on('update',before)
+        service.closeInterfaceSettings()
+
+        ;(service as any).openInterfaceSettings('ble')
+        service.getInterfaceSettingsObserver().on('update',current)
+        service.disableInterface('ble')
+
+        expect(before).not.toHaveBeenCalled()
+        expect(current).toHaveBeenCalled()
+    })
+
     test('an interface that is switched off is not shown as an error', ()=> {
         const state = (enabled:boolean) => (service as any).getInterfaceDisplayProps({ name:'ble', enabled, state:'disconnected' }).state
 
