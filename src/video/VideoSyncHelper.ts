@@ -4,6 +4,7 @@ import { RouteApiDetail } from "../routes/base/api/types";
 import { Route } from "../routes/base/model/route"
 import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery, VideoSourceType } from "./types"
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
+import { VideoDeliveryMeter } from './VideoDeliveryMeter';
 import { v4 as generateUUID } from 'uuid';
 
 
@@ -100,6 +101,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected recovery?: StallRecovery
     protected videoTimeAtResume?: number
     protected seekTarget?: number
+    protected deliveryMeter?: VideoDeliveryMeter
     protected buffers?: Array<{start:number,end:number}>
     protected failuresWithoutProgress = 0
     protected seekConfirmed?: boolean
@@ -143,6 +145,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.progressSamples = []
         delete this.recovery
         delete this.videoTimeAtResume
+        this.deliveryMeter?.interrupt()
         this.send('rate-update',0)
         this.activityStatus.ts = Date.now()
         this.rlvStatus.ts = Date.now()
@@ -416,6 +419,8 @@ export class VideoSyncHelper extends IncyclistService{
         }
 
         this.cntWaitingEvents++
+        if (this.videoSource==='remote' && !this.isPaused)
+            this.deliveryMeter?.onWaiting(time, this.lastRateSent)
 
         // rate was requested might have caused the waiting event (too fast)
         // a remote video waits because of its connection: it is only limited to what was really played (see below)
@@ -859,6 +864,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.tsSeek = Date.now()
         this.seekRetried = false
         this.freezeMonitor?.onForward(time)
+        this.deliveryMeter?.interrupt()
         delete this.tsLastRateUpdate
         delete this.rlvStatus.rateRequested
         delete this.rlvStatus.tsLastRateRequest
@@ -1057,6 +1063,7 @@ export class VideoSyncHelper extends IncyclistService{
             delete this.lastRateSent;
             this.cpuTime = 0;
             this.id = generateUUID()
+            this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event) )
             this.freezeMonitor = new VideoFreezeMonitor(
                 (event) => this.logEvent(event),
                 () => this.getFreezeMonitorState()
@@ -1081,6 +1088,7 @@ export class VideoSyncHelper extends IncyclistService{
             ...this.playerState,
             videoSource: this.videoSource,
             measuredRateMax: this.measuredRateMax,
+            ...this.deliveryMeter?.getResult(),
             forwardsSuppressed: this.forwardsSuppressed,
             stallRecoveries: this.stallRecoveries,
             stallRecoveryFailures: this.stallRecoveryFailures,
@@ -1091,6 +1099,7 @@ export class VideoSyncHelper extends IncyclistService{
     /** an intended standstill is no stall, and the time it took is not held against the player */
     protected onRateSent(rate:number) {
         if (rate===0) {
+            this.deliveryMeter?.interrupt()
             this.rlvStatus.isStalled = false
             delete this.rlvStatus.tsStalled
             delete this.recovery
@@ -1410,6 +1419,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.tsSeek = Date.now()
         this.seekRetried = false
         this.freezeMonitor?.onReload(time)
+        this.deliveryMeter?.interrupt()
         this.send('reload', time)
     }
 

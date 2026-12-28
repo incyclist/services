@@ -551,6 +551,20 @@ describe('VideoSyncHelper',()=>{
             })
         })
 
+        test('the delivered rate is measured for a remote video and dropped on a seek', () => {
+            const sh = setup()
+            sh.onVideoWaiting(100, 1.5, 0, [])
+            jest.advanceTimersByTime(10000)
+            sh.onVideoWaiting(108, 1.5, 0, [])
+            expect(sh.getFreezeMonitorState()).toEqual(expect.objectContaining({deliveryRate:0.8, deliverySeconds:10}))
+
+            sh.updateTime(600)
+            sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:5})
+            jest.advanceTimersByTime(10000)
+            sh.onVideoWaiting(605, 1.5, 0, [])
+            expect(sh.getFreezeMonitorState().deliverySeconds).toBe(10)
+        })
+
         describe('forward with a starving buffer',()=>{
             const behind = (sh:any, distance:number) => {
                 sh.rlvStatus.tsLastTimeRequest = Date.now()-120000
