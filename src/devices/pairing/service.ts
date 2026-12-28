@@ -1623,7 +1623,11 @@ export class DevicePairingService  extends IncyclistService{
 
         if (this.state.waiting) {
             this.state.waiting = false;
-            this.run().catch( err=>{ this.logError(err, 'restart') })
+            // page mode: run() does nothing, the page's state machine decides what comes next
+            if (this.usage==='page')
+                this.emit('restart')
+            else
+                this.run().catch( err=>{ this.logError(err, 'restart') })
         }
     }
 

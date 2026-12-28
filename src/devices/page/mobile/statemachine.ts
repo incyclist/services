@@ -201,11 +201,14 @@ export class PairingPageStateMachine {
         this.registerHandler('scanning-start',this.onScanningStarted.bind(this))
         this.registerHandler('scanning-done',this.onScanningFinished.bind(this))
         this.registerHandler('retry',this.onRetry.bind(this))
-        this.registerHandler('search-again',this.onSearchAgain.bind(this))
+        this.registerHandler('search-again',this.onCheckRequested.bind(this))
+        this.registerHandler('restart',this.onCheckRequested.bind(this))
     }
 
-    // the rider asked for another search; if something else is running, the next check picks it up
-    protected onSearchAgain() {
+    // the rider asked for another search, or the service was restarted (e.g. a capability was switched
+    // on or off), which sets connected devices back to waiting; if something else is running, the
+    // next check picks it up
+    protected onCheckRequested() {
         if (this.state==='Idle' || this.state==='Done') {
             this.resetTimeouts()
             this.performCheck()
