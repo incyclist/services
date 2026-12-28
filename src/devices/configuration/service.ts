@@ -5,6 +5,7 @@ import { AddDeviceResult, AdapterInfo, AutoSelectRule, CapabilityExclusion, Capa
 import { v4 as generateUdid } from 'uuid';
 import { merge } from "../../utils/merge";
 import clone from "../../utils/clone";
+import { isMobileApp } from "../../utils/platform"
 import { IncyclistService } from "../../base/service";
 import { Injectable,Singleton } from "../../base/decorators";
 import { getBindings } from "../../api";
@@ -200,7 +201,7 @@ export class DeviceConfigurationService  extends IncyclistService{
     }
 
     // reads a feature toggle and keeps the devices features up to date if its value changes later
-    protected hasFeature(name:string):boolean {
+    protected hasFeature(name:string):boolean|string {
         this.observeFeature(name)
         return this.getUserSettings().getValue(name,false)
     }
@@ -225,13 +226,12 @@ export class DeviceConfigurationService  extends IncyclistService{
 
     protected initFeatureToggles() {
         this.setDevicesFeature('KettlerRacerBluetooth', this.hasFeature('KETTLER_V2'))
-        // virtual shifting on trainers that offer the Zwift protocol under the FC82 service
-        this.setDevicesFeature('VirtualShiftingFC82', this.hasFeature('VIRTUAL_SHIFTING_FC82'))
     }
 
-    protected setDevicesFeature(feature:Parameters<ReturnType<typeof useFeatureToggle>['add']>[0], value:boolean) {
+    protected setDevicesFeature(feature:Parameters<ReturnType<typeof useFeatureToggle>['add']>[0], value:boolean|string) {
         const toggle = this.getDevicesFeatureToggle()
-        const enabled = value===true
+        // toggles that are set manually in the settings.json might be stored as text
+        const enabled = value===true || value==='true'
 
         // adding a feature twice would require removing it twice
         if (enabled===toggle.has(feature))
@@ -1574,7 +1574,7 @@ export class DeviceConfigurationService  extends IncyclistService{
             return features?.interfaces?.includes(i)
         }
 
-        if (this.getAppChannel()==='mobile')
+        if (isMobileApp(getBindings()?.appInfo))
             return isEnabled('wifi')
         
         try {
@@ -1590,10 +1590,6 @@ export class DeviceConfigurationService  extends IncyclistService{
         const {appInfo} = getBindings()
         return appInfo?.getAppVersion()??'0.0.0'
     }
-    protected getAppChannel():string {
-        const {appInfo} = getBindings()
-        return appInfo?.getChannel()
-    }
 
     protected isWindows():boolean {
         const {appInfo} = getBindings()
@@ -1604,17 +1600,6 @@ export class DeviceConfigurationService  extends IncyclistService{
         }
         const os = appInfo.getOS()
         return os.platform==='win32'
-    }
-
-    protected isMobile():boolean {
-        const {appInfo} = getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo.getChannel()
-        return channel==='mobile'
     }
 
     protected addWifiInterface():void {

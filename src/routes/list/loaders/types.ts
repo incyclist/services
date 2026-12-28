@@ -7,6 +7,7 @@ import { Route } from "../../base/model/route";
 import { buildFileUrl, buildVideoUrl } from "../../base/parsers/utils";
 import { RouteInfo } from "../../base/types";
 import { getRouteHash } from "../../base/utils/route";
+import { isMobileApp } from "../../../utils/platform";
 
 // A well-formed `video://` URL has at most 3 slashes after the scheme
 // (`video:///abs/path` or `video://./rel/path`). 4+ slashes indicates the
@@ -100,12 +101,6 @@ export abstract class Loader<T extends MinimalDescription> {
         return true;
     }
 
-    // matches RouteCard.isMobile() / RLVDisplayService.isMobile()
-    /* istanbul ignore next */
-    protected isMobile():boolean {
-        return getBindings()?.appInfo?.getChannel()==='mobile'
-    }
-
     protected verifyRouteHash(route:Route):boolean {
         const {description,details} = route
 
@@ -134,7 +129,7 @@ export abstract class Loader<T extends MinimalDescription> {
         if (descr.videoUrl) {
             const details = route.details
 
-            const corrected = correctVideoUrl(details.video.url, this.isMobile())
+            const corrected = correctVideoUrl(details.video.url, isMobileApp(getBindings()?.appInfo))
             if (corrected) {
                 details.video.url = corrected
                 updated = true;

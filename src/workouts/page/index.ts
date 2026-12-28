@@ -1,4 +1,5 @@
 import { getBindings } from '../../api'
+import { isDesktopApp } from '../../utils/platform'
 import { WorkoutListPageService } from './base/service'
 import { MobileWorkoutListPageService } from './mobile/service'
 import { DesktopWorkoutListPageService } from './desktop/service'
@@ -14,8 +15,7 @@ export { DesktopWorkoutListPageService } from './desktop/service'
  * the type argument explicitly.
  */
 export const getWorkoutListPageService = <T extends WorkoutListPageService = MobileWorkoutListPageService>(): T => {
-    const channel = getBindings().appInfo.getChannel()
-    if (channel==='desktop' || channel==='web')
+    if (isDesktopApp(getBindings()?.appInfo))
         return new DesktopWorkoutListPageService() as unknown as T
     return new MobileWorkoutListPageService() as unknown as T
 }

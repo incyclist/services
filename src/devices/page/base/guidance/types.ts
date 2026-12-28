@@ -41,7 +41,7 @@ export interface PairingGuidanceState {
 }
 
 /** Why an interface counts as a partial outage, as logged. */
-export type PartialOutageReason = 'permission' | 'off' | 'not-found' | 'unknown'
+export type PartialOutageReason = 'permission' | 'blocked' | 'off' | 'location' | 'disabled' | 'not-found' | 'unknown'
 
 /** The interface and reason of a first-use partial outage, as logged. */
 export interface PartialOutage {

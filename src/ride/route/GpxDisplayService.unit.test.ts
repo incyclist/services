@@ -7,6 +7,7 @@ import { GpxDisplayService } from './GpxDisplayService'
 import { Observer } from '../../base/types'
 import { RouteSettings } from '../../routes/list/cards/types'
 import { RideViewRestrictionService } from '../view-restriction/service'
+import { RideSettingsDisplayService } from '../../settings/display'
 
 describe('GpxDisplayService', () => {
 
@@ -111,6 +112,7 @@ describe('GpxDisplayService', () => {
         s.reset()
         // @Singleton: the restriction state must not leak into the next test
         new RideViewRestrictionService().reset()
+        new RideSettingsDisplayService().reset()
         if (mockRideService)
             mockRideService.reset()
         jest.clearAllMocks()
@@ -1468,6 +1470,71 @@ describe('GpxDisplayService', () => {
             service.onRideSettingsChanged({rideView: 'sv'})
 
             expect(service['svInitTrigger']).toBe('eager')
+        })
+
+        describe('ride view selected in the ride settings dialog', () => {
+            // mirrors the mobile app: only the settings service is told, nothing calls onRideSettingsChanged()
+            const setup = (initialView:string) => {
+                let rideView = initialView
+                setupMocks(service, {
+                    mockRideService: true,
+                    startSettings: {...defaultStartSettings, realityFactor: 50},
+                })
+                Inject('UserSettings', {
+                    get: jest.fn((key, def) => key === 'preferences.rideView' ? rideView : def),
+                    getValue: jest.fn((_key, def) => def),
+                    set: jest.fn((_key, value) => { rideView = value })
+                })
+                return new RideSettingsDisplayService()
+            }
+
+            test.each(['map','sat'])('ride started on %s: selecting Street View releases it', (initialView) => {
+                const settings = setup(initialView)
+                service.onStarted()
+                expect(service.getDisplayProperties({hideAll: false} as any).svInitAllowed).toBe(false)
+
+                settings.setRideView('sv')
+
+                const props = service.getDisplayProperties({hideAll: false} as any) as any
+                expect(props.rideView).toBe('sv')
+                expect(props.svInitAllowed).toBe(true)
+                expect(props.displayObserver).toBeDefined()
+                expect(service['svInitTrigger']).toBe('mid-ride')
+            })
+
+            test('selecting a view lifts the Map fallback of this ride', () => {
+                const settings = setup('sv')
+                service['rideViewOverride'] = 'map'
+
+                settings.setRideView('sat')
+
+                expect(service['getRideView']()).toBe('sat')
+            })
+
+            test('keeps the reality factor', () => {
+                const settings = setup('map')
+
+                settings.setRideView('sv')
+
+                expect(service['startSettings'].realityFactor).toBe(50)
+            })
+
+            test('is ignored once the ride was stopped', async () => {
+                const settings = setup('map')
+                await service.stop()
+
+                settings.setRideView('sv')
+
+                expect(service['svReleased']).toBe(false)
+            })
+
+            test('a repeated init does not subscribe twice', () => {
+                const settings = setup('map')
+
+                service.init(mockRideService)
+
+                expect(settings.listenerCount('ride-view-selected')).toBe(1)
+            })
         })
     })
 

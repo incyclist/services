@@ -1,4 +1,4 @@
-import { JsonRepository } from "../../../api"
+import { getBindings, JsonRepository } from "../../../api"
 import { Singleton } from "../../../base/types"
 import { PromiseObserver } from "../../../base/types/observer"
 import { Route } from "../../base/model/route"
@@ -11,6 +11,7 @@ import { waitNextTick } from "../../../utils"
 import { addDetails, getTotalElevation, validateDistance, validateSlopes } from "../../base/utils/route"
 import { JSONObject } from "../../../utils/xml"
 import clone from "../../../utils/clone"
+import { isMobileApp } from "../../../utils/platform"
 
 @Singleton
 export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
@@ -159,7 +160,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
      * subsequent loads read the already-correct value.
      */
     protected async correctPersistedVideoUrl(descr:RouteInfo, details:RouteApiDetail):Promise<boolean> {
-        const corrected = correctVideoUrl(details.video?.url, this.isMobile())
+        const corrected = correctVideoUrl(details.video?.url, isMobileApp(getBindings()?.appInfo))
         if (!corrected)
             return false;
 

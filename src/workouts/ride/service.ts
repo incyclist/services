@@ -6,6 +6,7 @@ import { DeviceRideService, getLoadButtonMode, useDeviceRide } from "../../devic
 import { useUserSettings } from "../../settings";
 import { waitNextTick } from "../../utils";
 import { valid } from "../../utils/valid";
+import { isMobileApp } from "../../utils/platform";
 import { Workout } from "../base/model";
 import { CurrentStep, PowerLimit, StepDefinition } from "../base/model/types";
 import { getFlattenedSteps, getStepDuration, getStepTargetText } from "../base/graph";
@@ -1343,7 +1344,7 @@ export class WorkoutRide extends TimeAwareService{
 
         const limit = this.workout.getLimits(time,true);
         const segment = this.workout.getSegment(time)
-        const isMobile = this.getBindings()?.appInfo?.getChannel()==='mobile'
+        const isMobile = isMobileApp(this.getBindings()?.appInfo)
 
         const repeatSuffix = (segment?.repeat>0)
             ? (() => {

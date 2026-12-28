@@ -1,5 +1,6 @@
 
-import {  JsonRepository } from '../../../api';
+import { getBindings, JsonRepository } from '../../../api';
+import type { AppChannel, IAppInfo } from '../../../api/appInfo';
 import { Countries } from '../../../i18n/countries';
 import { Route } from "../../base/model/route";
 import { RoutesDbLoader } from './db';
@@ -665,8 +666,18 @@ describe('RoutesDbLoader',()=>{
             // file:, in the same pass as any slash-count fix - not left as a
             // (possibly well-formed) video: URL for a subsequent load to catch.
 
+            const { appInfo } = getBindings()
+
+            const setChannel = (channel:AppChannel) => {
+                getBindings().appInfo = { getChannel: () => channel } as IAppInfo
+            }
+
+            afterEach( ()=>{
+                getBindings().appInfo = appInfo
+            })
+
             test('mobile: an already well-formed (3-slash) video:// URL is corrected to file://, persisted',async ()=>{
-                loaderObj.isMobile = jest.fn().mockReturnValue(true)
+                setChannel('mobile')
 
                 const wellFormedVideo = 'video:///storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
                 const expectedFile = 'file:///storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
@@ -684,7 +695,7 @@ describe('RoutesDbLoader',()=>{
             })
 
             test('mobile: a malformed (4-slash) video: URL is corrected straight to a well-formed file:// URL (no video:// intermediate), persisted',async ()=>{
-                loaderObj.isMobile = jest.fn().mockReturnValue(true)
+                setChannel('mobile')
 
                 const malformed = 'video:////storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
                 const expectedFile = 'file:///storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
@@ -702,7 +713,7 @@ describe('RoutesDbLoader',()=>{
             })
 
             test('non-mobile: a malformed (4-slash) video: URL is only corrected to well-formed video:// (3-slash) - scheme unchanged, persisted',async ()=>{
-                loaderObj.isMobile = jest.fn().mockReturnValue(false)
+                setChannel('desktop')
 
                 const malformed = 'video:////storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
                 const expectedVideo = 'video:///storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
@@ -720,7 +731,7 @@ describe('RoutesDbLoader',()=>{
             })
 
             test('non-mobile: an already well-formed (3-slash) video:// URL is a no-op - no repo write',async ()=>{
-                loaderObj.isMobile = jest.fn().mockReturnValue(false)
+                setChannel('desktop')
 
                 const wellFormedVideo = 'video:///storage/emulated/0/Android/data/com.incyclist.app/files/videos/FR_Galibier_Demo.mp4'
 

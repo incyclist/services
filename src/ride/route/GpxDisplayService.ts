@@ -1,4 +1,5 @@
 import { getBindings } from "../../api";
+import { isMobileApp } from "../../utils/platform";
 import { GoogleMapsService, useGoogleMaps } from "../../apps";
 import { useAppState } from "../../appstate";
 import { Injectable } from "../../base/decorators";
@@ -127,6 +128,7 @@ export class GpxDisplayService extends RouteDisplayService {
     protected svStartTimeout: NodeJS.Timeout
     protected svFallbackHoldTimeout: NodeJS.Timeout
 
+    protected readonly rideViewSelectedHandler = this.onRideViewSelected.bind(this)
 
 
     constructor() {
@@ -136,6 +138,7 @@ export class GpxDisplayService extends RouteDisplayService {
 
     protected initView() {
         try {
+            this.subscribeRideViewSelection()
             this.tsInit = this.now()
             this.restrictionEvaluated = false
 
@@ -203,7 +206,7 @@ export class GpxDisplayService extends RouteDisplayService {
             sideViews
         }
 
-        if ( this.isMobile()) {
+        if ( isMobileApp(this.getBindings()?.appInfo)) {
             // The native Street View component needs a concrete start position (including a
             // heading) so it can load the first panorama while the start overlay is still
             // shown. `this.position` honours the ride's start offset - the route's first
@@ -395,7 +398,7 @@ export class GpxDisplayService extends RouteDisplayService {
             }
         }
 
-        if (rideView === 'map' || (this.isMobile() && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
+        if (rideView === 'map' || (isMobileApp(this.getBindings()?.appInfo) && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
             return {
                 mapType: this.getRideViewName(),
                 mapState: 'Loaded'
@@ -460,7 +463,7 @@ export class GpxDisplayService extends RouteDisplayService {
             return this.mapLoaded
         }
 
-        if (rideView==='map' || (this.isMobile() && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
+        if (rideView==='map' || (isMobileApp(this.getBindings()?.appInfo) && !this.waitsForStreetView() && !this.waitsForSatelliteView())) {
             this.mapLoaded = true
             return true;
         }
@@ -558,28 +561,47 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     /**
-     * Clears a this-ride-only Street View fallback once the rider deliberately picks a ride
-     * view in ride settings, on top of the inherited handling (reality-factor updates). Also
-     * releases Street View immediately if the rider switches to it mid-ride and it was never
-     * released during start (e.g. the ride started on Map/Satellite) - otherwise the view would
-     * stay gated forever and never create a panorama.
+     * Handles a ride view picked in ride settings, on top of the inherited handling
+     * (reality-factor updates).
      */
     onRideSettingsChanged(settings:{rideView?:string} = {}): void {
         super.onRideSettingsChanged(settings)
+        this.onRideViewSelected(settings?.rideView)
+    }
 
+    /**
+     * Clears a this-ride-only Street View fallback once the rider deliberately picks a ride
+     * view. Also releases Street View immediately if the rider switches to it mid-ride and it
+     * was never released during start (e.g. the ride started on Map/Satellite) - otherwise the
+     * view would stay gated forever and never create a panorama.
+     *
+     * Reached through onRideSettingsChanged() or, where the app only talks to the ride settings
+     * service (mobile), through its `ride-view-selected` event.
+     */
+    protected onRideViewSelected(rideView?:string): void {
         // the restriction holds for the whole ride: picking a view must neither lift the Map
         // override nor start a Street View flow that getRideView() would abandon right away
         if (this.getRideViewRestriction().getActiveRestriction())
             return
 
-        if (this.rideViewOverride && settings?.rideView) {
+        if (this.rideViewOverride && rideView) {
             delete this.rideViewOverride
         }
 
-        if (settings?.rideView==='sv' && !this.svReleased) {
+        if (rideView==='sv' && !this.svReleased) {
             this.svFlowActive = true
             this.release('mid-ride')
         }
+    }
+
+    protected subscribeRideViewSelection() {
+        // init() can be called more than once per ride
+        this.unsubscribeRideViewSelection()
+        this.getRideSettingsDisplay().on('ride-view-selected', this.rideViewSelectedHandler)
+    }
+
+    protected unsubscribeRideViewSelection() {
+        this.getRideSettingsDisplay().off('ride-view-selected', this.rideViewSelectedHandler)
     }
 
     protected getRideViewName( ):string {
@@ -678,7 +700,7 @@ export class GpxDisplayService extends RouteDisplayService {
         // adaptive update delay is taken from the panorama change instead. Without this,
         // updateDurations never fills on mobile and getStreetViewUpdateDelay() stays pinned at
         // the default frequency no matter how slow the device actually is.
-        if (this.isMobile())
+        if (isMobileApp(this.getBindings()?.appInfo))
             this.recordUpdateDuration()
     }
 
@@ -944,6 +966,7 @@ export class GpxDisplayService extends RouteDisplayService {
     }
 
     async stop(): Promise<void> {
+        this.unsubscribeRideViewSelection()
         this.endViewRestriction()
         this.clearStreetViewPhaseTimers()
         this.clearSatelliteViewStartTimeout()
@@ -1032,10 +1055,6 @@ export class GpxDisplayService extends RouteDisplayService {
         catch {
             // intentionally empty
         }
-    }
-
-    protected isMobile() {
-        return this.getBindings().appInfo?.getChannel()==='mobile'
     }
 
     protected isIOS():boolean {

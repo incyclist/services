@@ -58,9 +58,14 @@ export class RideSettingsDisplayService extends IncyclistService {
         return props
     }
 
+    /**
+     * Stores the ride view selected by the rider and announces it with a `ride-view-selected`
+     * event, so that a ride in progress can switch to it.
+     */
     setRideView(rideView:TRideView) {
         try {
             this.getUserSettings().set('preferences.rideView',rideView)       
+            this.emit('ride-view-selected',rideView)
         }
         catch(err) {
             this.logError(err,'setRideView')
@@ -130,10 +135,6 @@ export class RideSettingsDisplayService extends IncyclistService {
         }
 
         map.set(key,{label})
-    }
-
-    protected isMobile() {
-        return this.getBindings().appInfo?.getChannel()==='mobile'
     }
 
     protected isAndroid() {

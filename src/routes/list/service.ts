@@ -43,6 +43,7 @@ import { useRouteSharingClient } from "../sharing/client/service";
 import type { DescriptorTrigger } from "../sharing/client/types";
 import { useIncyclistRoutesApi } from "../base/api/factory";
 import { pascalCase } from "../../utils";
+import { isMobileApp } from "../../utils/platform";
 import { useFreeRideService } from "../free-ride";
 import { RouteServerValidationError } from "../servers/errors";
 import { checkRouteServer } from "../servers/probe";
@@ -210,9 +211,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             this.subscribeStats()
             this.emit('opened', this.observer, this.stats===undefined )
 
-            // enforce redraw of cards if units have changed by user (metric<->imperial)
-            const unitsObserver = this.getUserSettings().requestNotifyOnChange('routeList','preferences.units' )
-            unitsObserver.on( 'changed',this.redrawCards.bind(this))
+            this.subscribeUnits()
 
                 
         }
@@ -225,7 +224,18 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         return {observer: this.observer, lists:this.getLists() }
     }
 
+    // enforce redraw of cards if units have changed by user (metric<->imperial)
+    // search() runs on every filter change: removing the previous subscription keeps it to a single one
+    protected subscribeUnits() {
+        const settings = this.getUserSettings()
+        settings.stopNotifyOnChange('routeList')
+        settings.requestNotifyOnChange('routeList','preferences.units').on('changed',this.redrawCards.bind(this))
+    }
+
     protected redrawCards() {
+        // the cards out of view aren't redrawn, and their cached properties have the old units
+        this.cardPropsCache.clear()
+
         const lists = this.getLists()
         lists.forEach( list=> {
             const cards = list.getCards()
@@ -237,8 +247,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                 
             })
         })
-        
 
+        this.emitLists('updated')
     }
 
     private resetLists() {
@@ -378,6 +388,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         const res = this.searchRepo(filters)
 
         this.subscribeStats()
+        this.subscribeUnits()
         this.emit('opened', this.observer, this.stats===undefined )
 
 
@@ -2245,7 +2256,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
         }
 
-        const maxPreload = this.isMobile() ? PRELOAD_MOBILE : PRELOAD_DESKTOP
+        const maxPreload = isMobileApp(this.getBindings()?.appInfo) ? PRELOAD_MOBILE : PRELOAD_DESKTOP
         
         cards.forEach( card => {
             if (!card || promises.length>maxPreload)
@@ -2384,7 +2395,7 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     // with the current timestamp minus one minute. 
     // This will ensure that any new routes added to the repo will show up as "New" in the UI for those users, which otherwise would not happen
     protected async checkUIUpdateWithNoRepoStats() {
-        if (this.isMobile())
+        if (isMobileApp(this.getBindings()?.appInfo))
             return;
 
         const repoUpdate = this.getRepoUpdates();
@@ -2957,17 +2968,6 @@ export class RouteListService  extends IncyclistService implements IRouteList {
             }
         }
      
-    }
-
-    protected isMobile():boolean {
-        const {appInfo} = this.getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo?.getChannel()
-        return channel==='mobile'
     }
 
 

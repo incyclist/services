@@ -28,6 +28,8 @@ export class RideModeService extends TimeAwareService implements IRideModeServic
     protected prevLimits: ActiveWorkoutLimit
     protected processing: Array<UpdateRequest> = []
     protected queued: Array<UpdateRequest> = []
+    /** the target power before the power change that is being processed, and that change (W) */
+    protected processingFrom: {target:number|undefined, delta:number}|undefined
     protected service: ICurrentRideService
     protected isStopped: boolean
 
@@ -279,9 +281,40 @@ export class RideModeService extends TimeAwareService implements IRideModeServic
         }
     }
 
+    /**
+     * Provides the target power the device will have once all requested power changes are processed.
+     *
+     * While a change is being processed, it is not known whether the cycling mode has already
+     * applied it. Therefore the target is then calculated from the one before that change.
+     *
+     * @returns the target power (W), or `undefined` if the current target is not known
+     */
+    getExpectedTargetPower():number|undefined {
+        if (this.processing.length===0 || !this.processingFrom)
+            return this.getCurrentTargetPower()
+
+        const {target,delta} = this.processingFrom
+        if (target===undefined)
+            return undefined
+
+        return this.queued.reduce( (total,r)=> total+(r.targetPowerDelta??0), target+delta)
+    }
+
+    // the power based cycling modes keep the current target in prevRequest, which is not part of their public type
+    protected getCurrentTargetPower():number|undefined {
+        const deviceRide = this.getDeviceRide()
+        const device = deviceRide.getControlAdapter()
+        if (!device)
+            return undefined
+
+        const mode = deviceRide.getCyclingMode(device.udid) as unknown as {prevRequest?:{targetPower?:number}}
+        return mode?.prevRequest?.targetPower || undefined
+    }
+
     protected processPowerDeltaRequest(request:UpdateRequest) {
         const send = async ( r:UpdateRequest)=> {
 
+            this.processingFrom = {target:this.getCurrentTargetPower(), delta:r.targetPowerDelta??0}
             this.processing.push(r)
             try {
                 await this.getDeviceRide().sendUpdate(r)

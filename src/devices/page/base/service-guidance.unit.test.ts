@@ -377,14 +377,17 @@ describe.each([
             expect(status().id).toBe('S5')
         })
 
-        test('never shows for a rider with a saved device', async ()=> {
+        test('with a saved sensor, only the reason why Bluetooth finds nothing (mobile) still shows', async ()=> {
             breakOne()
             await openReady()
             emit([hrm('waiting')])
             status()
             jest.advanceTimersByTime(PARTIAL_OUTAGE_DEBOUNCE_MS * 3)
 
-            expect(status().id).not.toBe('S1b')
+            if (platform==='mobile')
+                expect(status().id).toBe('S1b')
+            else
+                expect(status().id).not.toBe('S1b')
         })
 
         test('the S1b copy is the one the platform shows', async ()=> {
@@ -395,7 +398,7 @@ describe.each([
             jest.advanceTimersByTime(PARTIAL_OUTAGE_DEBOUNCE_MS)
 
             if (platform==='mobile')
-                expect(status()).toMatchObject({ text:"Bluetooth is off, so most trainers won't show up.", link:'Bluetooth settings' })
+                expect(status()).toMatchObject({ text:'Bluetooth is off on this device.' })
             else
                 expect(status().text).toBe('ANT+ stick not found. If you use one, plug it in, try another USB port, or close other apps that use it.')
         })

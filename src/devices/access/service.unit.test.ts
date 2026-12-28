@@ -197,6 +197,73 @@ describe('DeviceAccessService', () => {
     })
   })
 
+  describe('enrichWithAccessState', () => {
+    let service: DeviceAccessService;
+
+    beforeEach(() => {
+      service = new DeviceAccessService();
+      service.logEvent = jest.fn()
+      const iface = { setBinding: jest.fn(), isConnected: jest.fn(), removeAllListeners: jest.fn(), on: jest.fn() }
+      service.inject('InterfaceFactory', { create: jest.fn().mockReturnValue(iface) })
+    });
+
+    afterEach(() => {
+      service.reset()
+    });
+
+    test('marks an interface whose binding is unauthorized as permission denied', () => {
+      service.initInterface('ble', { state: 'unauthorized' })
+
+      const [ble] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+
+      expect(ble.permissionDenied).toBe(true)
+    })
+
+    test('leaves the flag out for any other binding state', () => {
+      const binding = { state: 'poweredOff' }
+      service.initInterface('ble', binding)
+
+      const [off] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+      binding.state = 'poweredOn'
+      const [on] = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+
+      expect(off.permissionDenied).toBeUndefined()
+      expect(on.permissionDenied).toBeUndefined()
+    })
+
+    test('follows the binding when the permission is granted later', () => {
+      const binding = { state: 'unauthorized' }
+      service.initInterface('ble', binding)
+      expect(service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])[0].permissionDenied).toBe(true)
+
+      binding.state = 'poweredOn'
+      expect(service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])[0].permissionDenied).toBeUndefined()
+    })
+
+    test('clears the flag when already enriched interfaces are enriched again', () => {
+      const binding = { state: 'unauthorized' }
+      service.initInterface('ble', binding)
+      const denied = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+      expect(denied[0].permissionDenied).toBe(true)
+
+      // the permission was granted, but Bluetooth is switched off
+      binding.state = 'poweredOff'
+      const granted = service.enrichWithAccessState(denied)
+
+      expect(granted[0]).not.toHaveProperty('permissionDenied')
+    })
+
+    test('passes on what the Bluetooth binding knows about the access, as long as it says so', () => {
+      const binding: { state: string, accessInfo?: { locationOff: boolean } } = { state: 'poweredOn', accessInfo: { locationOff: true } }
+      service.initInterface('ble', binding)
+      const before = service.enrichWithAccessState([{ name: 'ble', enabled: true } as any])
+      expect(before[0].bluetooth).toEqual({ locationOff: true })
+
+      delete binding.accessInfo
+      expect(service.enrichWithAccessState(before)[0]).not.toHaveProperty('bluetooth')
+    })
+  })
+
   /*
   describe('pauseBackgroundActivity/resumeBackgroundActivity', () => {
     let service: DeviceAccessService
@@ -251,7 +318,6 @@ describe('DeviceAccessService', () => {
   describe('initInterface', () => {})
   describe('disableInterface', () => {})
   describe('setInterfaceProperties', () => {})
-  describe('enrichWithAccessState', () => {})
   describe('connect', () => {})
   describe('disconnect', () => {})
   describe('scan', () => {})

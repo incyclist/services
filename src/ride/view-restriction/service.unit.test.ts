@@ -293,8 +293,8 @@ describe('RideViewRestrictionService', () => {
             expect(service.getDialogProps({ inRide: true }).reminder.checked).toBe(false)
         })
 
-        test('mobile offers the device only', () => {
-            channel = 'mobile'
+        test.each(['mobile', 'tv'])('%s offers the device only', (appChannel) => {
+            channel = appChannel
             begin()
             const props = service.getDialogProps({ inRide: true })
 

@@ -34,6 +34,9 @@ export interface ActiveWorkoutLimit extends WorkoutRequest{
 export interface PowerAdjustmentResult {
     type: 'ftp' | 'targetPower' | 'gear'
     value: number
+    /** 'targetPower' only: the change (W) that took effect, which is less than requested at the lower
+     *  limit. `undefined` if it is not known. */
+    applied?: number
 }
 
 /** Position within a workout, as captured by `WorkoutRide.getPositionSnapshot()`. Opaque to callers,

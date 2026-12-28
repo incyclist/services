@@ -7,12 +7,15 @@ import {
     PairingInterfaceId,
     PairingInterfaceState,
     PairingHint,
+    PairingHintInput,
     PairingPlatform,
     PairingStatusId,
     PairingStatusTrainerPhase,
     PairingTrainerRetry
 } from './guidance'
 import { ActivatableCapability, isCapabilityActive } from './capability'
+import { BluetoothAction, getBluetoothIssue } from './bluetooth'
+import type { BluetoothAccessInfo } from '../access/model'
 
 export type PairingStatusDot = 'red' | 'green' | 'amber'
 
@@ -26,6 +29,8 @@ export interface PairingStatusDisplayProps {
     shortStateOnlyText: string
     link?: string
     shortLink?: string
+    /** what the link does, if it solves a Bluetooth issue. Any other link opens the helper. */
+    action?: BluetoothAction
     dot: PairingStatusDot
 }
 
@@ -38,6 +43,8 @@ export type PairingStatusCapability = ActivatableCapability & {
     capability: string
     deviceName?: string
     connectState?: string
+    /** the interface of the selected device */
+    interface?: string
 }
 
 export interface PairingStatusSource {
@@ -75,12 +82,14 @@ export interface PairingStatusSource {
 const REQUIRED_CAPABILITIES = ['control', 'power', 'speed']
 
 export const toPairingInterfaceStates = (
-    interfaces: ReadonlyArray<{ name: string, enabled?: boolean, state?: string }>
+    interfaces: ReadonlyArray<{ name: string, enabled?: boolean, state?: string, permissionDenied?: boolean, bluetooth?: BluetoothAccessInfo }>
 ): PairingInterfaceState[] =>
     interfaces.map(i => ({
         id: i.name as PairingInterfaceId,
         enabled: i.enabled !== false,
         available: i.state !== 'disconnected' && i.state !== 'unavailable',
+        ...(i.permissionDenied ? { permissionDenied: true } : {}),
+        ...(i.bluetooth ? { bluetooth: i.bluetooth } : {}),
     }))
 
 const DOT_BY_STATUS: Partial<Record<PairingStatusId, PairingStatusDot>> = {
@@ -106,7 +115,6 @@ interface CapabilitySummary {
     trainer?: PairingStatusCapability
     ready?: PairingStatusCapability
     connecting?: PairingStatusCapability
-    anyDeviceSelected: boolean
     allRequiredSwitchedOff: boolean
     switchedOffCanToggle: boolean
 }
@@ -117,7 +125,6 @@ const summarizeCapabilities = (capabilities: ReadonlyArray<PairingStatusCapabili
         trainer: required[0],
         ready: required.find(c => isCapabilityActive(c) && c.connectState === 'connected'),
         connecting: capabilities.find(c => isCapabilityActive(c) && c.connectState === 'connecting'),
-        anyDeviceSelected: capabilities.some(c => isCapabilityActive(c)),
         allRequiredSwitchedOff: required.every(c => c?.disabled === true),
         switchedOffCanToggle: required.some(isSwitchedOffWithDevice),
     }
@@ -132,9 +139,30 @@ const getStatusDeviceName = (id: PairingStatusId, src: PairingStatusSource, caps
     return src.trainerPhase === 'connecting' ? caps.trainer?.deviceName : caps.connecting?.deviceName
 }
 
+const getHintInput = (src: PairingStatusSource): PairingHintInput => {
+    const trainer = src.capabilities.find(c => c.capability === 'control')
+    return {
+        platform: src.platform,
+        interfaces: src.interfaces,
+        anyDeviceSelected: src.capabilities.some(c => isCapabilityActive(c)),
+        trainerInterface: isCapabilityActive(trainer) ? trainer?.interface : undefined,
+        searchEndedWithNothing: src.searchEndedWithNothing,
+    }
+}
+
+// while nothing at all can search, the reason is always worth telling. A Bluetooth that the rider
+// turned off in the app is only named if there's no broken interface to name instead.
+const getNoSearchHint = (src: PairingStatusSource, unavailable: ReadonlyArray<string>): PairingHint | undefined => {
+    if (src.platform !== 'mobile') return undefined
+    const issue = getBluetoothIssue(src.interfaces.find(i => i.id === 'ble'))
+    if (!issue || (issue === 'disabled' && unavailable.length > 0)) return undefined
+    return `bluetooth-${issue}`
+}
+
 /**
- * The first-use partial outage the status line would hint at right now, before any hold is applied:
- * none while the page is getting ready, while nothing at all can search, or once any device is selected.
+ * The partial outage the status line would hint at right now, before any hold is applied: none while
+ * the page is getting ready, while nothing at all can search, or if it doesn't matter (see
+ * {@link getPairingHint}).
  *
  * @param src the page's pairing state
  * @returns the hint, or `undefined` if there's nothing to hint at
@@ -142,8 +170,7 @@ const getStatusDeviceName = (id: PairingStatusId, src: PairingStatusSource, caps
 export const getPartialOutageHint = (src: PairingStatusSource): PairingHint | undefined => {
     if (src.loading || !canScanWithInterfaces(src.interfaces, src.platform))
         return undefined
-    const anyDeviceSelected = src.capabilities.some(c => isCapabilityActive(c))
-    return getPairingHint({ platform: src.platform, interfaces: src.interfaces, anyDeviceSelected })
+    return getPairingHint(getHintInput(src))
 }
 
 /**
@@ -155,17 +182,16 @@ export const getPartialOutageHint = (src: PairingStatusSource): PairingHint | un
 export const getPairingStatusDisplay = (src: PairingStatusSource): PairingStatusDisplayProps => {
     const caps = summarizeCapabilities(src.capabilities)
 
+    const hintInput = getHintInput(src)
+
     const derived = derivePairingStatus({
-        platform: src.platform,
-        interfaces: src.interfaces,
-        anyDeviceSelected: caps.anyDeviceSelected,
+        ...hintInput,
         initialising: src.loading,
         searching: false,
         canStartRide: src.canStartRide,
         readyDeviceName: caps.ready?.deviceName,
         connectingDeviceName: caps.connecting?.deviceName,
         connectingIsTrainer: caps.connecting?.capability === 'control',
-        searchEndedWithNothing: src.searchEndedWithNothing,
         stillLooking: src.stillLooking,
         searchEndedWithoutTrainer: src.searchEndedWithoutTrainer,
         trainerPhase: src.trainerPhase,
@@ -184,10 +210,12 @@ export const getPairingStatusDisplay = (src: PairingStatusSource): PairingStatus
     // more specific is said while the page is getting ready
     const id: PairingStatusId = src.loading ? 'S4' : derived
 
+    const unavailable = getUnavailableInterfaces(src.interfaces, src.platform)
     const params = {
         platform: src.platform,
-        unavailable: getUnavailableInterfaces(src.interfaces, src.platform),
-        hint: getPairingHint({ platform: src.platform, interfaces: src.interfaces, anyDeviceSelected: caps.anyDeviceSelected }),
+        unavailable,
+        hint: id === 'S1' ? getNoSearchHint(src, unavailable) : getPairingHint(hintInput),
+        bluetooth: src.interfaces.find(i => i.id === 'ble')?.bluetooth,
         deviceName: getStatusDeviceName(id, src, caps),
         isTrainer: src.trainerPhase === 'connecting' || caps.connecting?.capability === 'control',
         rideMode: src.rideMode,
@@ -207,6 +235,7 @@ export const getPairingStatusDisplay = (src: PairingStatusSource): PairingStatus
         shortStateOnlyText: short.stateOnlyText ?? short.text,
         link: full.link,
         shortLink: short.link,
+        ...(full.action ? { action: full.action } : {}),
         dot: statusDot(id),
     }
 }
