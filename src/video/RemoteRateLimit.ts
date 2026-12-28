@@ -1,7 +1,7 @@
 import { VideoDeliveryMeter } from './VideoDeliveryMeter'
 
 const MAX_RATE = 4
-const MIN_LIMIT = 0.7               // slightly slow video is better than one that stops, but it should not be slow motion
+const MIN_LIMIT = 0.7               // lowest value of the limit - not a minimum rate: a rider who needs less gets less
 const MARGIN = 0.9                  // share of the delivered speed that is used, so that a buffer can build up
 const MIN_BUFFER = 5                // s - buffer that is never used to play faster
 const BUFFER_GAIN = 60              // s - buffer (above the minimum) that allows to play 1x faster

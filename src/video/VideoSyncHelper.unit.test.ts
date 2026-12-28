@@ -471,6 +471,13 @@ describe('VideoSyncHelper',()=>{
                 expect(sh.send).toHaveBeenCalledWith('rate-update',expect.closeTo(0.72))
             })
 
+            test('is no minimum: a slow rider still gets a slow video', () => {
+                // recorded in a car at 50 km/h, climbing at 10 km/h
+                const sh = limited({rate:0.72})
+                sh.updateRate(0.2)
+                expect(sh.send).toHaveBeenCalledWith('rate-update',0.2)
+            })
+
             test('is sent, if the requested rate is the one the video is playing with', () => {
                 const sh = limited({rate:2.5})
                 sh.updateRate(2.5)
