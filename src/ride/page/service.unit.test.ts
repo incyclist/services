@@ -641,6 +641,16 @@ describe('RidePageService', () => {
             expect(props.autosaveNotice).toEqual({ ts: 1234 })
         })
 
+        test('Video ride: the notice about a slow connection is passed on', () => {
+            MockRideDisplay.getRideType.mockReturnValue('Video')
+            MockRideDisplay.getState.mockReturnValue('Active')
+            MockRideDisplay.getDisplayProperties.mockReturnValue({ state: 'Active', slowConnectionNotice: { ts: 1234 } })
+
+            const props: any = s.getPageDisplayProps()
+
+            expect(props.slowConnectionNotice).toEqual({ ts: 1234 })
+        })
+
         test('unknown/unsupported ride type -> error fallback props', () => {
             MockRideDisplay.getRideType.mockReturnValue('Free-Ride')
 
