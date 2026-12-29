@@ -548,6 +548,77 @@ describe('VideoSyncHelper',()=>{
             expect(sh.getFreezeMonitorState().deliverySeconds).toBe(10)
         })
 
+        describe('report of a slow connection',()=>{
+            const lagging = (videoSource:any='remote', isLimited=true) => {
+                const sh = setup({}, {}, videoSource)
+                sh.remoteRateLimit.isActive = jest.fn( ()=>isLimited)
+                return sh
+            }
+            // the video stays the given distance behind the rider
+            const ride = (sh:any, seconds:number, lag:number) => {
+                for (let i=0;i<seconds;i++) {
+                    jest.advanceTimersByTime(1000)
+                    sh.checkSlowConnection(-lag)
+                }
+            }
+            const reports = (sh:any) => sh.send.mock.calls.filter( c=>c[0]==='slow-connection').length
+
+            test('is sent once, after the video was far behind for a while', () => {
+                const sh = lagging()
+                ride(sh, 30, 600)
+                expect(reports(sh)).toBe(0)
+                ride(sh, 1, 600)
+                expect(reports(sh)).toBe(1)
+                expect(events(sh,'video slow connection')).toHaveLength(1)
+
+                ride(sh, 100, 600)
+                expect(reports(sh)).toBe(1)
+            })
+
+            test('is triggered by the updates of the rider', () => {
+                const sh = lagging()
+                for (let i=0;i<40;i++) {
+                    jest.advanceTimersByTime(1000)
+                    sh.onActivityUpdate(800+i, 30)
+                }
+                expect(reports(sh)).toBe(1)
+            })
+
+            test('is not sent if the lag was short', () => {
+                const sh = lagging()
+                ride(sh, 25, 600)
+                ride(sh, 1, 400)
+                ride(sh, 25, 600)
+                expect(reports(sh)).toBe(0)
+            })
+
+            test('is not sent if a pause interrupted the lag', () => {
+                const sh = lagging()
+                ride(sh, 25, 600)
+                sh.pause()
+                jest.advanceTimersByTime(60000)
+                sh.isPaused = false
+                ride(sh, 25, 600)
+                expect(reports(sh)).toBe(0)
+            })
+
+            test('is not sent if the video is ahead of the rider', () => {
+                const sh = lagging()
+                ride(sh, 60, -600)
+                expect(reports(sh)).toBe(0)
+            })
+
+            test('is not sent if the connection is not the reason', () => {
+                const fast = lagging('remote', false)
+                ride(fast, 60, 600)
+                expect(reports(fast)).toBe(0)
+
+                const local = lagging('local')
+                ride(local, 60, 600)
+                expect(reports(local)).toBe(0)
+            })
+        })
+
         describe('forward with a starving buffer',()=>{
             const behind = (sh:any, distance:number) => {
                 sh.rlvStatus.tsLastTimeRequest = Date.now()-120000
@@ -986,6 +1057,25 @@ describe('VideoSyncHelper',()=>{
 
             expect(events(sh,'video stall recovery')).toHaveLength(4)
             expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'recovery-failed'})])
+        })
+
+        test('the events tell if the window was hidden', () => {
+            Object.defineProperty(globalThis, 'document', { value: { visibilityState:'hidden' }, configurable: true })
+            try {
+                const sh = setup()
+                sh.freezeMonitor.start()
+                wait(sh, 10)
+                sh.updateTime(600)
+                sh.onVideoPlaybackUpdate(600, 1, {bufferedTime:5000, readyState:4})
+                wait(sh, 10)
+                sh.freezeMonitor.finish()
+
+                for (const message of ['video stalled', 'video freeze', 'video stall recovery', 'video stall recovery failed', 'video reload'])
+                    expect(events(sh,message)[0]).toMatchObject({windowHidden:true})
+            }
+            finally {
+                delete (globalThis as { document?: unknown }).document
+            }
         })
 
         test('is not reloaded again within 2 minutes', () => {

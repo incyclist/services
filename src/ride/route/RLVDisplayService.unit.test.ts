@@ -260,6 +260,45 @@ describe('RLVDisplayService', () => {
     });
   });
 
+  describe('slow connection', () => {
+    const start = async () => {
+      setupMocks(mockRoute);
+      service.init({ ...mockRideService, getState: jest.fn().mockReturnValue('Active') } as any);
+      await waitForStateUpdate();
+      return service.getDisplayProperties({ state: 'active' } as any).video.observer;
+    };
+    const getNotice = () => service.getDisplayProperties({ state: 'active' } as any).slowConnectionNotice;
+
+    test('sets the notice, which is cleared after being read', async () => {
+      const observer = await start();
+      expect(getNotice()).toBeUndefined();
+
+      observer.emit('slow-connection');
+
+      // the event of the ride is used, as the UI does not get those of this service during a ride
+      expect(mockObserver.emit).toHaveBeenCalledWith('state-update', 'Active');
+      expect(getNotice()).toEqual({ ts: expect.any(Number) });
+      expect(getNotice()).toBeUndefined();
+    });
+
+    test('is only told once per ride, even if another video reports it', async () => {
+      const observer = await start();
+      observer.emit('slow-connection');
+      getNotice();
+
+      observer.emit('slow-connection');
+      expect(getNotice()).toBeUndefined();
+    });
+
+    test('is told again in the next ride', async () => {
+      (await start()).emit('slow-connection');
+      getNotice();
+
+      (await start()).emit('slow-connection');
+      expect(getNotice()).toBeDefined();
+    });
+  });
+
   describe('getOverlayProps', () => {
     beforeEach(() => {
       setupMocks(mockRoute);

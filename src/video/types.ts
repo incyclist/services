@@ -82,6 +82,8 @@ export type FreezeMonitorState = {
     bufferedAhead?: number
     readyState?: number
     networkState?: number
+    /** the window is minimised or covered, undefined if the platform does not know it */
+    windowHidden?: boolean
     videoSource?: VideoSourceType
     /** highest playback rate that the video was measured to play with */
     measuredRateMax?: number

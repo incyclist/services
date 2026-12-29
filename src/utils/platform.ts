@@ -31,3 +31,14 @@ export const isDesktopApp = (appInfo?: ChannelSource): boolean => {
     const channel = appInfo?.getChannel?.()
     return channel === 'desktop' || channel === 'web'
 }
+
+/**
+ * Is the window of the desktop app (or the browser tab) hidden, i.e. minimised or completely covered? Timers and
+ * the video player are slowed down or paused then.
+ *
+ * @returns undefined, if the platform does not have this information (mobile app)
+ */
+export const isWindowHidden = (): boolean | undefined => {
+    const state = globalThis.document?.visibilityState
+    return state === undefined ? undefined : state === 'hidden'
+}
