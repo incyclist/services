@@ -988,6 +988,25 @@ describe('VideoSyncHelper',()=>{
             expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'recovery-failed'})])
         })
 
+        test('the events tell if the window was hidden', () => {
+            Object.defineProperty(globalThis, 'document', { value: { visibilityState:'hidden' }, configurable: true })
+            try {
+                const sh = setup()
+                sh.freezeMonitor.start()
+                wait(sh, 10)
+                sh.updateTime(600)
+                sh.onVideoPlaybackUpdate(600, 1, {bufferedTime:5000, readyState:4})
+                wait(sh, 10)
+                sh.freezeMonitor.finish()
+
+                for (const message of ['video stalled', 'video freeze', 'video stall recovery', 'video stall recovery failed', 'video reload'])
+                    expect(events(sh,message)[0]).toMatchObject({windowHidden:true})
+            }
+            finally {
+                delete (globalThis as { document?: unknown }).document
+            }
+        })
+
         test('is not reloaded again within 2 minutes', () => {
             const sh = setup()
             sh.playerState = {readyState:1}

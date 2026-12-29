@@ -195,10 +195,10 @@ export class VideoFreezeMonitor {
         this.recovery = undefined
         this.addFrozenTime(Math.min(now - this.tsProgress, this.playingMs))
 
-        const { videoTime, requestedRate, playerRate, bufferedAhead, readyState, networkState, videoSource } = state
+        const { videoTime, requestedRate, playerRate, bufferedAhead, readyState, networkState, windowHidden, videoSource } = state
         this.log({
             message: 'video freeze', freezeNo: this.freeze.no,
-            videoTime, requestedRate, playerRate, bufferedAhead, readyState, networkState, videoSource,
+            videoTime, requestedRate, playerRate, bufferedAhead, readyState, networkState, windowHidden, videoSource,
             ...this.getTrigger(now)
         })
     }

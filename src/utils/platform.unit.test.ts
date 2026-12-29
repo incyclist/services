@@ -1,5 +1,5 @@
 import type { AppChannel, IAppInfo } from '../api/appInfo'
-import { isDesktopApp, isMobileApp } from './platform'
+import { isDesktopApp, isMobileApp, isWindowHidden } from './platform'
 
 const appInfo = (channel?: string) => ({ getChannel: () => channel as AppChannel })
 
@@ -21,5 +21,35 @@ describe('platform', () => {
         expect(isDesktopApp(undefined)).toBe(false)
         expect(isMobileApp({} as IAppInfo)).toBe(false)
         expect(isDesktopApp({} as IAppInfo)).toBe(false)
+    })
+
+    describe('isWindowHidden', () => {
+        const original = Object.getOwnPropertyDescriptor(globalThis, 'document')
+        const setDocument = (value: unknown) => Object.defineProperty(globalThis, 'document', { value, configurable: true })
+
+        afterEach(() => {
+            if (original)
+                Object.defineProperty(globalThis, 'document', original)
+            else
+                delete (globalThis as { document?: unknown }).document
+        })
+
+        test.each([
+            ['hidden', true],
+            ['visible', false],
+        ])('%s: %s', (visibilityState, expected) => {
+            setDocument({ visibilityState })
+            expect(isWindowHidden()).toBe(expected)
+        })
+
+        test('no document (mobile app): unknown', () => {
+            setDocument(undefined)
+            expect(isWindowHidden()).toBeUndefined()
+        })
+
+        test('a document without visibility: unknown', () => {
+            setDocument({})
+            expect(isWindowHidden()).toBeUndefined()
+        })
     })
 })
