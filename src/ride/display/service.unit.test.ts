@@ -784,6 +784,64 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('run in background', () => {
+        let service: any
+        let setRunInBackground: jest.Mock
+
+        beforeEach(() => {
+            setRunInBackground = jest.fn()
+            Inject('UIBinding', { enableScreensaver: jest.fn(), disableScreensaver: jest.fn(), setRunInBackground })
+            Inject('ActivityRide', { getActivity: jest.fn().mockReturnValue({ id: 'a1' }), pause: jest.fn(), resume: jest.fn(), stop: jest.fn().mockResolvedValue(undefined), cleanup: jest.fn() })
+            Inject('WorkoutRide', { start: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn() })
+            Inject('DeviceRide', { pause: jest.fn(), stop: jest.fn(), off: jest.fn(), pauseLogging: jest.fn(), resumeLogging: jest.fn(), enforceSimulator: jest.fn() })
+            Inject('RouteList', { getSelected: jest.fn().mockReturnValue(null), getStartSettings: jest.fn().mockReturnValue({}), unselect: jest.fn() })
+
+            service = new RideDisplayService()
+            service.displayService = { pause: jest.fn(), resume: jest.fn(), stop: jest.fn().mockResolvedValue(undefined) }
+            service.getCoaches = jest.fn().mockReturnValue({ pauseRide: jest.fn(), resumeRide: jest.fn() })
+            service.getBikeInterface = jest.fn()
+            service.observer = new Observer()
+        })
+
+        afterEach(() => {
+            service.reset()
+            for (const name of ['UIBinding', 'ActivityRide', 'WorkoutRide', 'DeviceRide', 'RouteList'])
+                Inject(name, null)
+        })
+
+        test('is enabled once the rider starts to ride', () => {
+            service.state = 'Started'
+            service.onActivityWentActive()
+            expect(setRunInBackground.mock.calls).toEqual([[true]])
+        })
+
+        test.each(['user', 'device'])('is disabled during a pause by the %s, and enabled again afterwards', (requester) => {
+            service.state = 'Active'
+            service.pause(requester)
+            expect(setRunInBackground.mock.calls).toEqual([[false]])
+
+            service.resume(requester)
+            expect(setRunInBackground.mock.calls).toEqual([[false], [true]])
+        })
+
+        test('is disabled at the end of the ride', async () => {
+            service.state = 'Active'
+            await service.stopRide({ noStateUpdates: true })
+            expect(setRunInBackground.mock.calls).toEqual([[false]])
+        })
+
+        test('an app without this function can ride, pause and resume', () => {
+            Inject('UIBinding', { enableScreensaver: jest.fn(), disableScreensaver: jest.fn() })
+            service.logError = jest.fn()
+            service.state = 'Started'
+            service.onActivityWentActive()
+            service.pause()
+            service.resume()
+            expect(service.state).toBe('Active')
+            expect(service.logError).not.toHaveBeenCalled()
+        })
+    })
+
     describe('cancelStart', () => {
         let service: any
         let stopRide: jest.SpyInstance
