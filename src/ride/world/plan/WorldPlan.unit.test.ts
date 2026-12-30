@@ -224,4 +224,36 @@ describe('WorldPlan', () => {
             expect(p.isStartReady(1)).toBe(true)
         })
     })
+    describe('route that comes back to its start (one chunk holds both ends)', () => {
+        const END = 5302
+        const chunk = (id: string, from: number, to: number, load: Array<[number, number]>): OrwChunk => ({ ...near(0), id, from, to, load })
+        const all: Array<OrwChunk> = [
+            chunk('junction', 0, END, [[0, 936], [4304, 5304]]),
+            chunk('g1', 589, 1652, [[0, 1546], [4892, 5304]]),
+            chunk('g2', 1178, 2344, [[180, 2236]]),
+            chunk('plants0', 0, 120, [[0, 158], [5212, 5304]]),
+            chunk('plants1', 120, 240, [[30, 278]]),
+            chunk('pictures', 0, 120, [[144, 440], [4290, 5226]]),
+            far('f0', 0, END)
+        ]
+        const mk = () => new WorldPlan(index(all, END), 'high', { now: () => 0 })
+
+        test('the view can start: the chunk that holds both ends covers only its two ends', () => {
+            const p = mk()
+            expect(p.limit(0)).toBe(0)
+            p.onLoaded('junction')
+            p.onLoaded('g1')
+            p.onLoaded('g2')
+            expect(p.limit(0)).toBe(2236 - 15)
+        })
+
+        test('plants and pictures do not stop the view', () => {
+            const p = mk()
+            p.onLoaded('junction')
+            expect(p.limit(0)).toBe(936 - 15)
+            p.onLoaded('g1')
+            p.onLoaded('g2')
+            expect(p.limit(10)).toBe(2236 - 15)
+        })
+    })
 })

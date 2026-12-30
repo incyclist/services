@@ -36,7 +36,13 @@ const isRangedGround = (c: OrwChunk, lap: number): boolean => {
     const ranges = c.load ?? []
     const middle = (c.from + c.to) / 2
     const needed = ranges.reduce((sum, [a, b]) => sum + b - a, 0)
-    return ranges.some(([a, b]) => middle >= a && middle < b) && (needed >= lap || needed - (c.to - c.from) > GROUND_EXTRA)
+    if (ranges.some(([a, b]) => middle >= a && middle < b) && (needed >= lap || needed - (c.to - c.from) > GROUND_EXTRA))
+        return true
+
+    // A chunk that holds both ends of a route that comes back to its start spans (almost) the whole route, but is only
+    // needed at the start and at the end: its middle is in none of its ranges. It is ground as soon as it is needed
+    // over a long stretch while the rider is on it; plants and pictures are needed over short stretches only.
+    return needed > GROUND_EXTRA && ranges.some(([a, b]) => a < c.to && b > c.from)
 }
 
 const overlaps = (c: OrwChunk, from: number, to: number) => c.to >= from && c.from <= to
@@ -229,24 +235,35 @@ export class WorldPlan {
     limit(s: number): number | undefined {
         if (this.lap) {
             const lap = this.lap
-            const end = this.groundEnd(s, [...this.ground, ...this.ground.map(c => ({ ...c, from: c.from + lap, to: c.to + lap }))])
+            const shifted = (c: OrwChunk): OrwChunk => ({ ...c, from: c.from + lap, to: c.to + lap, load: c.load?.map(([a, b]) => [a + lap, b + lap]) })
+            const end = this.groundEnd(s, [...this.ground, ...this.ground.map(shifted)])
             return end >= s + lap ? undefined : Math.max(s, end - LIMIT_MARGIN)
         }
         const end = this.groundEnd(s, this.ground)
         return end >= this.coverageEnd ? this.coverageEnd : Math.max(s, end - LIMIT_MARGIN)
     }
 
-    /** end of the ground that is loaded without a gap from s on */
+    /**
+     * End of the ground that is loaded without a gap from s on.
+     * A chunk with load ranges only holds the part of the route that lies in both its span and its ranges: a chunk that
+     * holds the start and the end of a route that comes back to its start spans the whole route, but not what is between.
+     */
     protected groundEnd(s: number, ground: Array<OrwChunk>): number {
+        const covered = ground
+            .filter(c => this.isLoaded(c))
+            .flatMap(c => c.load?.length
+                ? c.load.map(([a, b]): [number, number] => [Math.max(a, c.from), Math.min(b, c.to)])
+                : [[c.from, c.to] as [number, number]])
+            .filter(([a, b]) => b > a)
+            .sort((x, y) => x[0] - y[0])
+
         let end = s
-        for (const c of ground) {
-            if (c.to <= s)
+        for (const [a, b] of covered) {
+            if (b <= s)
                 continue
-            if (c.from > end)
+            if (a > end)
                 break   // gap
-            if (!this.isLoaded(c))
-                break
-            end = Math.max(end, c.to)
+            end = Math.max(end, b)
         }
         return end
     }
