@@ -26,6 +26,11 @@ export class FollowRouteDisplayService extends GpxDisplayService {
         return props
     }
 
+    /** the part of the user settings key under which the settings of the route are stored (see RouteCard) */
+    protected getRouteSettingsType():string {
+        return 'followRoute'
+    }
+
     protected savePosition(startPos?:number) {
 
         
@@ -33,7 +38,7 @@ export class FollowRouteDisplayService extends GpxDisplayService {
             const { lapDistance  } = this.position??{}
             const routeId = this.route?.description?.id
             if (routeId && lapDistance!==undefined) {
-                this.getUserSettings().set(`routeSelection.followRoute.prevSetting.${routeId}.startPos`,startPos??lapDistance)
+                this.getUserSettings().set(`routeSelection.${this.getRouteSettingsType()}.prevSetting.${routeId}.startPos`,startPos??lapDistance)
             }
 
         }

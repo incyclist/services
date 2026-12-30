@@ -116,6 +116,10 @@ export interface    RouteInfo extends RouteBase{
      */
     pointsSource?: 'gpx'|'strava'|'embedded';
     hasVideo?: boolean;
+    /** the route can be ridden in a modelled 3D world (details carry the `world` block) */
+    hasWorld?: boolean;
+    /** build of the world the stored details belong to */
+    build?: number;
     isDemo?: boolean;
     requiresDownload?: boolean;
     videoFormat?: string;   

@@ -13,6 +13,7 @@ const dbSave = jest.fn().mockResolvedValue(undefined)
 const dbGetDescription = jest.fn()
 const dbGetDetails = jest.fn().mockResolvedValue(undefined)
 
+jest.mock('../../../ride/world/enabled', () => ({ isWorldOffered: jest.fn() }))
 jest.mock('./db', () => ({
     RoutesDbLoader: jest.fn().mockImplementation(() => ({
         save: dbSave,
@@ -271,6 +272,21 @@ describe('RoutesApiLoader', () => {
             expect(dbSave).toHaveBeenCalled()
         })
 
+        test('a new build of a world (same version): the details are read again; the same build: they are not', async () => {
+            for (const { stored, updates } of [{ stored: 1, updates: true }, { stored: 2, updates: false }]) {
+                dbSave.mockClear()
+                dbGetDescription.mockReturnValue({ id: 'r1', version: 1, title: 'World', hasWorld: true, build: stored })
+                dbGetDetails.mockResolvedValue(detail())
+                setupApi({ gpx: [descr({ id: 'r1', version: 1, build: 2 })] })
+                service = new RoutesApiLoader();
+                (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+
+                await waitDone(service.load())
+
+                expect(apiMock.getRouteDetails.mock.calls.length > 0).toBe(updates)
+            }
+        })
+
         test('existing, outdated route: the linkSources marker of the sync survives the refresh', async () => {
             dbGetDescription.mockReturnValue({ id: 'r1', version: 1, title: 'Old title', linkSources: ['A'] })
             dbGetDetails.mockResolvedValue(detail())
@@ -370,6 +386,36 @@ describe('RoutesApiLoader', () => {
 
             expect(added).toHaveLength(0)
             expect(updated).toHaveLength(0)
+        })
+
+        test('a route with a world: listed with hasWorld where worlds are offered, not listed elsewhere', async () => {
+            const enabled = jest.requireMock('../../../ride/world/enabled')
+            const run = async () => {
+                setupApi({ gpx: [descr({ id: 'w1', hasWorld: true }), descr({ id: 'plain' })] })
+                service = new RoutesApiLoader();
+                (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+                const { added } = await waitDone(service.load())
+                return added.map(r => r.description)
+            }
+
+            enabled.isWorldOffered.mockReturnValue(true)
+            let routes = await run()
+            expect(routes.find(r => r.id === 'w1')?.hasWorld).toBe(true)
+            expect(routes.find(r => r.id === 'plain')?.hasWorld).toBeUndefined()
+
+            enabled.isWorldOffered.mockReturnValue(false)
+            routes = await run()
+            expect(routes.map(r => r.id)).toEqual(['plain'])
+        })
+
+        test('hasGpx from the server is kept, even without points in the list entry', async () => {
+            setupApi({ gpx: [descr({ id: 'g1', hasGpx: true, points: undefined }), descr({ id: 'g2', points: undefined })] })
+            service = new RoutesApiLoader();
+            (service as any).verifyCountry = jest.fn().mockResolvedValue(undefined)
+            const { added } = await waitDone(service.load())
+            const routes = added.map(r => r.description)
+            expect(routes.find(r => r.id === 'g1')?.hasGpx).toBe(true)
+            expect(routes.find(r => r.id === 'g2')?.hasGpx).toBe(false)
         })
 
         test('gpx query rejects: the failure is logged and video results are still processed', async () => {

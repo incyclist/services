@@ -1,4 +1,5 @@
 import { FileInfo, getBindings} from "../../api";
+import { worldsEnabled } from '../../ride/world/enabled'
 import { Card, CardList } from "../../base/cardlist";
 import { IncyclistService } from "../../base/service";
 import { Observer, Singleton } from "../../base/types";
@@ -1626,7 +1627,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         if (filters.contentType) {
             const video = filters.contentType === undefined || filters.contentType === 'Video';
             const gpx = filters.contentType === undefined || filters.contentType === 'GPX';
-            routes = routes.filter(r => (video && r.hasVideo) || (gpx && !r.hasVideo));
+            const world = filters.contentType === '3D';
+            routes = routes.filter(r => (video && r.hasVideo) || (gpx && !r.hasVideo && !r.hasWorld) || (world && r.hasWorld));
         }
         return routes;
     }
@@ -1905,8 +1907,10 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
         if (routes.some(r=>r.hasVideo))
             options.push('Video')
-        if (routes.some(r=>!r.hasVideo))
+        if (routes.some(r=>!r.hasVideo && !r.hasWorld))
             options.push('GPX')
+        if (routes.some(r=>r.hasWorld))
+            options.push('3D')
 
         return options
     }
@@ -2784,6 +2788,9 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                     return
                 // filter out special cards
                 if (card.getCardType()==='Import'||card.getCardType()==='Free-Ride'||card.getCardType()==='ActiveImport'  )
+                    return;
+                // a route stored while 3D worlds were available is hidden where they are not (toggle off, mobile)
+                if ((card as RouteCard).getData?.()?.description?.hasWorld && !worldsEnabled())
                     return;
                 cards.push(card as RouteCard)
             })

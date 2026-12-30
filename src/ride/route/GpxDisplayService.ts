@@ -533,7 +533,7 @@ export class GpxDisplayService extends RouteDisplayService {
      * Street View fallback is honoured everywhere - including side views - without ever
      * rewriting the user's `preferences.rideView`.
      */
-    protected getRideView() {
+    protected getRideView(): RideViewType {
 
         if (this.getRideViewRestriction().getActiveRestriction()) {
             this.rideViewOverride = 'map'

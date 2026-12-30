@@ -262,7 +262,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
                     }
 
                     service.start(simulate)
-                    if (this.isRideType('Video', 'GPX')) {
+                    if (this.isRideType('Video', 'GPX', 'World')) {
                         sleep(5).then(() => {
                             this.updatePageDisplay()
                         }).catch( err=>{ this.logError(err,'openPage') })
@@ -537,7 +537,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
 
             switch (rideType) {
                 case 'Video':   return this.getVideoRideDisplayProps()
-                case 'GPX':     return this.getGPXRideDisplayProps()
+                case 'GPX':
+                case 'World':   return this.getGPXRideDisplayProps()
                 case 'Workout': return this.getWorkoutRideDisplayProps()
                 // case 'Free-Ride': return this.getFreeRideDisplayProps()
                 default:
@@ -668,7 +669,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected getGPXRideDisplayProps(): GPXRidePageDisplayProps {
-        const props = this.rideDisplayProps as CurrentRideDisplayProps & GpxDisplayProps & { showWorkout?: boolean }
+        const props = this.rideDisplayProps as CurrentRideDisplayProps & GpxDisplayProps & Pick<GPXRidePageDisplayProps, 'world' | 'worldNotice'> & { showWorkout?: boolean }
         const base = this.buildBaseDisplayProps()
 
         const displayProps: GPXRidePageDisplayProps = {
@@ -688,7 +689,9 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             svHasCoverage: props.svHasCoverage,
             rideViewRestriction: props.rideViewRestriction,
             rideViewRestrictionNotice: this.canShowRideViewRestrictionNotice(base) ? props.rideViewRestrictionNotice : undefined,
-            rideViewRestrictionDialog: this.rideViewRestrictionDialog
+            rideViewRestrictionDialog: this.rideViewRestrictionDialog,
+            world: props.world,
+            worldNotice: props.worldNotice
         }
         return displayProps
     }
@@ -1960,7 +1963,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         try {
             if (this.isRideType('Workout'))
                 return true
-            if (!this.isRideType('Video', 'GPX'))
+            if (!this.isRideType('Video', 'GPX', 'World'))
                 return false
             return this.getWorkoutRide().inUse()
         }

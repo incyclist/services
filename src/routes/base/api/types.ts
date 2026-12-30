@@ -1,3 +1,5 @@
+import type { WorldTier } from "../../../ride/world/orw/types"
+export type { WorldTier }
 import { LocalizedText } from "../../../i18n"
 import { LatLng } from "../../../utils/geo"
 import { DaumEpp, RouteBase, RouteCategory, RouteInfoText, RoutePoint, RouteProvider, RouteSegment, RouteType, VideoDescription } from "../types"
@@ -22,6 +24,14 @@ export interface RouteApiDescription extends RouteBase {
     category?: RouteCategory
     provider?: RouteProvider
     video?: VideoDescription   
+    /** the route can be ridden in a 3D world (the details carry the `world` block) */
+    hasWorld?: boolean
+    hasGpx?: boolean
+    /** app version that is needed to ride the world */
+    minVersion?: string
+    /** build of the world: goes up when only the content of the world has changed (`version` stays) */
+    build?: number
+    world?: WorldDescription
     type?: RouteType,
     localizedTitle?:LocalizedText,
     previewUrl?:string,
@@ -46,6 +56,20 @@ export type LegacyRouteGpxRepoDescription = {
     points?: { id: string}; 
     __v:number;
     category?: RouteCategory 
+}
+
+
+/** App-facing summary of a virtual world package (the package's own index stays in the package) */
+export type WorldDescription = {
+    format: 'orw'
+    formatVersion: string
+    id: string
+    build: number
+    /** root of the package, ends with '/'. `http(s)://` or `file://` */
+    baseUrl: string
+    coverage?: { from: number, to: number }
+    tiers: Partial<Record<WorldTier, { bytes?: number, downloadUrl?: string, downloadBytes?: number }>>
+    attribution?: Array<string>
 }
 
 export type RouteApiDetail = {
@@ -75,6 +99,7 @@ export type RouteApiDetail = {
     category?: RouteCategory
     provider?: RouteProvider
     video?: VideoDescription   
+    world?: WorldDescription
     epp?:DaumEpp
     infoTexts?:Array<RouteInfoText>
     localizedTitle?:LocalizedText|string

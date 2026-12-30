@@ -14,6 +14,7 @@ import { useUserSettings } from "../../../settings";
 import { useRouteServerStatus } from "../../servers/status";
 import { pascalCase } from "../../../utils";
 import { toSourceKey } from "../../servers/validator";
+import { isWorldOffered } from "../../../ride/world/enabled";
 
 const ROUTE_DETAILS_CONCURRENCY = 4
 
@@ -35,7 +36,11 @@ const ExistingAndNotUpdated = (existing: RouteInfo, descr: RouteInfo) => {
     if (existing.isLocal)
         return true
 
+    // a new build of a world comes without a new version of the route
+    const sameBuild = descr.build === undefined || existing.build === descr.build
+
     return ((existing.version || 0) >= (descr.version || 0))
+        && sameBuild
         && (!isDeleted || (isDeleted && existing.isDownloaded));
 }
 
@@ -419,6 +424,13 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
         if (alreadyProcessed)
             return
 
+        // a route that is made for a 3D world is only offered where the world can be shown (feature on, desktop,
+        // app and format version fit); elsewhere it is not listed
+        if (descr.hasWorld && !isWorldOffered(descr)) {
+            this.processed.push(descr.routeId??descr.id)
+            return
+        }
+
         // a route can only be updated by the source it belongs to: a server must never replace a route of Incyclist
         // (or of another server), whatever version it claims for it
         if (existing && getOwner(existing)!==getOwner(descr)) {
@@ -605,7 +617,7 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
         this.updateRouteCountry(data,{descr})
         this.updateRouteTitle(data,{descr})
 
-        if (points) data.hasGpx = true;
+        if (points || descr.hasGpx) data.hasGpx = true;
 
         if (category?.toLowerCase()==='demo') 
             data.isDemo = true;
@@ -615,6 +627,11 @@ export class RoutesApiLoader extends Loader<RouteApiDescription> {
             if (video.format) data.videoFormat = video.format
             if (video.url && !data.videoUrl) data.videoUrl = video.url            
         }
+        if (descr.hasWorld) {
+            data.hasWorld = true
+            data.build = descr.build
+        }
+
         if (apiServer) {
             data.apiServer = apiServer
             data.source =  pascalCase(apiServer)

@@ -851,6 +851,31 @@ describe('RideDisplayService', () => {
         })
     })
 
+    describe('onRideFailed', () => {
+        let service: any
+        let stopRide: jest.SpyInstance
+
+        beforeEach(() => {
+            service = new RideDisplayService()
+            stopRide = jest.spyOn(service, 'stopRide').mockImplementation(async () => { service.state = 'Finished' })
+            jest.spyOn(service, 'logEvent').mockImplementation(() => undefined)
+        })
+        afterEach(() => { jest.restoreAllMocks() })
+
+        test('an active ride is stopped as usual and the reason is part of the finished state', () => {
+            service.state = 'Active'
+            service.onRideFailed('The 3D world cannot be loaded any further. Your ride so far has been saved.')
+            expect(stopRide).toHaveBeenCalledTimes(1)
+            expect(service.getDisplayProperties()).toEqual({ state: 'Finished', endReason: 'The 3D world cannot be loaded any further. Your ride so far has been saved.' })
+        })
+
+        test('a ride that is not running is left alone', () => {
+            service.state = 'Starting'
+            service.onRideFailed('x')
+            expect(stopRide).not.toHaveBeenCalled()
+        })
+    })
+
     describe('discardSimulatedRide', () => {
         let service: any
         let calls: string[]
@@ -1133,6 +1158,30 @@ describe('RideDisplayService', () => {
             devices.emit('key-pressed', { key: 'ShiftUp' }, 'udid')
 
             expect(service.onDeviceKeyPressed).toHaveBeenCalledTimes(1)
+        })
+    })
+
+    describe('detectRideType', () => {
+        const detect = (route: unknown, toggle: boolean) => {
+            const service = new RideDisplayService()
+            Inject('RouteList', { getSelected: jest.fn().mockReturnValue(route), getStartSettings: jest.fn().mockReturnValue({}) })
+            Inject('WorkoutList', { getSelected: jest.fn().mockReturnValue(undefined) })
+            Inject('AppState', { hasFeature: jest.fn().mockReturnValue(toggle) })
+            return (service as unknown as { detectRideType: () => RideType }).detectRideType()
+        }
+        const worldRoute = { description: { hasWorld: true }, details: { world: {}, points: [] } }
+
+        afterEach(() => {
+            Inject('RouteList', null)
+            Inject('WorkoutList', null)
+            Inject('AppState', null)
+        })
+
+        test('world route with feature on', () => {
+            expect(detect(worldRoute, true)).toBe('World')
+        })
+        test('world route with feature off is not a world ride', () => {
+            expect(detect(worldRoute, false)).not.toBe('World')
         })
     })
 

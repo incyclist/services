@@ -12,9 +12,10 @@ import { MapViewPort, StreetViewEvent, SvFallbackCause } from "../route/types"
 import { LatLng } from "../../utils/geo"
 import { Unit } from "../../i18n"
 import { IObserver } from "../../types"
+import type { WorldLoad } from "../world/contract"
 import type { RideViewRestriction, RideViewRestrictionNoticeProps } from "../view-restriction/types"
 
-export type RideType = 'Free-Ride' | 'GPX' | 'Video' | 'Workout'
+export type RideType = 'Free-Ride' | 'GPX' | 'Video' | 'Workout' | 'World'
 
 
 export type CurrentRideState = 'Idle' | 'Starting' | 'Started' | 'Active' | 'Paused'| 'Error'  | 'Finished' | 'Closing'
@@ -51,11 +52,13 @@ export type StartDeviceState = 'starting' | 'reconnecting' | 'uploading' | 'star
 
 /** Describes the content row (video, map, satellite, street view) of the start overlay */
 export type StartContentInfo = {
-    kind: 'video' | 'map' | 'satellite' | 'streetview'
+    kind: 'video' | 'map' | 'satellite' | 'streetview' | 'world'
     label: string
     state: 'waiting' | 'loading' | 'ready' | 'unavailable' | 'failed'
     /** AVI conversion only */
     progress?: { convertPct?: number, convertSeconds?: number }
+    /** 3D world only: what the start waits for (phase and progress) */
+    worldLoad?: WorldLoad
 }
 
 /** Details for the helper line of the 'ready' phase */
@@ -169,7 +172,7 @@ export interface MapOverlayDisplayProps extends OverlayDisplayProps {
     onViewportChange?: (viewport: MapViewPort) => void
 }
 
-export type RideViewType = 'sv' | 'map' | 'sat'
+export type RideViewType = 'sv' | 'map' | 'sat' | 'world'
 
 export interface GpxDisplayProps extends RouteDisplayProps {
     rideView: RideViewType,
@@ -251,6 +254,8 @@ export interface CurrentRideDisplayProps extends IRideModeServiceDisplayProps {
     /** set once per ride, when the activity could not be saved because the storage is full - the ride goes on, but
      *  the rider should free up space. Cleared after being read. */
     autosaveNotice?: {ts: number}
+    /** why the ride was ended by the app (e.g. the 3D world cannot be shown any more); the ride is saved */
+    endReason?: string
 
 }
 
@@ -270,6 +275,10 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
 
     pause(): void
     resume(): void
+    /** the rider pressed Continue and is riding again (not called when pedalling resumes by itself) */
+    onResumedByUser?(): void
+    /** the rider does not want to see the credits of a 3D world any more */
+    hideWorldCredits?(): void
     stop(): Promise<void>
     onRideSettingsChanged(settings:object): void
     getDisplayProperties(props:CurrentRideDisplayProps):T

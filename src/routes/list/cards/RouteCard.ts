@@ -1532,8 +1532,21 @@ export class RouteCard extends BaseCard implements Card<Route> {
 
     }
 
+    /** Remembers that the rider does not want to see the credits of the 3D world when riding this route */
+    hideWorldCredits():void {
+        try {
+            this.startSettings = { ...(this.startSettings ?? this.getSettings()), hideWorldCredits: true }
+            useUserSettings().set(this.buildSettingsKey(), { ...this.startSettings }, true)
+        }
+        catch(err:any) {
+            this.logError(err,'hideWorldCredits')
+        }
+    }
+
     protected buildSettingsKey(legacy=false) {
-        const type = this.route.description.hasVideo ? 'video' : 'followRoute';
+        let type = 'followRoute';
+        if (this.route.description.hasWorld) type = 'world';
+        else if (this.route.description.hasVideo) type = 'video';
         const id = legacy ? this.route.description.legacyId : this.route.description.id;
         const key = `routeSelection.${type}.prevSetting.${id}`;
         return key;

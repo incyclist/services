@@ -5,7 +5,8 @@ import { Observer } from "../../../base/types";
 import { useRideViewRestriction } from "../../../ride/view-restriction/service";
 import { IObserver } from "../../../types";
 import { UserSettingsService, useUserSettings } from "../../service";
-import { RideSettingsDisplayProps, TRideView, TRideViewOption, TVideoOption } from "./types";
+import { worldsEnabled } from "../../../ride/world/enabled";
+import { RideSettingsDisplayProps, TRideView, TRideViewOption, TVideoOption, TWorldQuality, TWorldQualityProps } from "./types";
 
 // English-only for now - no i18n system exists yet. Resolving a reason code to display text is
 // a WHAT decision (what to tell the user), so it belongs here in services, not in mobile/web-ui.
@@ -14,6 +15,14 @@ const UNAVAILABLE_MESSAGES: Record<string,string> = {
 }
 const DEFAULT_UNAVAILABLE_MESSAGE = 'This view is currently unavailable on your device'
 const SIMULATION_MESSAGE = 'Not available in simulated rides'
+const WORLD_QUALITY_KEY = 'preferences.world.quality'
+// no tier names for the rider: the options say what they are good for
+const WORLD_QUALITY_OPTIONS: TWorldQualityProps['options'] = [
+    { value: 'auto', label: 'Automatic (recommended)' },
+    { value: 'high', label: 'Best looking' },
+    { value: 'mid', label: 'Balanced' },
+    { value: 'low', label: 'Smoothest' }
+]
 
 @Singleton
 export class RideSettingsDisplayService extends IncyclistService {
@@ -51,6 +60,8 @@ export class RideSettingsDisplayService extends IncyclistService {
             rideViewOptions:  this.getRideViewOptions(),
             ...this.getVideoOptions()
         }
+        if (worldsEnabled())
+            props.worldQuality = { value: this.getWorldQuality(), options: WORLD_QUALITY_OPTIONS }
         if (restriction) {
             const view = restriction.preferredView === 'sat' ? 'Satellite View' : 'Street View'
             props.rideViewHelp = { label: `How to get ${view}` }
@@ -80,6 +91,24 @@ export class RideSettingsDisplayService extends IncyclistService {
         }
         catch(err) {
             this.logError(err,'setVideoAudioEnabled')
+        }
+    }
+
+    getWorldQuality():TWorldQuality {
+        const value = this.getUserSettings().get(WORLD_QUALITY_KEY,'auto')
+        return WORLD_QUALITY_OPTIONS.some(o => o.value === value) ? value as TWorldQuality : 'auto'
+    }
+
+    /** takes effect with the next ride: the quality is not changed while a world is shown */
+    setWorldQuality(value:TWorldQuality) {
+        try {
+            if (!WORLD_QUALITY_OPTIONS.some(o => o.value === value))
+                return
+            this.getUserSettings().set(WORLD_QUALITY_KEY,value)
+            this.emitChanged()
+        }
+        catch(err) {
+            this.logError(err,'setWorldQuality')
         }
     }
 

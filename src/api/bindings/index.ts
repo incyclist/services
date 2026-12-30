@@ -13,6 +13,7 @@ import type { IVideoProcessor } from '../video'
 import type { ISecretBinding } from '../secret'
 import type { ISerialBinding } from '../serial/types'
 import type { ICryptoBinding } from '../crypto/types'
+import type { IArchiveBinding } from '../archive/types'
 import type { IFetchBinding } from '../fetch/types'
 import type { IMapAvailabilityBinding } from '../mapAvailability/types'
 import type { IFileAccessBinding } from '../fileAccess/types'
@@ -48,6 +49,8 @@ export class IncyclistBindings {
     public serial: ISerialBinding
     public crypto: ICryptoBinding
     public fetch?: IFetchBinding
+    // Desktop only: unpacking of ZIP files. Absent elsewhere; features that need it stay inert.
+    public archive?: IArchiveBinding
     // iOS only: access to files outside the app sandbox. Absent everywhere else, and every
     // feature built on it must stay inert when it is missing or reports isSupported()===false.
     public fileAccess?: IFileAccessBinding
