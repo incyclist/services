@@ -977,6 +977,143 @@ describe('VideoSyncHelper',()=>{
         })
     })
 
+    describe('app in background',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        const setup = () => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:false, videoSource:'remote'})
+            sh.logEvent = jest.fn()
+            sh.observer = {emit:jest.fn()}
+            ride(sh, 100)
+            for (let i=1;i<=10;i++) {
+                jest.advanceTimersByTime(1000)
+                play(sh, 100+i*8)
+                ride(sh, 100+i*8)
+            }
+            sh.logEvent.mockClear()
+            sh.observer.emit.mockClear()
+            return sh
+        }
+        const ride = (sh:any, distance:number, speed=28.8) => sh.onActivityUpdate(distance, speed)
+        const play = (sh:any, distance:number, bufferedTime=48) => sh.onVideoPlaybackUpdate(sh.getVideoTimeByPosition(distance), 1, {bufferedTime})
+        const events = (sh:any, message:string) => sh.logEvent.mock.calls.filter( c => c[0].message===message)
+        const seeks = (sh:any) => sh.observer.emit.mock.calls.filter( c => c[0]==='time-update').map( c => c[1])
+
+        beforeEach(()=>{ jest.useFakeTimers() })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('the video jumps to the rider with the first position after the return', () => {
+            const sh = setup()
+            sh.onBackground()
+            jest.advanceTimersByTime(20000)
+            sh.onForeground()
+
+            play(sh, 180)               // the position of the rider is not known yet
+            expect(seeks(sh)).toEqual([])
+
+            ride(sh, 340)
+            expect(seeks(sh)).toEqual([sh.getVideoTimeByPosition(340)])
+        })
+
+        test('the jump does not wait for the forward limit, the buffer or the connection', () => {
+            const sh = setup()
+            sh.rlvStatus.tsLastTimeRequest = Date.now()
+            sh.remoteRateLimit.onWaiting()
+            sh.bufferedTime = 0
+            sh.onBackground()
+            jest.advanceTimersByTime(40000)
+            sh.onForeground()
+            ride(sh, 500)
+
+            expect(seeks(sh)).toHaveLength(1)
+            expect(events(sh,'video forward suppressed')).toHaveLength(0)
+        })
+
+        test('is neither a stall nor a freeze, also if the ride continues to be updated', () => {
+            const sh = setup()
+            sh.onBackground()
+            for (let i=1;i<=30;i++) {
+                jest.advanceTimersByTime(1000)
+                ride(sh, 180+i*8)
+            }
+            sh.onVideoWaiting(10, 1, 0, [])
+            sh.onVideoStalled(10, 0)
+            sh.onForeground()
+            ride(sh, 430)
+
+            for (const message of ['video stalled','video freeze','video stall recovery','video forward retry'])
+                expect(events(sh,message)).toHaveLength(0)
+            expect(sh.remoteRateLimit.isActive()).toBe(false)
+            expect(seeks(sh)).toHaveLength(1)
+        })
+
+        test('no jump, if the rider is (almost) at the position of the video', () => {
+            const sh = setup()
+            sh.onBackground()
+            jest.advanceTimersByTime(1000)
+            sh.onForeground()
+            ride(sh, 190)
+
+            expect(seeks(sh)).toEqual([])
+        })
+
+        test('only the first position after the return leads to a jump', () => {
+            const sh = setup()
+            sh.onBackground()
+            jest.advanceTimersByTime(1000)
+            sh.onForeground()
+            ride(sh, 185)
+            ride(sh, 250)
+
+            expect(seeks(sh)).toEqual([])
+        })
+
+        test('a player that does not continue after the return is detected', () => {
+            const sh = setup()
+            sh.onBackground()
+            jest.advanceTimersByTime(20000)
+            sh.onForeground()
+            for (let i=1;i<=4;i++) {
+                jest.advanceTimersByTime(1000)
+                ride(sh, 180+i*2, 7.2)
+            }
+
+            expect(events(sh,'video stalled')).toHaveLength(1)
+            expect(events(sh,'video stall recovery')).toHaveLength(1)
+        })
+
+        test('repeated notifications are ignored', () => {
+            const sh = setup()
+            sh.onForeground()
+            sh.onBackground()
+            sh.onBackground()
+            sh.onForeground()
+            sh.onForeground()
+
+            expect(events(sh,'video in background')).toHaveLength(1)
+            expect(events(sh,'video back in foreground')).toHaveLength(1)
+        })
+
+        test('a paused video stays paused', () => {
+            const sh = setup()
+            sh.pause()
+            sh.onBackground()
+            sh.onForeground()
+
+            expect(sh.isPaused).toBe(true)
+            expect(sh.freezeMonitor.timer).toBeUndefined()
+        })
+
+        test('a stopped video is left alone', () => {
+            const sh = setup()
+            sh.onBackground()
+            sh.stop()
+            sh.onForeground()
+
+            expect(events(sh,'video back in foreground')).toHaveLength(0)
+        })
+    })
+
     describe('dead player',()=>{
         const route = createFromJson(routeData as unknown as RouteApiDetail)
 

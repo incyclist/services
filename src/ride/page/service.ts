@@ -360,6 +360,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
                 }, BACKGROUND_PAUSE_TIMEOUT_MS)
             }
 
+            this.getRideDisplay().onBackground()
             this.isInitialized = false
             return super.pausePage()
         }
@@ -374,6 +375,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
                 clearTimeout(this.backgroundTimer)
                 this.backgroundTimer = undefined
             }
+            this.getRideDisplay().onForeground()
             await this.getRouteVideoAvailability().onForeground()
             return super.resumePage()
         }
