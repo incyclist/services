@@ -19,11 +19,8 @@ const bytesToString = (data: string | ArrayBuffer | Uint8Array): string => {
     if (typeof TextDecoder !== 'undefined')
         return new TextDecoder().decode(bytes)
 
-    // platforms without TextDecoder
-    let out = ''
-    for (let i = 0; i < bytes.length; i += 0x8000)
-        out += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-    return decodeURIComponent(escape(out))
+    // platforms without TextDecoder: percent-encode the bytes and let the URI decoder read the UTF-8
+    return decodeURIComponent(Array.from(bytes, b => '%' + b.toString(16).padStart(2, '0')).join(''))
 }
 
 /** parses and validates the index (`world.json`) */

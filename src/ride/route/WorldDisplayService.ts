@@ -220,7 +220,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
             onReload: () => { this.viewKey++; this.emit('state-update') },
             logEvent: (event) => this.logEvent(event as any)
         })
-        this.worldController.prepare()
+        this.worldController.prepare().catch(err => this.logError(err, 'prepare'))
     }
 
     getDisplayProperties(props: CurrentRideDisplayProps): GpxDisplayProps {

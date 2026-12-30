@@ -11,6 +11,18 @@ describe('orw reader', () => {
         tiers: { mid: { chunks: [] }, low: { chunks: [] } }
     }
 
+    test('reads UTF-8 text on platforms without TextDecoder', () => {
+        const bytes = enc({ ...base, title: { en: 'Édimbourg: Arthur’s Seat – 山' } })
+        const decoder = globalThis.TextDecoder
+        try {
+            ;(globalThis as any).TextDecoder = undefined
+            expect((readIndex(bytes) as any).title.en).toBe('Édimbourg: Arthur’s Seat – 山')
+        }
+        finally {
+            globalThis.TextDecoder = decoder
+        }
+    })
+
     test('reads a valid index from bytes and from a string', () => {
         expect(readIndex(enc(base)).id).toBe('w')
         expect(readIndex(JSON.stringify(base)).build).toBe(1)

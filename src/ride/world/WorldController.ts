@@ -293,11 +293,11 @@ export class WorldController {
         let percent = Math.floor(100 * (phase === 'loading' ? fetched : prepared) / Math.max(total, 1))
         percent = Math.min(99, percent)    // 100 is `ready`
         const prev = this.lastLoad
-        if (prev && prev.phase === phase)
+        if (prev?.phase === phase)
             percent = Math.max(percent, prev.percent)
         const slow = this.tsPreparing !== undefined && this.now() - this.tsPreparing >= SLOW_PREPARING_MS
 
-        if (prev && prev.phase === phase && prev.percent === percent && prev.slow === slow)
+        if (prev?.phase === phase && prev.percent === percent && prev.slow === slow)
             return
         this.lastLoad = { phase, percent, slow }
         this.props.onProgress(this.lastLoad)

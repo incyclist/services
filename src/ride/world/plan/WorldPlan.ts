@@ -107,19 +107,7 @@ export class WorldPlan {
 
         // free loaded chunks that are well outside of the window
         for (const c of [...this.near, ...this.ranged, ...this.far]) {
-            const status = this.states.get(c.id)?.status
-            if ((status !== 'loaded' && status !== 'fetched') || wantedIds.has(c.id))
-                continue
-            if (c.load?.length) {
-                if (!this.inRanges(c, s, RANGE_PREFETCH + RANGE_FREE_MARGIN, RANGE_FREE_MARGIN)) {
-                    this.states.delete(c.id)
-                    cmds.push({ type: 'free', id: c.id })
-                }
-                continue
-            }
-            const margin = c.kind === 'near' ? BEHIND * 2 : FAR_BEHIND
-            const ahead = AHEAD[this.tier] * 2 + (c.kind === 'far' ? FAR_AHEAD : 0)
-            if (c.to < s - margin || c.from > s + ahead) {
+            if (this.isFreeable(c, s, wantedIds)) {
                 this.states.delete(c.id)
                 cmds.push({ type: 'free', id: c.id })
             }
@@ -144,6 +132,18 @@ export class WorldPlan {
             cmds.push({ type: 'load', id: c.id, url: c.url, offset: c.offset, kind: c.kind, ...(c.load ? { ranges: c.load } : {}) })
         }
         return cmds
+    }
+
+    /** the chunk is loaded, not wanted for the playhead at s, and well outside of the window */
+    protected isFreeable(c: OrwChunk, s: number, wantedIds: Set<string>): boolean {
+        const status = this.states.get(c.id)?.status
+        if ((status !== 'loaded' && status !== 'fetched') || wantedIds.has(c.id))
+            return false
+        if (c.load?.length)
+            return !this.inRanges(c, s, RANGE_PREFETCH + RANGE_FREE_MARGIN, RANGE_FREE_MARGIN)
+        const margin = c.kind === 'near' ? BEHIND * 2 : FAR_BEHIND
+        const ahead = AHEAD[this.tier] * 2 + (c.kind === 'far' ? FAR_AHEAD : 0)
+        return c.to < s - margin || c.from > s + ahead
     }
 
     protected distanceTo(c: OrwChunk, s: number): number {
