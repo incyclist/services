@@ -1793,6 +1793,25 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         }
     }
 
+    /** the app was sent to the background: the ride continues, but its content is not visible */
+    onBackground() {
+        try {
+            this.displayService?.onBackground?.()
+        }
+        catch (err) {
+            this.logError(err, 'onBackground')
+        }
+    }
+
+    onForeground() {
+        try {
+            this.displayService?.onForeground?.()
+        }
+        catch (err) {
+            this.logError(err, 'onForeground')
+        }
+    }
+
     /** only while the rider is riding, as a hidden window needs much more CPU then */
     protected setRunInBackground(enabled:boolean) {
         try {

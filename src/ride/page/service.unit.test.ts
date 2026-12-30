@@ -65,6 +65,8 @@ const setupMocks = (rideType: string = 'GPX') => {
         stop: jest.fn().mockResolvedValue(undefined),
         pause: jest.fn(),
         resume: jest.fn(),
+        onBackground: jest.fn(),
+        onForeground: jest.fn(),
         backward: jest.fn(),
         forward: jest.fn(),
         getWorkoutPosition: jest.fn().mockReturnValue(undefined),
@@ -549,6 +551,15 @@ describe('RidePageService', () => {
             s.pausePage()
             jest.advanceTimersByTime(300000)
             expect(MockRideDisplay.pause).toHaveBeenCalledWith('device')
+        })
+
+        test('the ride is told when the app goes to the background and comes back', async () => {
+            await s.pausePage()
+            expect(MockRideDisplay.onBackground).toHaveBeenCalledTimes(1)
+            expect(MockRideDisplay.onForeground).not.toHaveBeenCalled()
+
+            await s.resumePage()
+            expect(MockRideDisplay.onForeground).toHaveBeenCalledTimes(1)
         })
 
         test('resumePage() cancels the grace timer before it fires', () => {

@@ -217,6 +217,14 @@ export class RLVDisplayService extends RouteDisplayService {
 
     }
 
+    onBackground() {
+        this.currentVideo?.syncHelper?.onBackground()
+    }
+
+    onForeground() {
+        this.currentVideo?.syncHelper?.onForeground()
+    }
+
     /**
      * Retrieves all display properties for rendering the video ride view.
      *

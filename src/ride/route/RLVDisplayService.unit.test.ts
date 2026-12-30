@@ -350,6 +350,23 @@ describe('RLVDisplayService', () => {
     });
   });
 
+  describe('app in background', () => {
+    test('is forwarded to the current video', () => {
+      const syncHelper = { onBackground: jest.fn(), onForeground: jest.fn() }
+      ;(service as any).currentVideo = { syncHelper }
+
+      service.onBackground()
+      expect(syncHelper.onBackground).toHaveBeenCalledTimes(1)
+      service.onForeground()
+      expect(syncHelper.onForeground).toHaveBeenCalledTimes(1)
+    });
+
+    test('is ignored without a video', () => {
+      ;(service as any).currentVideo = undefined
+      expect(() => { service.onBackground(); service.onForeground() }).not.toThrow()
+    });
+  });
+
   describe('resume', () => {
     beforeEach(() => {
       setupMocks(mockRoute);
