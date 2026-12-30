@@ -1109,4 +1109,119 @@ describe('VideoSyncHelper',()=>{
             expect(sent(sh,'reload')).toHaveLength(0)
         })
     })
+
+    describe('onPlaybackError',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+        const DECODE = {code:3}
+        const NETWORK = {code:2}
+
+        const setup = (videoSource:any='local') => {
+            const sh:any = new VideoSyncHelper(route,0,{loopMode:true, videoSource})
+            sh.logEvent = jest.fn()
+            sh.send = jest.fn()
+            sh.onUpdate = jest.fn()
+            sh.isPaused = false
+            sh.bufferedTime = 5000
+            sh.rlvStatus = { ...sh.rlvStatus, rate:1, speed:30, time:100, ts:Date.now(), tsProgress:Date.now()}
+            sh.lastRateSent = 1
+            sh.getRiderVideoTime = () => riderTime
+            return sh
+        }
+        const events = (sh:any, message:string) => sh.logEvent.mock.calls.filter( c => c[0].message===message).map( c=>c[0])
+        const reloads = (sh:any) => sh.send.mock.calls.filter( c => c[0]==='reload').map( c=>c[1])
+        let riderTime = 100
+        const wait = (sh:any, seconds:number) => {
+            for (let i=0;i<seconds;i++) {
+                jest.advanceTimersByTime(1000)
+                sh.onActivityUpdate(i+1, 30)
+            }
+        }
+
+        beforeEach(()=>{ jest.useFakeTimers(); riderTime = 100 })
+        afterEach(()=>{ jest.useRealTimers() })
+
+        test('the video is loaded again at once, and continues behind the damaged part', () => {
+            const sh = setup()
+            sh.onPlaybackError(DECODE)
+
+            expect(reloads(sh)).toEqual([105])
+            expect(events(sh,'video reload')).toEqual([expect.objectContaining({reason:'player-error'})])
+        })
+
+        test('continues at the rider, who is already further', () => {
+            const sh = setup()
+            riderTime = 130
+            sh.onPlaybackError(DECODE)
+
+            expect(reloads(sh)).toEqual([130])
+        })
+
+        test('nothing is skipped if the video itself is not damaged', () => {
+            const sh = setup('remote')
+            sh.onPlaybackError(NETWORK)
+
+            expect(reloads(sh)).toEqual([100])
+        })
+
+        test('a repeated error is retried later and skips more, 3 times at most', () => {
+            const sh = setup()
+            sh.onPlaybackError(DECODE)
+            sh.onPlaybackError(DECODE)
+            expect(reloads(sh)).toEqual([105])
+            wait(sh, 6)
+            expect(reloads(sh)).toEqual([105, 110])
+
+            sh.onPlaybackError(DECODE)
+            wait(sh, 10)
+            expect(reloads(sh)).toHaveLength(2)
+            wait(sh, 6)
+            expect(reloads(sh)).toEqual([105, 110, 115])
+
+            sh.onPlaybackError(DECODE)
+            wait(sh, 60)
+            expect(reloads(sh)).toHaveLength(3)
+        })
+
+        test('an error long after the last one is handled at once again', () => {
+            const sh = setup()
+            sh.onPlaybackError(DECODE)
+            jest.advanceTimersByTime(130000)
+            sh.rlvStatus.time = riderTime = 230
+            sh.onPlaybackError(DECODE)
+
+            expect(reloads(sh)).toEqual([105, 235])
+        })
+
+        test('no recovery is tried while the reload is pending', () => {
+            const sh = setup()
+            sh.onPlaybackError(DECODE)
+            delete sh.rlvStatus.timeRequested
+            sh.onPlaybackError(DECODE)
+            wait(sh, 4)
+
+            expect(events(sh,'video stall recovery')).toHaveLength(0)
+        })
+
+        test('during a pause the video is loaded again as soon as the ride continues', () => {
+            const sh = setup()
+            sh.pause()
+            sh.onPlaybackError(DECODE)
+            expect(reloads(sh)).toHaveLength(0)
+
+            sh.resume()
+            wait(sh, 1)
+            expect(reloads(sh)).toHaveLength(1)
+        })
+
+        test('a converted or a stopped video is not loaded again', () => {
+            const converted = setup('converted')
+            converted.onPlaybackError(DECODE)
+            expect(reloads(converted)).toHaveLength(0)
+
+            const stopped = setup()
+            stopped.stop()
+            stopped.onPlaybackError(DECODE)
+            expect(reloads(stopped)).toHaveLength(0)
+        })
+    })
 })

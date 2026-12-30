@@ -2319,6 +2319,14 @@ describe('RLVDisplayService video diagnostics', () => {
       expect(svc.sourceLost).toBeUndefined()
     })
 
+    test('a playback error is passed to the video sync, which loads the video again', () => {
+      const syncHelper = { onPlaybackError: jest.fn() }
+      const video = streamed({ linkId: undefined, syncHelper })
+      svc.currentVideo = video
+      svc.onVideoPlaybackError(error, video)
+      expect(syncHelper.onPlaybackError).toHaveBeenCalledWith(error)
+    })
+
     test('an unknown computer is not reported, a failing lookup does not throw', () => {
       const video = streamed()
       svc.currentVideo = video
