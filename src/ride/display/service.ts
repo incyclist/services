@@ -569,6 +569,16 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         }
     }
 
+    /** The rider asked not to see the credits of a 3D world at the start of a ride any more */
+    hideWorldCredits():void {
+        try {
+            this.displayService?.hideWorldCredits?.()
+        }
+        catch(err) {
+            this.logError(err,'hideWorldCredits')
+        }
+    }
+
     /** Switches the notice for restricted rides on or off */
     setRideViewReminder(enabled:boolean):void {
         try {

@@ -40,7 +40,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     /** changes when the view has to be re-created */
     protected viewKey = 0
     /** warning for the rider, read (and cleared) by getWorldViewProps() */
-    protected worldNotice: { text: string, ts: number }
+    protected worldNotice: { text: string, ts: number, canHide?: boolean }
 
     /**
      * Checks if a ride is a world ride: the toggles of this channel are on (see `worldsAllowed`) and the route has a world.
@@ -268,16 +268,25 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         }
     }
 
-    /** the credits of the world are shown once, shortly after the ride has started (they are always in the route details) */
+    /** the credits of the world are shown once, shortly after the ride has started, unless the rider switched them off */
     protected scheduleWorldAttribution() {
         const credits = this.route?.details?.world?.attribution
-        if (!credits?.length || this.worldAttributionTimer)
+        if (!credits?.length || this.worldAttributionTimer || this.getUserSettings().get('preferences.world.hideCredits', false) === true)
             return
         this.worldAttributionTimer = setTimeout(() => {
             this.worldAttributionTimer = undefined
-            this.worldNotice = { text: `Map data: ${credits.join(' · ')}`, ts: this.now() }
+            this.worldNotice = { text: `Map data: ${credits.join(' · ')}`, ts: this.now(), canHide: true }
             this.emit('state-update')
         }, WORLD_ATTRIBUTION_DELAY)
+    }
+
+    /** the rider does not want to see the credits at the start of a ride any more */
+    hideWorldCredits(): void {
+        this.getUserSettings().set('preferences.world.hideCredits', true)
+        if (this.worldAttributionTimer) {
+            clearTimeout(this.worldAttributionTimer)
+            this.worldAttributionTimer = undefined
+        }
     }
 
     /** a notice on the ride page (the controller sends each of them once per ride) */

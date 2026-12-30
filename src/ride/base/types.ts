@@ -275,6 +275,8 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
     resume(): void
     /** the rider pressed Continue and is riding again (not called when pedalling resumes by itself) */
     onResumedByUser?(): void
+    /** the rider does not want to see the credits of a 3D world any more */
+    hideWorldCredits?(): void
     stop(): Promise<void>
     onRideSettingsChanged(settings:object): void
     getDisplayProperties(props:CurrentRideDisplayProps):T

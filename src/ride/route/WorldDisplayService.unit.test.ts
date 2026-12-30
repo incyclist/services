@@ -38,6 +38,7 @@ describe('WorldDisplayService', () => {
         const userSettingsGet = options.userSettingsGet || jest.fn( (_k,d)=> d)
         Inject('UserSettings',{
             get: userSettingsGet,
+            set: options.userSettingsSet || jest.fn(),
             getValue: jest.fn( (_k,d)=> d)
         })
         mockRouteList = {
@@ -130,11 +131,17 @@ describe('WorldDisplayService', () => {
             r.details.world = { ...world } as any
             return r
         }
-        const setup = (opts: { toggle?: boolean, route?: any, quality?: string } = {}) => {
+        const userSettingsSet = jest.fn()
+        const setup = (opts: { toggle?: boolean, route?: any, quality?: string, hideCredits?: boolean } = {}) => {
             service = new WorldDisplayService()
             setupMocks(service, {
                 route: opts.route ?? worldRoute(),
-                userSettingsGet: jest.fn((k, d) => k === 'preferences.world.quality' ? (opts.quality ?? d) : d)
+                userSettingsSet,
+                userSettingsGet: jest.fn((k, d) => {
+                    if (k === 'preferences.world.quality') return opts.quality ?? d
+                    if (k === 'preferences.world.hideCredits') return opts.hideCredits ?? d
+                    return d
+                })
             })
                     }
         const fakeController = () => {
@@ -279,6 +286,49 @@ describe('WorldDisplayService', () => {
                 expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
                 jest.advanceTimersByTime(1)
                 expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Map data: a')
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
+        test('the credits notice can be switched off for good', () => {
+            jest.useFakeTimers()
+            try {
+                setup()
+                ;(service as any).scheduleWorldAttribution()
+                jest.advanceTimersByTime(5000)
+                expect((service as any).getWorldViewProps().worldNotice).toMatchObject({ text: 'Map data: a', canHide: true })
+
+                service.hideWorldCredits()
+                expect(userSettingsSet).toHaveBeenCalledWith('preferences.world.hideCredits', true)
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
+        test('hiding the credits while they are pending cancels them', () => {
+            jest.useFakeTimers()
+            try {
+                setup()
+                ;(service as any).scheduleWorldAttribution()
+                service.hideWorldCredits()
+                jest.advanceTimersByTime(10000)
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
+
+        test('no credits notice when the rider switched it off', () => {
+            jest.useFakeTimers()
+            try {
+                setup({ hideCredits: true })
+                ;(service as any).scheduleWorldAttribution()
+                jest.advanceTimersByTime(10000)
+                expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
             }
             finally {
                 jest.useRealTimers()
