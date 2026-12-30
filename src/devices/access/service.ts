@@ -3,7 +3,7 @@ import clone from "../../utils/clone";
 import { merge } from "../../utils/merge";
 import { sleep } from "../../utils/sleep";
 import { AdapterInfo, InterfaceSetting, useDeviceConfiguration } from "../configuration";
-import { InterfaceList, ScanFilter, InterfaceState, InterfaceInfo, InterfaceAccessProps, ScanState, ScanForNewFilter, EnrichedInterfaceSetting, ReasonAwareInterface } from "./model";
+import { InterfaceList, ScanFilter, InterfaceState, InterfaceInfo, InterfaceAccessProps, ScanState, ScanForNewFilter, EnrichedInterfaceSetting, ReasonAwareInterface, BluetoothAccessInfo } from "./model";
 import { IncyclistService } from "../../base/service";
 import { Singleton } from "../../base/types";
 import { Injectable } from "../../base/decorators/Injection";
@@ -79,6 +79,8 @@ interface OnDataHandlersMap   {[index: string]: (...args)=>void}
 @Singleton
 export class DeviceAccessService  extends IncyclistService{
     protected interfaces: InterfaceList = {}
+    // the binding of each interface, by name (see isPermissionDenied)
+    protected bindings: Record<string, unknown> = {}
     protected scanState: InternalScanState
     protected scanPromise: Promise<DeviceSettings[]>|undefined
     protected defaultProps:InterfaceAccessProps
@@ -279,6 +281,9 @@ export class DeviceAccessService  extends IncyclistService{
         return interfaces.map( i => {
             const info = this.interfaces[i.name]
             const enriched={...i} as EnrichedInterfaceSetting
+            // the given interfaces may already be enriched: don't keep a flag that no longer applies
+            delete enriched.permissionDenied
+            delete enriched.bluetooth
 
             if(!info) {
                 enriched.state = 'unavailable'
@@ -287,9 +292,31 @@ export class DeviceAccessService  extends IncyclistService{
             else {
                 enriched.state = info.state
                 enriched.isScanning = info.isScanning                
+                if (this.isPermissionDenied(i.name))
+                    enriched.permissionDenied = true
+                const bluetooth = this.getBluetoothAccessInfo(i.name)
+                if (bluetooth)
+                    enriched.bluetooth = bluetooth
             }
             return enriched
         })
+    }
+
+    /**
+     * A binding that reports the state 'unauthorized' (the mobile app's BLE binding, while the
+     * Bluetooth permission is missing) can't be used until the user allows it - unlike an
+     * interface that is just unavailable (e.g. Bluetooth switched off).
+     */
+    protected isPermissionDenied(ifaceName: string): boolean {
+        const binding = this.bindings[ifaceName] as { state?: string } | undefined
+        return binding?.state === 'unauthorized'
+    }
+
+    // only the mobile app's BLE binding reports it
+    protected getBluetoothAccessInfo(ifaceName: string): BluetoothAccessInfo | undefined {
+        if (ifaceName !== 'ble')
+            return undefined
+        return (this.bindings[ifaceName] as { accessInfo?: BluetoothAccessInfo } | undefined)?.accessInfo
     }
 
 
@@ -313,6 +340,8 @@ export class DeviceAccessService  extends IncyclistService{
         else {           
             existing.interface.setBinding(binding)
         }
+        // kept apart from the interface info, which goes out with every event
+        this.bindings[ifaceName] = binding
 
     }
 

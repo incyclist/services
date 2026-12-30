@@ -34,6 +34,7 @@ import type { VideoListPill } from "../../video-availability/types";
 import { deleteDownloadedVideo } from "../../download/delete";
 import { useContainerPaths } from "../../../fileaccess/container/service";
 import { trimTrailingSlashes } from "../../../utils/string";
+import { isMobileApp } from "../../../utils/platform";
 
 
 export const DEFAULT_TITLE = 'Import Route';
@@ -663,7 +664,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
             this.getContainerPaths().prioritise(descr.id)
             videoMissing = this.getContainerPaths().whenRepaired().then( ()=> this.checkVideo())
         }
-        else if (this.isMobile() ) {
+        else if (isMobileApp(this.getBindings()?.appInfo) ) {
 
             // TODO:  final solution
 
@@ -730,7 +731,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
             }
 
             if (showNextOverwrite) {
-                const nextVideoEnabled = this.isMobile() ? this.getAppState().hasFeature('MOBILE_NEXT_VIDEO') : true
+                const nextVideoEnabled = isMobileApp(this.getBindings()?.appInfo) ? this.getAppState().hasFeature('MOBILE_NEXT_VIDEO') : true
                 if (!nextVideoEnabled) {
                     // next-video chaining is not (yet) supported on mobile: hide the option
                     // and behave as if the user had chosen to stop at the end of the current video
@@ -1121,7 +1122,7 @@ export class RouteCard extends BaseCard implements Card<Route> {
     // at the end of the current video.
     protected enforceNextVideoOverrideOnMobile() {
         try {
-            if (!this.isMobile())
+            if (!isMobileApp(this.getBindings()?.appInfo))
                 return;
 
             if (!this.startSettings || !hasNextVideo(this.route))
@@ -1673,17 +1674,6 @@ export class RouteCard extends BaseCard implements Card<Route> {
     }
 
         
-    protected isMobile():boolean {
-        const {appInfo} = this.getBindings()
-
-        // istanbul ignore next
-        if (!appInfo) {
-            return false
-        }
-        const channel = appInfo.getChannel()
-        return channel==='mobile'
-    }
-
     @Injectable
     protected getBindings() {
         return getBindings()

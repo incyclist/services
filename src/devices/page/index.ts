@@ -1,4 +1,5 @@
 import { getBindings } from '../../api'
+import { isDesktopApp } from '../../utils/platform'
 import { MobilePairingPageService } from './mobile/service'
 import { DesktopPairingPageService } from './desktop/service'
 
@@ -19,8 +20,7 @@ export { DesktopPairingPageService } from './desktop/service'
  * before.
  */
 export const getDevicesPageService = ()=> {
-    const channel = getBindings().appInfo.getChannel()
-    if (channel==='desktop' || channel==='web')
+    if (isDesktopApp(getBindings()?.appInfo))
         return new DesktopPairingPageService()
     return new MobilePairingPageService()
 }

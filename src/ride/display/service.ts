@@ -35,6 +35,8 @@ import { RideViewNoticeActionId, RideViewRestrictionDialogProps } from "../view-
 /** a phase change of the start overlay is only reported after it has been stable for this long (ms) */
 const MAX_SKIP_HISTORY = 50
 const START_PHASE_DELAY = 400
+/** the power based cycling modes of incyclist-devices ignore a change that would set less than this (W) */
+const MIN_TARGET_POWER = 10
 
 /** time (ms) after which a device, or the content, is reported as "taking longer than usual". Overridable via the `START_SLOW_THRESHOLD` user setting */
 const START_SLOW_THRESHOLD = 10000
@@ -1614,12 +1616,11 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         const mode = this.getDeviceRide().getCyclingMode(device.udid) as CyclingMode;
 
         if (mode.getName()==='Simulator') {
-            this.simulatorPowerUp(mode,inc)
-            return { type: 'targetPower', value: Number.NaN }
+            const applied = this.simulatorPowerUp(mode,inc)
+            return { type: 'targetPower', value: Number.NaN, applied }
         }
         else if (mode.isERG()) {
-            this.getRideModeService().sendUpdate({targetPowerDelta:inc} )
-            return { type: 'targetPower', value: Number.NaN }
+            return { type: 'targetPower', value: Number.NaN, applied: this.changeTargetPower(inc) }
         }
         else if (mode.isSIM() || mode.isResistance()) {
             let gearDelta = inc/5
@@ -1637,16 +1638,37 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         this.getRideModeService().sendUpdate({gearDelta} )
     }
 
-    protected simulatorPowerUp(mode:CyclingMode, powerInc:number) {
+    /**
+     * The power based cycling modes ignore a change that would set less than MIN_TARGET_POWER
+     * (`PowerBasedCyclingModeBase.checkForTempPowerAdjustments()` in incyclist-devices). Such a change
+     * is not sent: changes requested in quick succession are sent as one, which would be ignored as a whole.
+     *
+     * @returns the change (W) that takes effect, or `undefined` if the current target is not known
+     */
+    protected changeTargetPower(inc:number):number|undefined {
+        const rideMode = this.getRideModeService()
+        const target = rideMode.getExpectedTargetPower()
+
+        if (target!==undefined && target+inc<MIN_TARGET_POWER)
+            return 0
+
+        rideMode.sendUpdate({targetPowerDelta:inc} )
+        return target===undefined ? undefined : inc
+    }
+
+    /** @returns the change (W) that took effect: neither power nor speed go below 0 */
+    protected simulatorPowerUp(mode:CyclingMode, powerInc:number):number {
 
         const simMode = mode.getSetting('mode') as any as string // TODO: fix getSetting declaration
         let request
+        let applied:number
         if (simMode==='Power') {
             const currentPowerTarget = mode.getSetting('power')
             
             const targetPower = Math.max(0,Number(currentPowerTarget)+powerInc)
             mode.setSetting('power', targetPower)
             request = {targetPower}
+            applied = targetPower-Number(currentPowerTarget)
         }
         else {
             const currentSpeedTarget = mode.getSetting('speed')
@@ -1654,10 +1676,11 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             const speed = Math.max(0,Number(currentSpeedTarget)+speedInc,0)
             mode.setSetting('speed', speed)
             request = {speed}
+            applied = (speed-Number(currentSpeedTarget))*5
         }
         
         this.getRideModeService().sendUpdate(request)
-
+        return applied
     }
 
 

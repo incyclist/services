@@ -224,6 +224,8 @@ export interface NearbyRiderRowProps {
 export interface VideoRidePageDisplayProps extends RidePageDisplayProps {
     video?:   VideoDisplayProps        // single video
     videos?:  VideoDisplayProps[]      // next-video chain (all loaded, hidden except active)
+    /** set once per ride, when the video lags behind the rider because of a slow connection. Cleared after being read. */
+    slowConnectionNotice?: { ts: number }
 }
 
 // Free-Ride -- to be defined when those pages are built

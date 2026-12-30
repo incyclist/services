@@ -82,5 +82,32 @@ export type FreezeMonitorState = {
     bufferedAhead?: number
     readyState?: number
     networkState?: number
+    /** the window is minimised or covered, undefined if the platform does not know it */
+    windowHidden?: boolean
     videoSource?: VideoSourceType
+    /** highest playback rate that the video was measured to play with */
+    measuredRateMax?: number
+    /** speed that the connection of a remote video delivered while the player had to wait for data */
+    deliveryRate?: number
+    /** time over which this speed was measured */
+    deliverySeconds?: number
+    /** number of forwards that were skipped as the buffer of a remote video was starving */
+    forwardsSuppressed?: number
+    /** number of attempts to wake up a player that did not play */
+    stallRecoveries?: number
+    /** number of stalls which these attempts did not resolve */
+    stallRecoveryFailures?: number
+    /** number of times the video had to be loaded again */
+    reloads?: number
+}
+
+export type StallRecovery = {
+    /** nudge: stalled while playing, resume: did not continue after a pause */
+    kind: 'nudge' | 'resume'
+    attempts: number
+    tsAttempt: number
+    tsStalled: number
+    /** video time that the first attempt has requested */
+    time: number
+    failed?: boolean
 }

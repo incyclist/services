@@ -40,11 +40,26 @@ describe('VideoFreezeMonitor', () => {
         expect(events('video session summary')[0]).toMatchObject({ playingMs: 10000, frozenMs: 0, freezeCount: 0, freezesUnrecovered: 0, videoSource: 'local' })
     })
 
+    test('the summary carries the rate control figures of the sync', () => {
+        state.measuredRateMax = 1.2345
+        state.forwardsSuppressed = 3
+        play(10)
+        monitor.finish()
+        expect(events('video session summary')[0]).toMatchObject({ measuredRateMax: 1.23, forwardsSuppressed: 3 })
+    })
+
     test('freeze is detected also without any player or rider updates', () => {
         play(5)
         monitor.onRateRequest(3)
         jest.advanceTimersByTime(10000)
         expect(events('video freeze')).toEqual([expect.objectContaining({ freezeNo: 1, trigger: 'rate-change' })])
+    })
+
+    test('the freeze tells if the window was hidden', () => {
+        state.windowHidden = true
+        play(5)
+        jest.advanceTimersByTime(10000)
+        expect(events('video freeze')).toEqual([expect.objectContaining({ windowHidden: true })])
     })
 
     describe('when the app itself was stalled', () => {
@@ -76,6 +91,21 @@ describe('VideoFreezeMonitor', () => {
 
             expect(events('video freeze')).toHaveLength(1)
         })
+    })
+
+    test('the position jumps of seeks do not end a freeze', () => {
+        play(5)
+        jest.advanceTimersByTime(4000)
+
+        monitor.onForward(time + 4)
+        monitor.onProgress(time + 3.98)     // never confirmed, and a frame early
+        jest.advanceTimersByTime(3000)
+        monitor.onForward(time + 8)
+        monitor.onProgress(time + 8)
+        jest.advanceTimersByTime(3000)
+
+        expect(events('video freeze')).toHaveLength(1)
+        expect(events('video freeze end')).toHaveLength(0)
     })
 
     test('a small blip does not end a freeze', () => {

@@ -1,13 +1,13 @@
 {
   "name": "incyclist-services",
-  "version": "1.10.7",
+  "version": "1.10.10",
   "peerDependencies": {
     "gd-eventlog": "^0.1.27"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.223.0",
-    "axios": "^1.22.0",
-    "incyclist-devices": "^3.0.70",
+    "axios": "^1.23.0",
+    "incyclist-devices": "^3.0.71",
     "promise.any": "^2.0.6",
     "semver": "^7.8.6",
     "tcx-builder": "^1.1.1",
@@ -21,11 +21,11 @@
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
-    "@typescript-eslint/parser": "^8.76.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "dotenv": "^18.0.10",
     "eslint": "^10.17.0",
     "formdata-node": "^6.0.3",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "jest": "^30.5.2",
     "jsdoc": "^4.0.5",
     "ts-jest": "^29.4.15",
@@ -33,7 +33,7 @@
     "typedoc-plugin-markdown": "^4.14.1",
     "typedoc-plugin-no-inherit": "^1.6.1",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.77.0"
   },
   "scripts": {
     "lint": "eslint . --quiet",

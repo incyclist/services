@@ -79,6 +79,9 @@ export class RLVDisplayService extends RouteDisplayService {
     
 
 
+    protected slowConnectionNotice?: {ts:number}
+    protected slowConnectionReported = false
+
     constructor() {
         super()
         this.isInitialized = false
@@ -97,6 +100,8 @@ export class RLVDisplayService extends RouteDisplayService {
         this.videos = []
         this.audibleRate = true
         delete this.startTime
+        delete this.slowConnectionNotice
+        this.slowConnectionReported = false
 
         this.addVideo(this.getRouteList().getRideRoute(), true).then( ()=>{
             this.videosInitialized = true
@@ -146,6 +151,7 @@ export class RLVDisplayService extends RouteDisplayService {
             }
 
             video.syncHelper = new VideoSyncHelper(videoRoute, startPos,{loopMode,observer, videoSource:this.getVideoSourceType(video)} )
+            observer.on('slow-connection', this.onSlowConnection.bind(this))
             this.videos.push(video)
 
             if (isCurrent) {
@@ -232,7 +238,9 @@ export class RLVDisplayService extends RouteDisplayService {
     getDisplayProperties(props: CurrentRideDisplayProps):RLVDisplayProps {
         this.startTime = this.startTime??this.getVideoTime(this.startSettings?.startPos??0)
         const startTime = this.startTime
-        const routeProps = super.getDisplayProperties(props)
+        const slowConnectionNotice = this.slowConnectionNotice
+        delete this.slowConnectionNotice
+        const routeProps = {...super.getDisplayProperties(props), slowConnectionNotice}
 
 
         if (!this.videosInitialized || !this.currentVideo) {
@@ -307,6 +315,17 @@ export class RLVDisplayService extends RouteDisplayService {
         }
 
         
+    }
+
+    /** The video can not keep up with the rider: tells the user once per ride, the ride itself is not affected */
+    protected onSlowConnection() {
+        if (this.slowConnectionReported)
+            return
+
+        this.slowConnectionReported = true
+        this.slowConnectionNotice = {ts:Date.now()}
+        // the own state-update event is only forwarded to the UI until the ride has started
+        this.observer?.emit('state-update', this.service.getState())
     }
 
     protected getInfotextDisplayProps():InfotextDisplayProps {
@@ -1087,11 +1106,6 @@ export class RLVDisplayService extends RouteDisplayService {
         this.addVideo( nextRoute, false,current).catch( err=>{ this.logError(err,'checkForAdditionalVideos') })
         return true
 
-    }
-
-    /* istanbul ignore next */
-    protected isMobile() {
-        return this.getBindings()?.appInfo?.getChannel()==='mobile'
     }
 
     /* istanbul ignore next */

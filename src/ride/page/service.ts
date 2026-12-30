@@ -45,6 +45,7 @@ import { RouteVideoAvailabilityService, useRouteVideoAvailability } from "../../
 import { RouteVideoPageActions, useRouteVideoPageActions } from "../../routes/video-availability/pageActions";
 import { RouteListService, useRouteList } from "../../routes/list/service";
 import { getNextVideoId } from "../../routes/base/utils/route";
+import { isMobileApp } from "../../utils/platform";
 import type { Route } from "../../routes/base/model/route";
 import type { StartOverlayProps, VideoDisplayProps } from "../base/types";
 import { useClock } from "../../clock";
@@ -588,7 +589,8 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             video,
             videos,
             route: props.route,
-            autosaveNotice: props.autosaveNotice
+            autosaveNotice: props.autosaveNotice,
+            slowConnectionNotice: props.slowConnectionNotice
         }
         return displayProps
     }
@@ -915,7 +917,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     protected async checkSecretValidity() {
-        if (this.getBindings().appInfo?.getChannel() === 'mobile') {
+        if (isMobileApp(this.getBindings()?.appInfo)) {
             const secretsStatus = this.getSecretBinding()?.getSecretsStatus?.()
 
             if (secretsStatus === 'stale' || secretsStatus === 'missing' || secretsStatus === undefined) {
@@ -1512,8 +1514,13 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         if (result.type === 'gear')
             return ['gear', result.value]
 
+        if (!plainErgAdjustment)
+            return ['targetPower', 0]
+
+        // at the lower limit, less than the nominal step took effect - undoing the nominal steps
+        // would set a much higher load than before
         const sign = deltaPct >= 0 ? 1 : -1
-        return ['targetPower', plainErgAdjustment ? sign * this.getNominalErgWatts(deltaPct) : 0]
+        return ['targetPower', result.applied ?? sign * this.getNominalErgWatts(deltaPct)]
     }
 
     /**

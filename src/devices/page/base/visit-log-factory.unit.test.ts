@@ -67,6 +67,15 @@ describe('pairing visit tracker factory', () => {
         expect(toVisitPlatform(platform)).toBe(expected)
     })
 
+    it.each([
+        ['mobile', 'mobile'],
+        ['tv', 'mobile'],
+        ['desktop', 'desktop'],
+        ['web', 'desktop'],
+    ] as const)('without a platform, maps channel %s to %s', (channel, expected) => {
+        expect(toVisitPlatform(undefined, { getChannel: () => channel })).toBe(expected)
+    })
+
     it('builds a tracker that logs with the app session, platform and persisted state', () => {
         const logSpy = jest.spyOn(EventLogger.prototype, 'logEvent').mockImplementation(() => undefined)
         const tracker = initPairingVisitTracker('desktop')

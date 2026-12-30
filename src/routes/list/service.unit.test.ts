@@ -14,7 +14,8 @@ import { RouteParser } from "../base/parsers";
 import { RouteApiDetail } from "../base/api/types";
 import { RouteInfo } from "../base/types";
 import { Observer } from "../../base/types/observer";
-import { useUserSettings } from "../../settings";
+import { UserSettingsService, useUserSettings } from "../../settings";
+import { UserSettingsDisplayService } from "../../settings/display/user";
 import { Card } from "../../base/cardlist";
 import { Inject } from "../../base/decorators";
 import { usePreviewStore } from "../previews/store";
@@ -140,7 +141,9 @@ describe('RouteListService',()=>{
         const MockUserSettings = {
             get: jest.fn().mockReturnValue({}),
             getValue: jest.fn().mockReturnValue({}),
-            set: jest.fn()
+            set: jest.fn(),
+            requestNotifyOnChange: () => new Observer(),
+            stopNotifyOnChange: () => { /* nothing to do */ }
         }
 
         beforeEach(()=>{ 
@@ -1042,7 +1045,9 @@ describe('RouteListService',()=>{
         const MockUserSettings = {
             get: jest.fn().mockReturnValue({}),
             getValue: jest.fn().mockReturnValue({}),
-            set: jest.fn()
+            set: jest.fn(),
+            requestNotifyOnChange: () => new Observer(),
+            stopNotifyOnChange: () => { /* nothing to do */ }
         }
 
         beforeEach(()=>{
@@ -1084,6 +1089,67 @@ describe('RouteListService',()=>{
             // event payload - searchRepo() serves the cache from that payload rather than asking
             // the card again
             expect(spy).toHaveBeenCalledTimes(1)
+        })
+
+    })
+
+    describe('change of the units',()=>{
+
+        let service:MockeableService
+        let settings:UserSettingsService
+
+        const changeUnits = (units:string) => {
+            const dialog = new UserSettingsDisplayService()
+            dialog.open()
+            dialog.setUnits(units)
+            dialog.close()
+        }
+
+        beforeEach( async ()=>{
+            new RouteListService().reset()
+            settings = new UserSettingsService({
+                getAll: jest.fn().mockResolvedValue({ preferences:{ units:'metric' } }),
+                save: jest.fn().mockResolvedValue(true)
+            } as any)
+            await settings.init()
+            Inject('UserSettings', settings)
+            service = prepareMock(null,{mockLoad:true})
+        })
+
+        afterEach(()=>{
+            (service as any).reset()
+            Inject('UserSettings', null)
+            UserSettingsService.setDefaultBinding(undefined)
+            jest.restoreAllMocks()
+        })
+
+        test('all routes of a search get the new units, also the ones out of view',()=>{
+            const {routes:before,observer} = service.search()
+            expect(before.length).toBeGreaterThan(0)
+            expect(before.every( r=>r.totalDistance.unit==='km')).toBe(true)
+            before.forEach( r=> { service.getCard(r.id).setVisible(false) })
+
+            const onUpdated = jest.fn()
+            observer.on('updated',onUpdated)
+            changeUnits('Imperial')
+
+            expect(onUpdated).toHaveBeenCalledTimes(1)
+            const {routes:after} = onUpdated.mock.calls[0][0]
+            expect(after).toHaveLength(before.length)
+            expect(after.every( r=>r.totalDistance.unit==='mi')).toBe(true)
+            expect(after[0].totalDistance.value).not.toEqual(before[0].totalDistance.value)
+        })
+
+        test('repeated searches update the list only once',()=>{
+            const {observer} = service.search({title:'a'})
+            service.search({title:'ab'})
+            service.search({})
+
+            const onUpdated = jest.fn()
+            observer.on('updated',onUpdated)
+            changeUnits('Imperial')
+
+            expect(onUpdated).toHaveBeenCalledTimes(1)
         })
 
     })
@@ -2322,7 +2388,8 @@ describe('RouteListService',()=>{
             const page = new RoutesPageService()
             Inject('RouteList', service)
             Inject('VideoResolver', { isAvailable: jest.fn().mockReturnValue(true), getLinkSnapshot: jest.fn().mockReturnValue(new Map()), getRouteAvailability: jest.fn().mockReturnValue({ canStart:true, availability:'local' }), getThumbnailLink: jest.fn() })
-            Inject('UserSettings', { getValue: jest.fn((_k:string, d:unknown) => d), get: jest.fn((_k:string, d:unknown) => d) })
+            Inject('UserSettings', { getValue: jest.fn((_k:string, d:unknown) => d), get: jest.fn((_k:string, d:unknown) => d),
+                requestNotifyOnChange: () => new Observer(), stopNotifyOnChange: () => { /* nothing to do */ } })
             Inject('VideoAvailability', { on: jest.fn(), off: jest.fn() })
             Inject('FolderAccess', { on: jest.fn(), off: jest.fn() })
             Inject('LocalLinkClient', { on: jest.fn(), off: jest.fn() })

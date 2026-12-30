@@ -234,6 +234,17 @@ describe('RideSettingsDisplayService', () => {
 
             expect(setSpy).toHaveBeenCalledWith('preferences.rideView', 'sat')
         })
+
+        test('announces the selected view after it was stored', () => {
+            setup({})
+            const setSpy = (service as any).getUserSettings().set
+            const onSelected = jest.fn(() => { expect(setSpy).toHaveBeenCalled() })
+            service.once('ride-view-selected', onSelected)
+
+            service.setRideView('sat')
+
+            expect(onSelected).toHaveBeenCalledWith('sat')
+        })
     })
 
 

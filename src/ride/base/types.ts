@@ -160,6 +160,8 @@ export interface VideoDisplayProps  {
 export interface RLVDisplayProps extends RouteDisplayProps {
     video?: VideoDisplayProps
     videos?: Array<VideoDisplayProps>
+    /** set once per ride, when the video lags behind the rider because of a slow connection. Cleared after being read. */
+    slowConnectionNotice?: {ts: number}
 }
 
 export interface MapOverlayDisplayProps extends OverlayDisplayProps {
@@ -292,6 +294,8 @@ export interface IRideModeService<T extends IRideModeServiceDisplayProps = IRide
 
     getScreenshotInfo(fileName:string, time:number):ScreenShotInfo
     sendUpdate(request?:UpdateRequest)
+    /** The target power (W) once all requested power changes are processed. Undefined if it is not known */
+    getExpectedTargetPower(): number|undefined
     getLogProps():object
 
     getCurrentRoute():Route

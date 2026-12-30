@@ -1,4 +1,6 @@
 import { IncyclistCapability } from "incyclist-devices"
+import type { BluetoothAccessInfo } from '../access/model'
+import { BluetoothAction, BluetoothIssue, getBluetoothIssue, getBluetoothIssueDisplay } from './bluetooth'
 
 export type PairingRole = 'required' | 'optional'
 
@@ -25,6 +27,7 @@ export interface PairingInterfaceState {
     enabled: boolean
     available: boolean
     permissionDenied?: boolean
+    bluetooth?: BluetoothAccessInfo
 }
 
 const INTERFACE_LABELS: Record<PairingInterfaceId, string> = {
@@ -64,29 +67,41 @@ export const getUnavailableInterfaces = (interfaces: ReadonlyArray<PairingInterf
 
 // a Wi-Fi-off hint on mobile is left out until it's confirmed on a device that the mobile Wi-Fi
 // interface really reports itself unavailable while Wi-Fi is off
-export type PairingHint = 'bluetooth-permission' | 'bluetooth-off' | 'ant'
+export type PairingHint = `bluetooth-${BluetoothIssue}` | 'ant'
 
 export interface PairingHintInput {
     platform: PairingPlatform
     interfaces: ReadonlyArray<PairingInterfaceState>
     anyDeviceSelected: boolean
+    /** the interface of the configured trainer; not set without a trainer */
+    trainerInterface?: string
+    /** the page's search has ended and found nothing to ride with */
+    searchEndedWithNothing?: boolean
 }
 
 const isBrokenInterface = (interfaces: ReadonlyArray<PairingInterfaceState>, id: PairingInterfaceId): PairingInterfaceState | undefined =>
     interfaces.find(i => i.id === id && i.enabled && !i.available)
 
+// a trainer on another interface doesn't need Bluetooth. A rider who turned Bluetooth off in the app
+// did so on purpose: it's only worth a word if their trainer needs it, or nothing was found without it.
+const getBluetoothHint = (input: PairingHintInput): PairingHint | undefined => {
+    const { interfaces, trainerInterface, searchEndedWithNothing } = input
+    if (trainerInterface && trainerInterface !== 'ble') return undefined
+
+    const issue = getBluetoothIssue(interfaces.find(i => i.id === 'ble'))
+    if (!issue || (issue === 'disabled' && !trainerInterface && !searchEndedWithNothing)) return undefined
+    return `bluetooth-${issue}`
+}
+
 /**
- * First-use hint for a partially failing interface. Only applies while no device is selected.
- * Disabled interfaces never trigger a hint; desktop Bluetooth, serial and TCP stay silent.
+ * Hint for a partially failing interface.
+ * - mobile: why Bluetooth can't find the devices, unless the configured trainer doesn't use Bluetooth
+ * - desktop: a missing ANT+ stick, only while no device is selected. Disabled interfaces never trigger
+ *   a hint; Bluetooth, serial and TCP stay silent.
  */
 export const getPairingHint = (input: PairingHintInput): PairingHint | undefined => {
+    if (input.platform === 'mobile') return getBluetoothHint(input)
     if (input.anyDeviceSelected) return undefined
-
-    if (input.platform === 'mobile') {
-        const ble = isBrokenInterface(input.interfaces, 'ble')
-        if (ble) return ble.permissionDenied ? 'bluetooth-permission' : 'bluetooth-off'
-        return undefined
-    }
 
     if (isBrokenInterface(input.interfaces, 'ant')) return 'ant'
     return undefined
@@ -94,7 +109,8 @@ export const getPairingHint = (input: PairingHintInput): PairingHint | undefined
 
 /**
  * The status line's states:
- * - S1 nothing can search, S1b a partial outage on first use;
+ * - S1 nothing can search, S1b a partial outage: no ANT+ stick on first use (desktop), or the reason why
+ *   Bluetooth can't find devices (mobile);
  * - S2 ready, with its variants S2b (riding on the fallback), S2c (the trainer came back while on the
  *   fallback), S2d (ready while Resistance is switched off), S2e (ready, search found no trainer) and
  *   S2w (found something, the search is still looking for more);
@@ -125,8 +141,6 @@ export interface PairingStatusInput extends PairingHintInput {
     readyDeviceName?: string
     connectingDeviceName?: string
     connectingIsTrainer?: boolean
-    /** the page's search has ended and found nothing to ride with */
-    searchEndedWithNothing?: boolean
     /** a search is running, something to ride with was found, and the search is still looking for more */
     stillLooking?: boolean
     /** the page's search has ended without a trainer (the ready text then says so) */
@@ -189,6 +203,8 @@ const getSearchingStatus = (input: PairingStatusInput): PairingStatusId => {
 
 /**
  * Priority: S1 > S2w > S2 (S2c > S2b > S2d > S2e > S2) > S8 > S3/S7 > S1b > S4 > S9 > S6/S5.
+ * - S1b comes before S3/S7 if the configured trainer uses Bluetooth: the trainer can't be reached
+ *   because of it, and waking it up wouldn't help.
  * - S3 shows while the configured trainer is still connecting, or for any connecting device without a
  *   configured trainer; once the trainer can't be reached, S7 holds instead.
  * - S1b needs the partial outage to have held for {@link PARTIAL_OUTAGE_DEBOUNCE_MS}; the caller
@@ -200,10 +216,13 @@ export const derivePairingStatus = (input: PairingStatusInput): PairingStatusId 
     if (input.canStartRide) return getReadyStatus(input)
     if (input.allRequiredSwitchedOff) return 'S8'
 
+    const partialOutageShown = isPartialOutageShown(input)
+    if (partialOutageShown && input.trainerInterface === 'ble') return 'S1b'
+
     const trainerStatus = getTrainerStatus(input)
     if (trainerStatus) return trainerStatus
 
-    if (isPartialOutageShown(input)) return 'S1b'
+    if (partialOutageShown) return 'S1b'
     return getSearchingStatus(input)
 }
 
@@ -212,8 +231,9 @@ export type PairingTextVariant = 'full' | 'short'
 export interface PairingGuidanceParams {
     platform?: PairingPlatform
     unavailable?: ReadonlyArray<PairingInterfaceId>
-    bluetoothDenied?: boolean
     hint?: PairingHint
+    /** S1, S1b on mobile: what the app knows about the device's Bluetooth access */
+    bluetooth?: BluetoothAccessInfo
     rideMode?: boolean
     deviceName?: string
     isTrainer?: boolean
@@ -243,6 +263,8 @@ export type PairingGuidanceId = PairingStatusId | PairingTileTextId | 'row-requi
 export interface PairingGuidanceText {
     text: string
     link?: string
+    /** what the link does, if it solves a Bluetooth issue */
+    action?: BluetoothAction
     subtext?: string
     /**
      * `text` without a tip that only makes sense with no other guidance nearby (e.g. a "pedal to
@@ -258,23 +280,29 @@ const formatList = (names: string[]): string => {
     return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
-const getNoSearchText = (params: PairingGuidanceParams, isShort: boolean): PairingGuidanceText => {
-    if (params.platform === 'mobile' && params.bluetoothDenied)
-        return isShort
-            ? { text: 'Bluetooth not allowed.', link: 'Settings' }
-            : { text: "Can't search: Bluetooth is not allowed.", link: 'Open settings' }
+const getHintText = (hint: PairingHint, bluetooth: BluetoothAccessInfo | undefined, isShort: boolean): PairingGuidanceText => {
+    if (hint === 'ant')
+        return { text: 'ANT+ stick not found. If you use one, plug it in, try another USB port, or close other apps that use it.' }
 
+    const { text, shortText, link, action } = getBluetoothIssueDisplay(hint.slice('bluetooth-'.length) as BluetoothIssue, bluetooth)
+    return { text: isShort ? shortText : text, ...(link ? { link, action } : {}) }
+}
+
+const getNoSearchText = (params: PairingGuidanceParams, isShort: boolean): PairingGuidanceText => {
     const names = (params.unavailable ?? []).map(id => INTERFACE_LABELS[id])
+    const list = formatList(names)
 
     if (params.platform === 'mobile') {
-        const list = formatList(names)
-        const verb = names.length > 1 ? 'are' : 'is'
-        const link = names.length === 1 && names[0] === INTERFACE_LABELS.ble ? 'Bluetooth settings' : 'Settings'
-        if (isShort) return { text: `${list} ${verb} off.`, link: 'Settings' }
-        return { text: `Can't search: ${list} ${verb} off.`, link }
+        const { hint, bluetooth } = params
+        const hintText = hint ? getHintText(hint, bluetooth, isShort) : undefined
+        // both off: name both, the link still turns Bluetooth on
+        const bothOff = hint === 'bluetooth-off' && names.length > 1
+        if (hintText && !bothOff) return hintText
+
+        const text = `${list} ${names.length > 1 ? 'are' : 'is'} off.`
+        return { ...hintText, text: isShort ? text : `Can't search: ${text}` }
     }
 
-    const list = formatList(names)
     if (names.length === 2) return { text: `Can't search: ${list} are both unavailable.`, link: 'Check connections' }
     return { text: `Can't search: ${list} unavailable.`, link: 'Check connections' }
 }
@@ -302,21 +330,6 @@ const getStillLookingText = (device: string, missing: ReadonlyArray<string>, isS
     return isShort
         ? { text: `Found ${device}. Looking for other sensors…` }
         : { text: `Found ${device}. Still looking for other sensors, like a ${sensors[0] ?? SENSOR_NAMES.heartrate}. No more sensors? Stop searching.` }
-}
-
-const getHintText = (hint: PairingHint, isShort: boolean): PairingGuidanceText => {
-    switch (hint) {
-        case 'bluetooth-permission':
-            return isShort
-                ? { text: 'Bluetooth not allowed.', link: 'Settings' }
-                : { text: "Incyclist isn't allowed to use Bluetooth, so most trainers won't show up.", link: 'Open settings' }
-        case 'bluetooth-off':
-            return isShort
-                ? { text: 'Bluetooth is off.', link: 'Settings' }
-                : { text: "Bluetooth is off, so most trainers won't show up.", link: 'Bluetooth settings' }
-        case 'ant':
-            return { text: 'ANT+ stick not found. If you use one, plug it in, try another USB port, or close other apps that use it.' }
-    }
 }
 
 const getReadyText = (device: string, rideMode: boolean | undefined, isShort: boolean): PairingGuidanceText => {
@@ -466,7 +479,7 @@ export const getPairingGuidanceText = (
         case 'S1':
             return getNoSearchText(params, isShort)
         case 'S1b':
-            return getHintText(params.hint!, isShort)
+            return getHintText(params.hint!, params.bluetooth, isShort)
         case 'S2':
             return getReadyText(device, params.rideMode, isShort)
         case 'S2b':
