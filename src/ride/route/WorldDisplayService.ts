@@ -271,7 +271,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     /** the credits of the world are shown once, shortly after the ride has started, unless the rider switched them off */
     protected scheduleWorldAttribution() {
         const credits = this.route?.details?.world?.attribution
-        if (!credits?.length || this.worldAttributionTimer || this.getUserSettings().get('preferences.world.hideCredits', false) === true)
+        if (!credits?.length || this.worldAttributionTimer || this.creditsHidden())
             return
         this.worldAttributionTimer = setTimeout(() => {
             this.worldAttributionTimer = undefined
@@ -280,9 +280,22 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         }, WORLD_ATTRIBUTION_DELAY)
     }
 
-    /** the rider does not want to see the credits at the start of a ride any more */
+    /** ids of the routes for which the rider switched the credits notice off */
+    protected hiddenCreditsRoutes(): Array<string> {
+        const hidden = this.getUserSettings().get('preferences.world.hideCreditsFor', [])
+        return Array.isArray(hidden) ? hidden : []
+    }
+
+    protected creditsHidden(): boolean {
+        const id = this.route?.description?.id
+        return id !== undefined && this.hiddenCreditsRoutes().includes(id)
+    }
+
+    /** the rider does not want to see the credits at the start of rides on this route any more */
     hideWorldCredits(): void {
-        this.getUserSettings().set('preferences.world.hideCredits', true)
+        const id = this.route?.description?.id
+        if (id !== undefined && !this.creditsHidden())
+            this.getUserSettings().set('preferences.world.hideCreditsFor', [...this.hiddenCreditsRoutes(), id])
         if (this.worldAttributionTimer) {
             clearTimeout(this.worldAttributionTimer)
             this.worldAttributionTimer = undefined

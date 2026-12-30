@@ -132,14 +132,14 @@ describe('WorldDisplayService', () => {
             return r
         }
         const userSettingsSet = jest.fn()
-        const setup = (opts: { toggle?: boolean, route?: any, quality?: string, hideCredits?: boolean } = {}) => {
+        const setup = (opts: { toggle?: boolean, route?: any, quality?: string, hideCreditsFor?: Array<string> } = {}) => {
             service = new WorldDisplayService()
             setupMocks(service, {
                 route: opts.route ?? worldRoute(),
                 userSettingsSet,
                 userSettingsGet: jest.fn((k, d) => {
                     if (k === 'preferences.world.quality') return opts.quality ?? d
-                    if (k === 'preferences.world.hideCredits') return opts.hideCredits ?? d
+                    if (k === 'preferences.world.hideCreditsFor') return opts.hideCreditsFor ?? d
                     return d
                 })
             })
@@ -301,7 +301,7 @@ describe('WorldDisplayService', () => {
                 expect((service as any).getWorldViewProps().worldNotice).toMatchObject({ text: 'Map data: a', canHide: true })
 
                 service.hideWorldCredits()
-                expect(userSettingsSet).toHaveBeenCalledWith('preferences.world.hideCredits', true)
+                expect(userSettingsSet).toHaveBeenCalledWith('preferences.world.hideCreditsFor', [(service as any).route.description.id])
             }
             finally {
                 jest.useRealTimers()
@@ -322,10 +322,22 @@ describe('WorldDisplayService', () => {
             }
         })
 
-        test('no credits notice when the rider switched it off', () => {
+        test('no credits notice on a route for which the rider switched it off, other routes still show it', () => {
             jest.useFakeTimers()
             try {
-                setup({ hideCredits: true })
+                setup({ hideCreditsFor: ['other-route'] })
+                ;(service as any).scheduleWorldAttribution()
+                jest.advanceTimersByTime(5000)
+                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Map data: a')
+            }
+            finally {
+                jest.useRealTimers()
+            }
+
+            jest.useFakeTimers()
+            try {
+                const id = (service as any).route.description.id
+                setup({ hideCreditsFor: [id] })
                 ;(service as any).scheduleWorldAttribution()
                 jest.advanceTimersByTime(10000)
                 expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()
