@@ -56,8 +56,22 @@ export interface RideMenuProps {
     // platforms without the fileAccess binding.
     videoRemoval?: { pending: boolean, kept: boolean }
 
-    // State of the "lock swipes" toggle row. Always populated whenever menuProps itself is.
+    // State of the "lock swipes" toggle row. Always populated whenever menuProps itself is, except on
+    // a TV, which has no swipes to lock.
     swipeLock?: { locked: boolean }
+
+    // Additional entries, to be shown in this order. Only on a TV: what can be tapped on the ride
+    // screen elsewhere can't be reached with a remote. To be reported with onMenuAction().
+    actions?: RideMenuAction[]
+}
+
+export type RideMenuActionId = 'toggle-corner-widget' | 'toggle-prev-rides' | 'stop-workout'
+
+export interface RideMenuAction {
+    id: RideMenuActionId
+    label: string
+    /** can't be undone: to be shown last and apart from the other entries */
+    final?: boolean
 }
 
 /** Where a change of the swipe lock was requested: the Ride Menu toggle or the two-finger hold gesture */
@@ -135,7 +149,7 @@ export interface RidePageDisplayProps {
     // null or undefined: no burst is open. Closed automatically 4s after the last swipe.
     stepBurst?:        StepBurstProps | null
     loadBurst?:        LoadBurstProps | null
-    // persisted (preferences.ride.swipesLocked) lock for the swipe gestures
+    // persisted (preferences.ride.swipesLocked) lock for the swipe gestures. Absent on a TV
     swipeLock?:        SwipeLockProps
 
     // Always true for a 'Workout' ride; for 'Video'/'GPX' it is the combo flag the ride screen and
@@ -323,6 +337,8 @@ interface RidePageCallbacks {
     onGestureHintDismissed(props: { dontShowAgain: boolean }): void
 
     onToggleCornerWidget(): void
+    /** the rider chose one of the additional entries of the Ride Menu (RideMenuProps.actions) */
+    onMenuAction(id: RideMenuActionId): void
 
     // Phone-only previous-rides panel's own collapse/expand chevron - independent of
     // cornerWidget/elevation/workout, which stay visible regardless (repo-owner review
@@ -453,8 +469,22 @@ export type WorkoutRideMenuProps = RideMenuProps & {
 
 // ---- gesture discoverability overlay ----------------------------------------------
 
+export interface RideControlsHintItem {
+    symbol: string
+    label: string
+    description: string
+}
+
+export interface RideControlsHintContent {
+    message: string
+    legendIntro: string
+    legend: RideControlsHintItem[]
+}
+
 export interface WorkoutGestureHint {
     visible: boolean
+    /** what the keys of the remote do. Only on a TV, elsewhere the app explains its own gestures */
+    remoteControls?: RideControlsHintContent
 }
 
 // ---- page display props ---------------------------------------------------------

@@ -23,6 +23,8 @@ export interface RideViewRestrictionNoticeProps {
     /** absent in state 'acknowledged' */
     text?: string
     actions: Array<{ id: RideViewNoticeActionId; label: string }>
+    /** only on a TV: where to find the dialog, as a remote can't reach the actions while riding */
+    remoteHint?: string
 }
 
 export interface RideViewDeviceOption {
