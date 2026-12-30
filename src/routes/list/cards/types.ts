@@ -65,6 +65,8 @@ export interface StartSettings {
     showPrev?:boolean
     /** elevation smoothing strength: 0 (or absent) = off, 1..5 = increasing */
     smoothingLevel?:number
+    /** the rider does not want to see the credits of the 3D world at the start of rides on this route */
+    hideWorldCredits?:boolean
 
 }
 export interface UIStartSettings {

@@ -34,7 +34,11 @@ describe('WorldDisplayService', () => {
     let mockGoogleMaps = {hasPersonalApiKey:true,hasDevelopmentApiKey:false}
 
 
+    let startSettingsState:any
+    const mockCard = { hideWorldCredits: jest.fn() }
+
     const setupMocks = (s:any, options:any) => {
+        startSettingsState = options.startSettings??defaultStartSettings
         const userSettingsGet = options.userSettingsGet || jest.fn( (_k,d)=> d)
         Inject('UserSettings',{
             get: userSettingsGet,
@@ -44,7 +48,9 @@ describe('WorldDisplayService', () => {
         mockRouteList = {
             getSelected: jest.fn().mockReturnValue(options.route??sydneyRoute),
             getRideRoute: jest.fn( ()=> mockRouteList.getSelected()?.clone()),
-            getStartSettings: jest.fn().mockReturnValue(options.startSettings??defaultStartSettings)
+            getStartSettings: jest.fn( ()=> startSettingsState ),
+            setStartSettings: jest.fn( (v:any)=> { startSettingsState = v } ),
+            getCard: jest.fn().mockReturnValue(mockCard)
         }
         Inject('RouteList', mockRouteList)
         Inject('Clock', { getElapsedMs: ()=>Date.now() })  // follows the (faked) system time
@@ -131,17 +137,12 @@ describe('WorldDisplayService', () => {
             r.details.world = { ...world } as any
             return r
         }
-        const userSettingsSet = jest.fn()
-        const setup = (opts: { toggle?: boolean, route?: any, quality?: string, hideCreditsFor?: Array<string> } = {}) => {
+        const setup = (opts: { toggle?: boolean, route?: any, quality?: string, hideCredits?: boolean } = {}) => {
             service = new WorldDisplayService()
             setupMocks(service, {
                 route: opts.route ?? worldRoute(),
-                userSettingsSet,
-                userSettingsGet: jest.fn((k, d) => {
-                    if (k === 'preferences.world.quality') return opts.quality ?? d
-                    if (k === 'preferences.world.hideCreditsFor') return opts.hideCreditsFor ?? d
-                    return d
-                })
+                startSettings: opts.hideCredits ? { ...defaultStartSettings, hideWorldCredits: true } : undefined,
+                userSettingsGet: jest.fn((k, d) => k === 'preferences.world.quality' ? (opts.quality ?? d) : d)
             })
                     }
         const fakeController = () => {
@@ -301,7 +302,9 @@ describe('WorldDisplayService', () => {
                 expect((service as any).getWorldViewProps().worldNotice).toMatchObject({ text: 'Map data: a', canHide: true })
 
                 service.hideWorldCredits()
-                expect(userSettingsSet).toHaveBeenCalledWith('preferences.world.hideCreditsFor', [(service as any).route.description.id])
+                expect(mockRouteList.getCard).toHaveBeenCalledWith((service as any).route.description.id)
+                expect(mockCard.hideWorldCredits).toHaveBeenCalled()
+                expect((mockRouteList.getStartSettings() as any).hideWorldCredits).toBe(true)
             }
             finally {
                 jest.useRealTimers()
@@ -322,22 +325,10 @@ describe('WorldDisplayService', () => {
             }
         })
 
-        test('no credits notice on a route for which the rider switched it off, other routes still show it', () => {
+        test('no credits notice on a route for which the rider switched it off', () => {
             jest.useFakeTimers()
             try {
-                setup({ hideCreditsFor: ['other-route'] })
-                ;(service as any).scheduleWorldAttribution()
-                jest.advanceTimersByTime(5000)
-                expect((service as any).getWorldViewProps().worldNotice?.text).toBe('Map data: a')
-            }
-            finally {
-                jest.useRealTimers()
-            }
-
-            jest.useFakeTimers()
-            try {
-                const id = (service as any).route.description.id
-                setup({ hideCreditsFor: [id] })
+                setup({ hideCredits: true })
                 ;(service as any).scheduleWorldAttribution()
                 jest.advanceTimersByTime(10000)
                 expect((service as any).getWorldViewProps().worldNotice).toBeUndefined()

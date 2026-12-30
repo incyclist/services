@@ -3,6 +3,7 @@ import { worldsAllowed } from '../world/enabled'
 import { Observer } from '../../base/types'
 import { ActivityUpdate, CurrentActivityData } from '../../activities/ride/types'
 import { Route } from '../../routes/base/model/route'
+import type { RouteSettings } from '../../routes/list/cards/types'
 import { WorldTier } from '../../routes/base/api/types'
 import { RoutePoint } from '../../routes/base/types'
 import { CurrentPosition, CurrentRideDisplayProps, GpxDisplayProps, StartContentInfo } from '../base'
@@ -280,22 +281,15 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         }, WORLD_ATTRIBUTION_DELAY)
     }
 
-    /** ids of the routes for which the rider switched the credits notice off */
-    protected hiddenCreditsRoutes(): Array<string> {
-        const hidden = this.getUserSettings().get('preferences.world.hideCreditsFor', [])
-        return Array.isArray(hidden) ? hidden : []
-    }
-
     protected creditsHidden(): boolean {
-        const id = this.route?.description?.id
-        return id !== undefined && this.hiddenCreditsRoutes().includes(id)
+        return (this.getRouteList().getStartSettings() as RouteSettings)?.hideWorldCredits === true
     }
 
-    /** the rider does not want to see the credits at the start of rides on this route any more */
+    /** the rider does not want to see the credits at the start of rides on this route any more (kept with the other settings of the route) */
     hideWorldCredits(): void {
-        const id = this.route?.description?.id
-        if (id !== undefined && !this.creditsHidden())
-            this.getUserSettings().set('preferences.world.hideCreditsFor', [...this.hiddenCreditsRoutes(), id])
+        const list = this.getRouteList()
+        list.getCard(this.route?.description?.id)?.hideWorldCredits()
+        list.setStartSettings({ ...list.getStartSettings(), hideWorldCredits: true } as RouteSettings)
         if (this.worldAttributionTimer) {
             clearTimeout(this.worldAttributionTimer)
             this.worldAttributionTimer = undefined
