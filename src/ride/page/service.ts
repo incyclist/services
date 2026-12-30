@@ -1728,7 +1728,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     }
 
     /** built on every read, as the labels depend on what the ride screen currently shows */
-    protected withRemoteActions(menuProps: RideMenuProps | null): RideMenuProps | null {
+    protected withRemoteActions(menuProps: RideMenuProps | null, prevRides: RidePageDisplayProps['prevRides']): RideMenuProps | null {
         if (!menuProps || !this.isTV())
             return menuProps
 
@@ -1736,7 +1736,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         const hasRoute = !this.isRideType('Workout')
         const actions = getRemoteMenuActions({
             cornerWidget: hasRoute ? this.getCornerWidget() : undefined,
-            prevRidesMode: this.buildPrevRides()?.mode,
+            prevRidesMode: prevRides?.mode,
             canStopWorkout: hasRoute && this.isWorkoutAttached()
         })
         return { ...menuProps, actions }
@@ -2076,12 +2076,13 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
         const state = this.getRideDisplay().getState()
         const isStarting = state === 'Idle' || state === 'Starting' || state === 'Error'
         const startOverlayProps = isStarting ? this.withGestureLegend(this.getRideDisplay().getStartOverlayProps()) : null
+        const prevRides = this.buildPrevRides()
 
         return {
             rideState: state,
             rideType: this.getRideDisplay().getRideType(),
             startOverlayProps,
-            menuProps: this.withRemoteActions(this.menuProps),
+            menuProps: this.withRemoteActions(this.menuProps, prevRides),
             startGateProps: this.startGateProps,
             gestureHint: this.buildGestureHint(startOverlayProps === null),
             stepBurst: this.buildStepBurstProps(),
@@ -2089,7 +2090,7 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
             swipeLock: this.buildSwipeLockProps(),
             loadIncrement: this.getLoadIncrement(),
             loadButtonMode: this.getLoadButtonMode(),
-            prevRides: this.buildPrevRides(),
+            prevRides,
             nearbyRiders: this.nearbyRiders
         }
     }

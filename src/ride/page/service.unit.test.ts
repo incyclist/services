@@ -1100,6 +1100,12 @@ describe('RidePageService', () => {
             expect(label()).toBe('Hide Previous Rides')
         })
 
+        test('an open menu does not build the previous rides a second time', () => {
+            MockActivityRide.getPrevRidesListDisplay.mockClear()
+            s.getPageDisplayProps()
+            expect(MockActivityRide.getPrevRidesListDisplay).toHaveBeenCalledTimes(1)
+        })
+
         test('stop-workout stops the workout', () => {
             s.onMenuAction('stop-workout')
             expect(MockRideDisplay.stopWorkout).toHaveBeenCalled()

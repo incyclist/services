@@ -10,6 +10,23 @@ describe('getRemoteControlsHint', () => {
         expect(hint.message).toBe('Start pedalling to start the workout')
     })
 
+    test('workout with virtual shifting: up/down shift gears', () => {
+        const hint = getRemoteControlsHint({ ...base, workoutAttached: true, loadButtonMode: 'gear' })
+        expect(labels(hint)).toEqual(['Step back / forward', 'Gear ±1', 'Menu', 'Undo', 'Pause / resume'])
+    })
+
+    test('workout without load control: up/down are not mentioned', () => {
+        const hint = getRemoteControlsHint({ ...base, workoutAttached: true, loadButtonMode: 'hidden' })
+        expect(labels(hint)).toEqual(['Step back / forward', 'Menu', 'Undo', 'Pause / resume'])
+    })
+
+    test('ERG mode: left/right are only called bigger if they are', () => {
+        const description = (small: number) =>
+            getRemoteControlsHint({ ...base, loadButtonMode: 'power', watts: { small, big: 50 } }).legend[1].description
+        expect(description(5)).toMatch(/bigger/)
+        expect(description(50)).not.toMatch(/bigger/)
+    })
+
     test('ERG mode without a workout: power', () => {
         expect(labels(getRemoteControlsHint({ ...base, loadButtonMode: 'power' }))).toEqual(['Power ±5W', 'Power ±50W', 'Menu', 'Undo', 'Pause / resume'])
     })

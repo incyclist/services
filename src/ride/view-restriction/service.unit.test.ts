@@ -99,6 +99,18 @@ describe('RideViewRestrictionService', () => {
             expect(typeof notice.id).toBe('number')
         })
 
+        test.each([['tv', true], ['mobile', false]])('%s: tells where to find the details with a remote: %s', (appChannel, expected) => {
+            channel = appChannel
+            begin()
+            service.onRideStarted()
+            const notice = service.getNotice()
+            expect(notice).toBeDefined()
+            if (expected)
+                expect(notice.remoteHint).toMatch(/press OK .* Ride Settings/)
+            else
+                expect(notice).not.toHaveProperty('remoteHint')
+        })
+
         test('uses the name of the satellite view', () => {
             begin(true, 'sat')
             service.onRideStarted()

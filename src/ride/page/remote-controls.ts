@@ -23,6 +23,18 @@ export interface RemoteControlsHintProps {
     watts: { small: number, big: number }
 }
 
+/** What the up/down keys do in a workout: nothing if the load buttons are hidden, e.g. in SIM mode without virtual shifting */
+const getWorkoutLoadKeys = (loadButtonMode: LoadButtonMode, loadIncrement: number): RideControlsHintItem[] => {
+    if (loadButtonMode === 'hidden')
+        return []
+    if (loadButtonMode === 'gear')
+        return [getGearKeys(loadIncrement)]
+    return [{ symbol: UP_DOWN, label: `Load ±${loadIncrement}%`, description: `Press up or down to raise or lower your target load by ${loadIncrement}%` }]
+}
+
+const getGearKeys = (loadIncrement: number): RideControlsHintItem =>
+    ({ symbol: UP_DOWN, label: `Gear ±${loadIncrement}`, description: `Press up or down to shift gear by ${loadIncrement}` })
+
 /** What the keys of a TV remote do in the current ride */
 export const getRemoteControlsHint = (props: RemoteControlsHintProps): RideControlsHintContent => {
     const { workoutAttached, loadButtonMode, loadIncrement, bigIncrement, watts } = props
@@ -33,19 +45,22 @@ export const getRemoteControlsHint = (props: RemoteControlsHintProps): RideContr
             legendIntro: 'Use the arrow keys of your remote to control your workout:',
             legend: [
                 { symbol: LEFT_RIGHT, label: 'Step back / forward', description: 'Press left or right to step back or forward through the workout' },
-                { symbol: UP_DOWN, label: `Load ±${loadIncrement}%`, description: `Press up or down to raise or lower your target load by ${loadIncrement}%` },
+                ...getWorkoutLoadKeys(loadButtonMode, loadIncrement),
                 MENU_KEY, UNDO_KEY, PAUSE_KEY
             ]
         }
     }
 
     if (loadButtonMode === 'power') {
+        const bigDescription = watts.big > watts.small
+            ? `Press left or right for a bigger adjustment: ±${watts.big}W`
+            : `Press left or right to lower or raise your ERG power target by ${watts.big}W`
         return {
             message: RIDE_MESSAGE,
             legendIntro: ADJUST_INTRO,
             legend: [
                 { symbol: UP_DOWN, label: `Power ±${watts.small}W`, description: `Press up or down to raise or lower your ERG power target by ${watts.small}W` },
-                { symbol: LEFT_RIGHT, label: `Power ±${watts.big}W`, description: `Press left or right for a bigger adjustment: ±${watts.big}W` },
+                { symbol: LEFT_RIGHT, label: `Power ±${watts.big}W`, description: bigDescription },
                 MENU_KEY, UNDO_KEY, PAUSE_KEY
             ]
         }
@@ -56,7 +71,7 @@ export const getRemoteControlsHint = (props: RemoteControlsHintProps): RideContr
             message: RIDE_MESSAGE,
             legendIntro: ADJUST_INTRO,
             legend: [
-                { symbol: UP_DOWN, label: `Gear ±${loadIncrement}`, description: `Press up or down to shift gear by ${loadIncrement}` },
+                getGearKeys(loadIncrement),
                 { symbol: LEFT_RIGHT, label: `Gear ±${bigIncrement}`, description: `Press left or right for a bigger adjustment: ±${bigIncrement} gears` },
                 MENU_KEY, UNDO_KEY, PAUSE_KEY
             ]
