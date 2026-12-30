@@ -173,6 +173,20 @@ describe('WorldController', () => {
         }
         afterEach(() => { jest.useRealTimers() })
 
+        test('stats log: frames, pixel ratio and step downs, so that the share of late frames and the resolution can be read', async () => {
+            const c = await ride()
+            const stats = { type: 'stats', fpsAvg: 20, frameP95Ms: 100, memMB: 60, drawCalls: 50, triangles: 1000, pixelRatio: 0.6, fpsLimit: 30, canvas: '10x10 buffer 6x6', antialias: false, hitches: 30, stalls: 5, worstFrameMs: 250, hitchesWithChunk: 0 } as const
+            c.onEvent({ ...stats, frames: 100, stepDowns: 2 })
+            jest.advanceTimersByTime(61000)
+            c.onEvent({ ...stats, frames: 120, stepDowns: 4 })
+
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({
+                message: 'world stats', frames: 220, hitches: 60, stepDowns: 4, pixelRatio: 0.6, fpsLimit: 30, antialias: false, canvas: '10x10 buffer 6x6'
+            }))
+            c.dispose()
+            expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ message: 'world ride finished', stepDowns: 4, frames: 220 }))
+        })
+
         test('a part that cannot be loaded: one notice, the retries go on, the ride goes on', async () => {
             const c = await ride()
             for (let i = 0; i < 5; i++)
