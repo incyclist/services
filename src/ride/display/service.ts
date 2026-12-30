@@ -376,6 +376,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             this.logEvent({ message: "pause activity request",activity: this.activity?.id, userRequested: requester === 'user'});
 
             this.state = 'Paused'
+            this.setRunInBackground(false)
             this.getCoaches().pauseRide()
             if (requester==='user') {
                 this.getActivityRide().pause(false)
@@ -402,6 +403,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             this.isResuming = true
             this.resumedByUser = requester==='user'
             this.state = 'Active'
+            this.setRunInBackground(true)
             this.getCoaches().resumeRide()
             
             if (requester==='user') {
@@ -871,6 +873,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
             }
 
             this.tsLastRideStop = Date.now()
+            this.setRunInBackground(false)
             this.stopDevices(props.exit)
             this.displayService.stop().catch( err=>{ this.logError(err,'stopRide') })
 
@@ -1056,6 +1059,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
     protected onActivityWentActive() {
         this.logEvent({ message: 'Activity went active', activity:this.activity?.id, interface: this.getBikeInterface() });
 
+        this.setRunInBackground(true)
         this.getWorkoutRide().start()
         this.setState('Active')
     }
@@ -1786,6 +1790,16 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
         }
         catch (err) {
             this.logError(err, 'enableScreensaver');
+        }
+    }
+
+    /** only while the rider is riding, as a hidden window needs much more CPU then */
+    protected setRunInBackground(enabled:boolean) {
+        try {
+            this.getUIBinding()?.setRunInBackground?.(enabled)
+        }
+        catch (err) {
+            this.logError(err, 'setRunInBackground')
         }
     }
 

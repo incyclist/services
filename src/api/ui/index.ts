@@ -26,6 +26,8 @@ export interface INativeUI  {
     toggleFullscreen(): void    
     disableScreensaver(): void
     enableScreensaver(): void
+    /** Keeps the app running at normal speed while its window is hidden. Missing where this is not needed (mobile) */
+    setRunInBackground?(enabled:boolean): void
     takeScreenshot(props:TakeScreenshotProps): Promise<string>
     openBrowserWindow(url:string): void
     openAppWindow(url:string): void
