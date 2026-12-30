@@ -338,6 +338,14 @@ describe('WorldDisplayService', () => {
             }
         })
 
+        test('the position of the rider is saved with the settings of a 3D route', () => {
+            setup()
+            ;(service as any).position = { lapDistance: 1234 }
+            ;(service as any).savePosition()
+            const id = (service as any).route.description.id
+            expect((service as any).getUserSettings().set).toHaveBeenCalledWith(`routeSelection.world.prevSetting.${id}.startPos`, 1234)
+        })
+
         test('pause and resume go to the controller', () => {
             setup()
             const c = fakeController()

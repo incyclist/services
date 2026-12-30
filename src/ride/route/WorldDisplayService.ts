@@ -269,6 +269,10 @@ export class WorldDisplayService extends FollowRouteDisplayService {
         }
     }
 
+    protected getRouteSettingsType():string {
+        return 'world'
+    }
+
     /** the credits of the world are shown once, shortly after the ride has started, unless the rider switched them off */
     protected scheduleWorldAttribution() {
         const credits = this.route?.details?.world?.attribution

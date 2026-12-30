@@ -12,13 +12,20 @@ describe('RouteCard - credits of a 3D world', () => {
         const description = { id, title: 'Test Route', hasVideo: false, hasGpx: true, hasWorld: true } as RouteInfo
         return new RouteCard(new Route(description, { id, title: 'Test Route', points: [] } as any))
     }
-    const settingsKey = (id = 'route-1') => `routeSelection.followRoute.prevSetting.${id}`
+    const settingsKey = (id = 'route-1') => `routeSelection.world.prevSetting.${id}`
 
     beforeEach(() => {
         store = {}
         const settings = useUserSettings()
         settings.get = jest.fn((key: string, defValue?: any) => store[key] ?? defValue)
         settings.set = jest.fn((key: string, value: any) => { store[key] = value })
+    })
+
+    test('the settings of a route with a 3D world are not stored with those of a GPX route', () => {
+        createCard().hideWorldCredits()
+
+        expect(store['routeSelection.followRoute.prevSetting.route-1']).toBeUndefined()
+        expect(store['routeSelection.world.prevSetting.route-1']).toBeDefined()
     })
 
     test('the choice is stored with the other settings of this route only', () => {

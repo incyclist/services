@@ -1543,7 +1543,9 @@ export class RouteCard extends BaseCard implements Card<Route> {
     }
 
     protected buildSettingsKey(legacy=false) {
-        const type = this.route.description.hasVideo ? 'video' : 'followRoute';
+        let type = 'followRoute';
+        if (this.route.description.hasWorld) type = 'world';
+        else if (this.route.description.hasVideo) type = 'video';
         const id = legacy ? this.route.description.legacyId : this.route.description.id;
         const key = `routeSelection.${type}.prevSetting.${id}`;
         return key;
