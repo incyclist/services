@@ -807,6 +807,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
         try {
             this.logEvent({message:'video playback error', video:scrubTokens(this.getVideoUrl(video)), error:scrubTokens(error.message), errorCode:this.getCode(error)})
+            video.syncHelper?.onPlaybackError(error)
             this.checkSourceLost(video)
         }
         catch(err) {

@@ -48,6 +48,11 @@ const RECOVERY_RETRY_OFFSET = 2         // s - the second attempt goes further
 // A player which does not react to seeks anymore only gets going again by loading the video anew
 const MIN_RELOAD_INTERVAL = 2*60*1000
 const MAX_FAILURES_BEFORE_RELOAD = 2
+// A player that reported an error does not play anymore until the video is loaded again. If the error comes back,
+// the next attempts wait longer. After the last one, only the recovery above remains
+const ERROR_RELOAD_DELAYS = [0, 5000, 15000]    // ms
+const ERROR_SKIP = 5                    // s - skips the damaged part of the video, further with every attempt
+const MEDIA_ERR_DECODE = 3              // see MediaError.code
 const HAVE_METADATA = 1                 // readyState: the player has no data to play
 
 // Some players (e.g. AVPlayer on iOS) can not follow frequent playback rate changes: every change disturbs
@@ -116,6 +121,8 @@ export class VideoSyncHelper extends IncyclistService{
     protected reload?: {time:number, ts:number}
     protected tsReload?: number
     protected reloads = 0
+    protected playerError?: {code?:number}
+    protected errorReloads = 0
     protected stallRecoveries = 0
     protected stallRecoveryFailures = 0
     
@@ -482,6 +489,7 @@ export class VideoSyncHelper extends IncyclistService{
         this.activityStatus.speed = speed      
         
         this.checkIfStalled()
+        this.checkPlayerError()
         this.checkStallRecovery()
         this.checkSeekTimeout()
 
@@ -1089,6 +1097,8 @@ export class VideoSyncHelper extends IncyclistService{
             delete this.reload
             delete this.tsReload
             delete this.seekConfirmed
+            delete this.playerError
+            this.errorReloads = 0
             this.failuresWithoutProgress = 0
             this.reloads = 0
             delete this.measuredRateMax
@@ -1302,8 +1312,48 @@ export class VideoSyncHelper extends IncyclistService{
         }
     }
 
+    /**
+     * The player reported an error during the playback and stopped: the video is loaded again. During a pause
+     * this is done as soon as the ride continues
+     *
+     * @param error the error as reported by the player
+     */
+    onPlaybackError(error?:{code?:number}) {
+        if (this.isStopped || this.videoSource==='converted')
+            return
+
+        this.playerError = {code:error?.code}
+        this.checkPlayerError()
+    }
+
+    protected checkPlayerError() {
+        if (!this.playerError || this.isPaused || this.isStopped)
+            return
+
+        const timeSinceReload = Date.now()-(this.tsReload??0)
+        if (timeSinceReload>=MIN_RELOAD_INTERVAL)
+            this.errorReloads = 0
+
+        const delay = ERROR_RELOAD_DELAYS[this.errorReloads]
+        if (delay!==undefined && timeSinceReload<delay)
+            return
+
+        const {code} = this.playerError
+        delete this.playerError
+        if (delay===undefined)
+            return
+
+        this.errorReloads++
+        const skip = code===MEDIA_ERR_DECODE ? ERROR_SKIP*this.errorReloads : 0
+        this.reloadVideo('player-error', this.rlvStatus.time+skip)
+    }
+
     /** wakes up a player which does not play, although it should be able to */
     protected checkStallRecovery() {
+        // seeking does not help a player that is waiting to be loaded again
+        if (this.playerError)
+            return
+
         // a pending forward is left alone, a pending recovery seek may be followed by the next attempt
         if (this.isPaused || this.isStopped || (this.rlvStatus.timeRequested!==undefined && !this.recovery))
             return
@@ -1445,8 +1495,14 @@ export class VideoSyncHelper extends IncyclistService{
         if (Date.now()-(this.tsReload??0)<MIN_RELOAD_INTERVAL)
             return
 
+        this.reloadVideo(reason)
+    }
+
+    /** @param minTime the video does not continue before this time, even if the rider is not there yet */
+    protected reloadVideo(reason:'no-data'|'seek-timeout'|'recovery-failed'|'player-error', minTime=0) {
         const riderTime = this.getRiderVideoTime()
-        const time = Number.isFinite(riderTime) ? Math.max(0,Math.min(riderTime, this.getTotalTime()-RECOVERY_MIN_SEEK)) : this.rlvStatus.time
+        const target = Math.max(Number.isFinite(riderTime) ? riderTime : this.rlvStatus.time, minTime)
+        const time = Math.max(0, Math.min(target, this.getTotalTime()-RECOVERY_MIN_SEEK))
 
         this.tsReload = Date.now()
         this.reload = {time, ts:Date.now()}
