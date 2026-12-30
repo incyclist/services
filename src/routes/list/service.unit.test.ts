@@ -2494,3 +2494,26 @@ describe('RouteListService',()=>{
     })
 
 })
+
+describe('stored routes with a 3D world',()=>{
+    const search = (toggle:boolean) => {
+        const service = prepareMock(null,{mockLoad:true})
+        const worlds = service.getAllRoutes().slice(0,3)
+        worlds.forEach( r => { r.description.hasWorld = true })
+        const ids = new Set(worlds.map( r=>r.description.id))
+        Inject('UserSettings', { get: jest.fn().mockImplementation( (key:string,def:unknown)=> key==='VIRTUAL_WORLDS' ? toggle : def), getValue: jest.fn().mockReturnValue(null), set: jest.fn() })
+        return { found: service.searchRepo().routes.filter( r=>ids.has(r.id)).length, types: service.getFilterContentTypes() }
+    }
+
+    test('toggle off: not listed, no 3D content type',()=>{
+        const {found,types} = search(false)
+        expect(found).toBe(0)
+        expect(types).not.toContain('3D')
+    })
+
+    test('toggle on: listed, 3D content type offered',()=>{
+        const {found,types} = search(true)
+        expect(found).toBeGreaterThan(0)
+        expect(types).toContain('3D')
+    })
+})

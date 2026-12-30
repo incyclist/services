@@ -113,6 +113,7 @@ export interface RoutesRepoUpdates {
 
 export interface RouteListLog {
     counts: Record<string,number>,
+    worlds?: { enabled: boolean, routes: number },
     titles?: Record<string,string>
 }
 
