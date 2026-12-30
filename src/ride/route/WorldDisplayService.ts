@@ -44,7 +44,7 @@ export class WorldDisplayService extends FollowRouteDisplayService {
     protected worldNotice: { text: string, ts: number, canHide?: boolean }
 
     /**
-     * Checks if a ride is a world ride: the toggles of this channel are on (see `worldsAllowed`) and the route has a world.
+     * Checks if a ride is a world ride: the toggle is on (see `worldsAllowed`) and the route has a world.
      *
      * @param route the selected route
      * @returns true if the ride is shown as a 3D world

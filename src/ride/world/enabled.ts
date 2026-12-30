@@ -5,18 +5,11 @@ import type { FeatureToggle } from '../../appstate/types'
 import { SUPPORTED_WORLD_FORMAT_VERSIONS } from './orw/reader'
 
 /**
- * Checks the toggles for 3D worlds on this channel: `VIRTUAL_WORLDS` everywhere, and on mobile also
- * `VIRTUAL_WORLDS_MOBILE` (mobile spike, default off: without it mobile rides such a route as a normal GPX route).
+ * Checks the toggle for 3D worlds: `VIRTUAL_WORLDS`, the same one on every channel (default off).
  *
  * @param hasFeature reads a feature toggle
  */
-export const worldsAllowed = (hasFeature: (name: FeatureToggle) => boolean): boolean => {
-    if (!hasFeature('VIRTUAL_WORLDS'))
-        return false
-    if (getBindings()?.appInfo?.getChannel() === 'mobile')
-        return !!hasFeature('VIRTUAL_WORLDS_MOBILE')
-    return true
-}
+export const worldsAllowed = (hasFeature: (name: FeatureToggle) => boolean): boolean => !!hasFeature('VIRTUAL_WORLDS')
 
 /**
  * Checks if this installation can show 3D worlds (see `worldsAllowed`).
