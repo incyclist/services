@@ -51,7 +51,7 @@ export class ConnectionSpeedMeter extends TimeAwareService {
                 onDownloadProgress: (event) => this.onProgress(download, event, controller)
             })
             this.addSample(download, res.data?.byteLength)
-            this.addServerInfo(download, res.status, res.headers?.['content-range'], res.headers?.['content-length'])
+            this.addServerInfo(download, res.status, res.headers?.['content-range'] as string, res.headers?.['content-length'] as string)
         }
         catch (err) {
             // the download is stopped on purpose, once there is enough data or time is up
@@ -89,10 +89,10 @@ export class ConnectionSpeedMeter extends TimeAwareService {
             download.samples.push({ ts: this.now(), bytes })
     }
 
-    protected addServerInfo(download: Download, status: number, contentRange?: unknown, contentLength?: unknown): void {
+    protected addServerInfo(download: Download, status: number, contentRange?: string, contentLength?: string): void {
         download.status = status
 
-        const size = Number(status === 206 ? String(contentRange).split('/').at(-1) : contentLength)
+        const size = Number(status === 206 ? contentRange?.split('/').at(-1) : contentLength)
         if (size > 0)
             download.fileSize = size
     }
