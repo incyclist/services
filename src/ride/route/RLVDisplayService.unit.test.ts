@@ -1837,6 +1837,12 @@ describe('RLVDisplayService', () => {
       // Exactly one video should be visible, rest should be hidden
       expect(visibleVideos).toBe(1);
       expect(hiddenVideos).toBe(1);
+
+      // the speed of the connection is only measured for the active video
+      const active = props.videos?.find(v => !v.hidden);
+      expect(mockSpeedMeter.measure).toHaveBeenCalledTimes(1);
+      expect(mockSpeedMeter.measure).toHaveBeenCalledWith(active?.src);
+      Inject('ConnectionSpeedMeter', null);
     });
   });
 

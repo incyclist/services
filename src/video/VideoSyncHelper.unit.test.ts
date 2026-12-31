@@ -18,6 +18,25 @@ describe('VideoSyncHelper',()=>{
         test('unknown size', () => {
             expect(new VideoSyncHelper(route,0).setFileSize(0)).toBeUndefined()
         })
+
+        test('the speed of the connection is part of the "video delivery rate" log', () => {
+            jest.useFakeTimers()
+            try {
+                const helper = new VideoSyncHelper(route,0,{videoSource:'remote'})
+                const logEvent = jest.spyOn(helper as any,'logEvent').mockImplementation(()=>undefined)
+                helper.setFileSize(993*1e6)
+                helper.resume()
+
+                helper.onVideoWaiting(100,1,0,[])
+                jest.advanceTimersByTime(10000)
+                helper.onVideoWaiting(105,1,0,[])
+
+                expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({message:'video delivery rate', deliveryRate:0.5, connectionSpeed:4}))
+            }
+            finally {
+                jest.useRealTimers()
+            }
+        })
     })
 
     describe('getVideoTimeByPosition',()=>{
