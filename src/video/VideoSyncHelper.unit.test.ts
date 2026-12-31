@@ -7,6 +7,19 @@ import { RLVActivityStatus, RLVPlaybackStatus } from './types'
 
 describe('VideoSyncHelper',()=>{
 
+    describe('setFileSize',()=>{
+        const route = createFromJson(routeData as unknown as RouteApiDetail)
+
+        test('calculates the average bitrate', () => {
+            // the video is 993s long
+            expect(new VideoSyncHelper(route,0).setFileSize(993*1e6)).toBeCloseTo(8,1)
+        })
+
+        test('unknown size', () => {
+            expect(new VideoSyncHelper(route,0).setFileSize(0)).toBeUndefined()
+        })
+    })
+
     describe('getVideoTimeByPosition',()=>{
 
         const route = createFromJson(routeData as unknown as RouteApiDetail)

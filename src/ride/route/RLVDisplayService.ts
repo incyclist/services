@@ -10,7 +10,7 @@ import { Route } from "../../routes/base/model/route";
 import { useRouteVideoResolver } from "../../routes/sharing/client/resolver";
 import { RouteInfoText, RoutePoint } from "../../routes/base/types";
 import { distanceBetween } from "../../utils/geo";
-import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
+import { ConnectionSpeedMeter, VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
 import { VideoSourceType } from "../../video/types";
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSourceLostProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
@@ -81,6 +81,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
     protected slowConnectionNotice?: {ts:number}
     protected slowConnectionReported = false
+    protected speedMeter?: ConnectionSpeedMeter
 
     constructor() {
         super()
@@ -103,7 +104,7 @@ export class RLVDisplayService extends RouteDisplayService {
         delete this.slowConnectionNotice
         this.slowConnectionReported = false
 
-        this.addVideo(this.getRouteList().getRideRoute(), true).then( ()=>{
+        this.addVideo(this.getRouteList().getRideRoute(), true).then( ()=>this.measureConnectionSpeed() ).then( ()=>{
             this.videosInitialized = true
             this.emit('state-update')
         }).catch( err=>{ this.logError(err,'initView') })
@@ -192,6 +193,37 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
 
+
+    /**
+     * Logs how fast the connection to the server of a remote video is, and what the video needs.
+     * The player only gets the video afterwards (3s later at most), as it would share the connection
+     */
+    protected async measureConnectionSpeed():Promise<void> {
+        try {
+            const video = this.currentVideo
+            // the connection to a paired computer in the same network is not of interest
+            if (!video || video.linkId || this.getVideoSourceType(video)!=='remote')
+                return
+
+            const url = video.source as string
+            this.speedMeter = this.getConnectionSpeedMeter()
+            const {speed, fileSize, ...info} = await this.speedMeter.measure(url)
+            const bitrate = fileSize===undefined ? undefined : video.syncHelper.setFileSize(fileSize)
+
+            this.logEvent({message:'video connection speed', connectionSpeed:this.roundSpeed(speed), videoBitrate:this.roundSpeed(bitrate),
+                fileSize, ...info, host:new URL(url).hostname, routeId:video.route?.description?.id})
+        }
+        catch(err) {
+            this.logError(err,'measureConnectionSpeed')
+        }
+        finally {
+            delete this.speedMeter
+        }
+    }
+
+    protected roundSpeed(speed?:number):number|undefined {
+        return speed===undefined ? undefined : Math.round(speed*10)/10
+    }
 
     /**
      * Pauses video playback.
@@ -550,6 +582,7 @@ export class RLVDisplayService extends RouteDisplayService {
      */
     async stop() {
         try {
+            this.speedMeter?.stop()
             this.currentVideo?.syncHelper.stop()
             this.clearSourceLost()
             delete this.startTime
@@ -1121,6 +1154,12 @@ export class RLVDisplayService extends RouteDisplayService {
     @Injectable
     protected getBindings() {
         return getBindings()
+    }
+
+    /* istanbul ignore next */
+    @Injectable
+    protected getConnectionSpeedMeter():ConnectionSpeedMeter {
+        return new ConnectionSpeedMeter()
     }
 
     /* istanbul ignore next */

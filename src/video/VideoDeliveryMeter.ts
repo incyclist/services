@@ -41,7 +41,14 @@ export class VideoDeliveryMeter {
     private points: Point[] = []
     private resolution = 0
 
-    constructor(private readonly log: (event: Record<string, unknown>) => void) {}
+    /**
+     * @param log called with the events to be logged
+     * @param getBitrate average bitrate of the video in Mbit/s, undefined if it is not known
+     */
+    constructor(
+        private readonly log: (event: Record<string, unknown>) => void,
+        private readonly getBitrate?: () => number | undefined
+    ) {}
 
     /**
      * to be called with every position reported by the player
@@ -97,7 +104,10 @@ export class VideoDeliveryMeter {
         if (now - (this.tsLog ?? 0) < LOG_INTERVAL)
             return
 
-        this.log({ message: 'video delivery rate', deliveryRate: round(this.windowVideo / this.windowWall), measuredSeconds: Math.round(this.windowWall), requestedRate })
+        const delivered = this.windowVideo / this.windowWall
+        const bitrate = this.getBitrate?.()
+        const connectionSpeed = bitrate === undefined ? undefined : round(delivered * bitrate)
+        this.log({ message: 'video delivery rate', deliveryRate: round(delivered), connectionSpeed, measuredSeconds: Math.round(this.windowWall), requestedRate })
         this.tsLog = now
         this.windowVideo = this.windowWall = 0
     }

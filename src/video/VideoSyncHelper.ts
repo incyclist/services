@@ -115,6 +115,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected videoTimeAtResume?: number
     protected seekTarget?: number
     protected deliveryMeter?: VideoDeliveryMeter
+    protected videoBitrate?: number
     protected remoteRateLimit?: RemoteRateLimit
     protected buffers?: Array<{start:number,end:number}>
     protected failuresWithoutProgress = 0
@@ -260,6 +261,18 @@ export class VideoSyncHelper extends IncyclistService{
         this.tsStart = this.tsStart ??Date.now()
         
         this.bufferedTime = time
+    }
+
+    /**
+     * Sets the size of the video file, which allows to log the speed of the connection in Mbit/s
+     *
+     * @param bytes size of the complete file
+     * @returns the average bitrate of the video in Mbit/s, undefined if it can not be calculated
+     */
+    setFileSize(bytes:number):number|undefined {
+        const bitrate = bytes*8/this.getTotalTime()/1e6
+        this.videoBitrate = Number.isFinite(bitrate) && bitrate>0 ? bitrate : undefined
+        return this.videoBitrate
     }
 
     getRate():number {
@@ -1182,7 +1195,7 @@ export class VideoSyncHelper extends IncyclistService{
             delete this.lastRateSent;
             this.cpuTime = 0;
             this.id = generateUUID()
-            this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event) )
+            this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event), () => this.videoBitrate )
             this.remoteRateLimit = new RemoteRateLimit(this.deliveryMeter)
             this.freezeMonitor = new VideoFreezeMonitor(
                 (event) => this.logEvent(event),

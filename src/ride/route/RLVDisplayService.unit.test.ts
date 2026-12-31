@@ -12,6 +12,7 @@ jest.mock('../../video', () => ({
     this.stop = jest.fn();
     this.reset = jest.fn();
     this.setBufferedTime = jest.fn();
+    this.setFileSize = jest.fn().mockReturnValue(14.007);
     this.onVideoStalled = jest.fn();
     this.onVideoWaiting = jest.fn();
     this.onVideoPlaybackUpdate = jest.fn();
@@ -148,7 +149,14 @@ describe('RLVDisplayService', () => {
       id!==undefined ? mockRouteList.getRoute(id)?.clone() : mockRouteList.getSelected()?.clone()),
   };
 
+  const mockSpeedMeter = {
+    measure: jest.fn(),
+    stop: jest.fn(),
+  };
+
   const setupMocks = (routeToUse = mockRoute) => {
+    mockSpeedMeter.measure.mockResolvedValue({ speed: 23.44, bytes: 5000000, durationMs: 1700, status: 206, fileSize: 11000000000 });
+    Inject('ConnectionSpeedMeter', mockSpeedMeter);
     mockRouteList.getSelected = jest.fn().mockReturnValue(routeToUse);
     Inject('RouteList', mockRouteList);
     Inject('Localization', mockLocalization);
@@ -257,6 +265,57 @@ describe('RLVDisplayService', () => {
       const props = service.getDisplayProperties({ state: 'active' } as any);
       expect(props.route?.description?.id).toBe('test-route-123');
       expect(props.route?.description?.title).toBe('Test Route Title');
+    });
+  });
+
+  describe('connection speed', () => {
+    const start = async (description = {}) => {
+      setupMocks(createMockRoute({ description }));
+      const logEvent = jest.spyOn(service as any, 'logEvent');
+      service.init(mockRideService as any);
+      await waitForStateUpdate();
+      return logEvent.mock.calls.map(([event]) => event).filter((e: any) => e.message === 'video connection speed');
+    };
+
+    afterEach(() => {
+      Inject('ConnectionSpeedMeter', null);
+    });
+
+    test('logs the speed of the connection and the bitrate of a remote video', async () => {
+      const events = await start();
+
+      expect(mockSpeedMeter.measure).toHaveBeenCalledWith('https://example.com/video.mp4');
+      expect(events).toEqual([{
+        ts: expect.any(String), message: 'video connection speed', connectionSpeed: 23.4, videoBitrate: 14, fileSize: 11000000000,
+        bytes: 5000000, durationMs: 1700, status: 206, host: 'example.com', routeId: 'route1',
+      }]);
+    });
+
+    test('is not measured for a local video', async () => {
+      expect(await start({ videoUrl: 'video:///C:/video.mp4' })).toEqual([]);
+      expect(mockSpeedMeter.measure).not.toHaveBeenCalled();
+    });
+
+    test('the video is loaded, even if the measurement fails', async () => {
+      setupMocks(mockRoute);
+      mockSpeedMeter.measure.mockRejectedValue(new Error('failed'));
+      service.init(mockRideService as any);
+      await waitForStateUpdate();
+
+      expect(service.getDisplayProperties({ state: 'active' } as any).video?.src).toBe('https://example.com/video.mp4');
+    });
+
+    test('the player gets the video after the measurement, and a stop of the ride ends it', async () => {
+      setupMocks(mockRoute);
+      let finish: (result: unknown) => void = jest.fn();
+      mockSpeedMeter.measure.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      service.init(mockRideService as any);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(service.getDisplayProperties({ state: 'active' } as any).video).toBeUndefined();
+
+      await service.stop();
+      expect(mockSpeedMeter.stop).toHaveBeenCalled();
+      finish({ bytes: 0 });
     });
   });
 
