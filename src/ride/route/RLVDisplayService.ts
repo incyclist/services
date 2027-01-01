@@ -203,12 +203,16 @@ export class RLVDisplayService extends RouteDisplayService {
     protected async measureConnectionSpeed():Promise<void> {
         try {
             const video = this.currentVideo
-            if (!video || !this.isConnectionRelevant(video))
+            if (this.isStopped || !video || !this.isConnectionRelevant(video))
                 return
 
             const url = video.source as string
             this.speedMeter = this.getConnectionSpeedMeter()
             const {speed, fileSize, ...info} = await this.speedMeter.measure(url)
+            // an aborted measurement says nothing about the connection
+            if (this.isStopped)
+                return
+
             const bitrate = this.setFileSize(video, fileSize)
 
             this.logEvent({message:'video connection speed', connectionSpeed:this.roundSpeed(speed), videoBitrate:this.roundSpeed(bitrate),
@@ -371,8 +375,9 @@ export class RLVDisplayService extends RouteDisplayService {
                     onPlaybackError: (error:MediaError) => { this.onVideoPlaybackError(error,video) },
                     onPlaybackUpdate: (time:number, rate:number,e) => { this.onVideoPlayBackUpdate(time, rate,e,video) },
                     onWaiting: (time:number, rate:number, bufferedTime:number, buffers:Array<{start:number,end:number}>) => {
-                        // a hidden video is only preloaded, nobody waits for it
-                        if (video.isCurrent)
+                        // a hidden video is only preloaded, nobody waits for it. In a local video, a single event
+                        // right after the switch would slow it down far below normal speed
+                        if (video.isCurrent && this.getVideoSourceType(video)==='remote')
                             this.onVideoWaiting(time, rate, bufferedTime, buffers, video)
                     },
                     onEnded: () => { this.onVideoEnded(video) }                    

@@ -19,6 +19,12 @@ describe('VideoSyncHelper',()=>{
             expect(new VideoSyncHelper(route,0).setFileSize(0)).toBeUndefined()
         })
 
+        test('route without video mappings', () => {
+            const helper:any = new VideoSyncHelper(route,0)
+            delete helper.mapping
+            expect(helper.setFileSize(993*1e6)).toBeUndefined()
+        })
+
         test('the speed of the connection is part of the "video delivery rate" log', () => {
             jest.useFakeTimers()
             try {

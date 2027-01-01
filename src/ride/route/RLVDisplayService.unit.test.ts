@@ -315,9 +315,20 @@ describe('RLVDisplayService', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(service.getDisplayProperties({ state: 'active' } as any).video).toBeUndefined();
 
+      const logEvent = jest.spyOn(service as any, 'logEvent');
       await service.stop();
       expect(mockSpeedMeter.stop).toHaveBeenCalled();
-      finish({ bytes: 0 });
+      finish({ speed: 3, bytes: 100000 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(logEvent).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'video connection speed' }));
+    });
+
+    test('is not measured if the ride is stopped before', async () => {
+      setupMocks(mockRoute);
+      service.init(mockRideService as any);
+      await service.stop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(mockSpeedMeter.measure).not.toHaveBeenCalled();
     });
   });
 
@@ -1946,6 +1957,13 @@ describe('RLVDisplayService', () => {
         second.onWaiting(5, 1, 0, []);
         expect(syncHelper(0).onVideoWaiting).toHaveBeenCalledTimes(1);
         expect(syncHelper(1).onVideoWaiting).toHaveBeenCalledWith(5, 1, 0, []);
+      });
+
+      test('a local video is not slowed down by a player that waits for data', async () => {
+        const [first] = await start();
+        (service as any).videos[0].source = 'video:///C:/video.mp4';
+        first.onWaiting(10, 1.2, 0, []);
+        expect(syncHelper(0).onVideoWaiting).not.toHaveBeenCalled();
       });
 
       test('the size of the next video is requested once it becomes active, its speed is not measured', async () => {

@@ -270,7 +270,7 @@ export class VideoSyncHelper extends IncyclistService{
      * @returns the average bitrate of the video in Mbit/s, undefined if it can not be calculated
      */
     setFileSize(bytes:number):number|undefined {
-        const bitrate = bytes*8/this.getTotalTime()/1e6
+        const bitrate = bytes*8/this.mapping?.at(-1)?.time/1e6
         this.videoBitrate = Number.isFinite(bitrate) && bitrate>0 ? bitrate : undefined
         return this.videoBitrate
     }
