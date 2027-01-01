@@ -318,6 +318,7 @@ export class ActiveRidesService extends IncyclistService {
 
         const observer = this.getActivityRide().getObserver()
         observer.once('completed',this.stop.bind(this))
+        observer.once('saved',this.stop.bind(this))
         observer.on('data', this.onActivityUpdated.bind(this))
         observer.on('paused',this.onActivityPaused.bind(this))
         observer.on('resumed',this.onActivityResumed.bind(this))
@@ -328,6 +329,10 @@ export class ActiveRidesService extends IncyclistService {
 
 
     protected async initList() {
+        // the ride has been stopped already: a reconnect must not add the rider again
+        if (!this.session)
+            return
+
         try {
             this.addCurrentActivity()
 

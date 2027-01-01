@@ -52,6 +52,9 @@ export class UserInterfaceServcie extends IncyclistService {
     // second session/start message, and re-increments launch stats. Reset by onAppExit(),
     // alongside isTerminated/isTerminating, so a real relaunch after exit still works.
     protected isLaunched: boolean = false
+    // Set while a launch is running: isLaunched only becomes true at its end, so it cannot stop a
+    // second call that arrives in the meantime.
+    protected launchPromise: Promise<void> | undefined
 
 
     constructor() {
@@ -81,6 +84,21 @@ export class UserInterfaceServcie extends IncyclistService {
             return
         }
 
+        if (this.launchPromise !== undefined) {
+            this.logEvent({message:'onAppLaunch skipped', reason:'launch-in-progress'})
+            return this.launchPromise
+        }
+
+        this.launchPromise = this.launch(platform, version, appFeatures)
+        try {
+            await this.launchPromise
+        }
+        finally {
+            this.launchPromise = undefined
+        }
+    }
+
+    protected async launch(platform:IncyclistPlatform, version:string, appFeatures?:AppFeatures):Promise<void> {
         this.isTerminated = false;
         this.isTerminating = false;
 

@@ -48,11 +48,12 @@ export class WorldController {
     protected waitingMs = 0
     protected startDistance: number
     protected lastDistance: number
-    protected acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
-    protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
+    protected acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0, frames: 0 }
+    protected total = { n: 0, fps: 0, p95Max: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0, frames: 0 }
     protected gpuClass: GpuClass | undefined
     protected gpu: string | undefined
-    protected lastDraw: { drawCalls?: number, triangles?: number } = {}
+    protected lastDraw: { drawCalls?: number, triangles?: number, pixelRatio?: number, fpsLimit?: number, canvas?: string, antialias?: boolean } = {}
+    protected stepDowns = 0
     protected tsLastStatsLog: number
 
     constructor(protected props: WorldControllerProps) {
@@ -218,7 +219,7 @@ export class WorldController {
             this.log('world ride finished', {
                 tier: this.chosenTier, durationMs: this.now() - this.tsStart,
                 distanceM: Math.round(Math.max(0, this.lastDistance - this.startDistance)),
-                worldBytesLoaded: this.bytesLoaded, waitingCount: this.waitingCount, waitingMs: this.waitingMs, stepDowns: 0,
+                worldBytesLoaded: this.bytesLoaded, waitingCount: this.waitingCount, waitingMs: this.waitingMs, stepDowns: this.stepDowns, frames: this.total.frames,
                 fpsAvg: n ? Math.round(this.total.fps / n) : undefined, frameP95Ms: n ? this.total.p95Max : undefined,
                 memMB: n ? Math.round(this.total.mem / n) : undefined,
                 hitches: this.total.hitches, stalls: this.total.stalls, worstFrameMs: this.total.worst, hitchesWithChunk: this.total.withChunk,
@@ -384,25 +385,27 @@ export class WorldController {
         this.log('world waiting', { routeDistance: Math.round(routeDistance), waitingMs })
     }
 
-    protected onStats(s: { fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number, pixelRatio?: number }) {
+    protected onStats(s: Extract<WorldEvent, { type: 'stats' }>) {
         for (const a of [this.acc, this.total]) {
             a.n++; a.fps += s.fpsAvg; a.mem += s.memMB
             a.hitches += s.hitches ?? 0; a.stalls += s.stalls ?? 0; a.withChunk += s.hitchesWithChunk ?? 0
             a.worst = Math.max(a.worst, s.worstFrameMs ?? 0)
+            a.frames += s.frames ?? 0
         }
-        this.lastDraw = { drawCalls: s.drawCalls, triangles: s.triangles }
+        this.stepDowns = s.stepDowns ?? this.stepDowns
+        this.lastDraw = { drawCalls: s.drawCalls, triangles: s.triangles, pixelRatio: s.pixelRatio, fpsLimit: s.fpsLimit, canvas: s.canvas, antialias: s.antialias }
         this.acc.p95 = Math.max(this.acc.p95, s.frameP95Ms)
         this.total.p95Max = Math.max(this.total.p95Max, s.frameP95Ms)
 
         if (this.now() - this.tsLastStatsLog >= STATS_LOG_INTERVAL) {
             this.tsLastStatsLog = this.now()
-            const { n, fps, p95, mem, hitches, stalls, worst, withChunk } = this.acc
+            const { n, fps, p95, mem, hitches, stalls, worst, withChunk, frames } = this.acc
             this.log('world stats', {
                 tier: this.chosenTier, gpuRenderer: this.gpu, fpsAvg: Math.round(fps / n), frameP95Ms: p95, memMB: Math.round(mem / n),
-                hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk,
+                frames, hitches, stalls, worstFrameMs: worst, hitchesWithChunk: withChunk, stepDowns: this.stepDowns,
                 ...this.lastDraw
             })
-            this.acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0 }
+            this.acc = { n: 0, fps: 0, p95: 0, mem: 0, hitches: 0, stalls: 0, worst: 0, withChunk: 0, frames: 0 }
         }
     }
 

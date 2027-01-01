@@ -6,6 +6,7 @@ import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
 import { RemoteRateLimit } from './RemoteRateLimit';
+import { LocalRateLimit } from './LocalRateLimit';
 import { isWindowHidden } from '../utils/platform';
 import { v4 as generateUUID } from 'uuid';
 
@@ -115,7 +116,9 @@ export class VideoSyncHelper extends IncyclistService{
     protected videoTimeAtResume?: number
     protected seekTarget?: number
     protected deliveryMeter?: VideoDeliveryMeter
+    protected videoBitrate?: number
     protected remoteRateLimit?: RemoteRateLimit
+    protected localRateLimit?: LocalRateLimit
     protected buffers?: Array<{start:number,end:number}>
     protected failuresWithoutProgress = 0
     protected seekConfirmed?: boolean
@@ -262,6 +265,18 @@ export class VideoSyncHelper extends IncyclistService{
         this.bufferedTime = time
     }
 
+    /**
+     * Sets the size of the video file, which allows to log the speed of the connection in Mbit/s
+     *
+     * @param bytes size of the complete file
+     * @returns the average bitrate of the video in Mbit/s, undefined if it can not be calculated
+     */
+    setFileSize(bytes:number):number|undefined {
+        const bitrate = bytes*8/this.mapping?.at(-1)?.time/1e6
+        this.videoBitrate = Number.isFinite(bitrate) && bitrate>0 ? bitrate : undefined
+        return this.videoBitrate
+    }
+
     getRate():number {
         if (this.isPaused || this.isStopped)
             return 0
@@ -385,6 +400,8 @@ export class VideoSyncHelper extends IncyclistService{
             this.rlvStatus.rate = rate
             this.trackProgress(time)
             this.learnSuccessRate()
+            if (rate>0 && time>prevTime)
+                this.localRateLimit?.onPlaying()
             this.freezeMonitor.onProgress(time)
             if (this.rlvStatus.tsProgress===undefined || time>prevTime)
                 this.rlvStatus.tsProgress = Date.now()
@@ -899,6 +916,7 @@ export class VideoSyncHelper extends IncyclistService{
             return Math.max(0, Math.min(requested, this.maxRate))
         }
 
+        requested = Math.min(requested, this.localRateLimit?.get() ?? MAX_PLAYBACK_RATE)
         if (this.tsLastIssue===undefined) {
             return Math.max(0, Math.min(requested, this.maxRate))
         }
@@ -1182,8 +1200,9 @@ export class VideoSyncHelper extends IncyclistService{
             delete this.lastRateSent;
             this.cpuTime = 0;
             this.id = generateUUID()
-            this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event) )
+            this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event), () => this.videoBitrate )
             this.remoteRateLimit = new RemoteRateLimit(this.deliveryMeter)
+            this.localRateLimit = this.videoSource==='local' ? new LocalRateLimit( (event) => this.logEvent(event) ) : undefined
             this.freezeMonitor = new VideoFreezeMonitor(
                 (event) => this.logEvent(event),
                 () => this.getFreezeMonitorState()
@@ -1381,7 +1400,18 @@ export class VideoSyncHelper extends IncyclistService{
                 this.remoteRateLimit?.onStalled()
             else
                 this.limitRateToAchieved()
+
+            if (this.isStalledByRate())
+                this.localRateLimit?.onStalled(this.rlvStatus.rate)
         }
+    }
+
+    /**
+     * A seek or a start after a pause can take long at any rate, and the timers of a hidden window are slowed down:
+     * these stalls do not tell anything about the rate the computer is able to play
+     */
+    protected isStalledByRate():boolean {
+        return this.rlvStatus.timeRequested===undefined && this.videoTimeAtResume===undefined && !isWindowHidden()
     }
 
     /**

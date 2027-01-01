@@ -62,13 +62,21 @@ function getZone(power?: number, ftp?: number): number | undefined {
     return 7
 }
 
-/** @return string a human readable duration, e.g. "30s", "10min", "1h" */
+/** @return string a human readable duration, e.g. "30s", "10min", "1h", or "9:20" if it isn't a full number of minutes */
 export function getStepDuration(step: StepDefinition): string {
-    if (step.duration <= 60)
-        return `${step.duration}s`
-    if (step.duration <= 3600)
-        return `${step.duration / 60}min`
-    return `${step.duration / 3600}h`
+    const duration = Math.round(step.duration)
+    if (duration <= 60)
+        return `${duration}s`
+    if (duration % 3600 === 0)
+        return `${duration / 3600}h`
+    if (duration < 3600 && duration % 60 === 0)
+        return `${duration / 60}min`
+
+    const pad = (value: number) => value.toString().padStart(2, '0')
+    const h = Math.floor(duration / 3600)
+    const min = Math.floor(duration / 60) % 60
+    const sec = pad(duration % 60)
+    return h > 0 ? `${h}:${pad(min)}:${sec}` : `${min}:${sec}`
 }
 
 /**

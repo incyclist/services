@@ -1589,14 +1589,16 @@ describe('ActivityRideService',()=>{
             save.mockResolvedValue('storage-full')
             const onError = jest.fn()
 
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:false, isSaved:false, canContinue:true})
             const observer = service.save()
             observer.on('save.error', onError)
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:true, isSaved:false, canContinue:false})
             expect(await observer.wait()).toBe(false)
 
             expect(onError).toHaveBeenCalledWith('storage-full')
             const failed = service.getActivitySummaryDisplayProperties()
             expect(failed.saveError).toBe('storage-full')
-            expect(failed.showSave).toBe(true)
+            expect(failed).toMatchObject({showSave:true, isSaving:false, isSaved:false})
 
             await new Promise(resolve => setTimeout(resolve, 20))
             save.mockResolvedValue('saved')
@@ -1604,7 +1606,236 @@ describe('ActivityRideService',()=>{
 
             const saved = service.getActivitySummaryDisplayProperties()
             expect(saved.saveError).toBeUndefined()
-            expect(saved.showSave).toBe(false)
+            expect(saved).toMatchObject({showSave:false, isSaving:false, isSaved:true})
+        })
+    })
+
+    describe('a saved ride ends',()=>{
+        let service:ActivityRideService
+        let save: jest.Mock
+        let onSaved: jest.Mock
+        let onResumed: jest.Mock
+
+        const pedal = ()=> (service as any).onDeviceData({power:150, speed:30, cadence:90})
+
+        beforeEach( ()=>{
+            service = new ActivityRideService()
+            save = jest.fn().mockResolvedValue('saved')
+            onSaved = jest.fn()
+            onResumed = jest.fn()
+            const s = service as any
+            s.getRepo = jest.fn(()=>({ save }))
+            s._convertAndUpload = jest.fn().mockResolvedValue(true)
+            s.updateActivityTime = jest.fn()
+            s.logEvent = jest.fn()
+            s.observer = new Observer()
+            s.observer.on('saved', onSaved)
+            s.observer.on('resumed', onResumed)
+            s.activity = { ...(troll as unknown as ActivityDetails), logs: [] }
+            s.current = { isAutoResume: true, deviceData: {} }
+            s.state = 'paused'
+            s.isSaveDone = false
+            s.isSaving = false
+        })
+
+        afterEach( ()=>{
+            (service as any).state = 'idle'
+            resetSingleton(service)
+            jest.restoreAllMocks()
+        })
+
+        test('pedalling resumes a ride that was not saved',()=>{
+            pedal()
+            expect(onResumed).toHaveBeenCalledTimes(1)
+        })
+
+        test('after saving: reported as saved, neither pedalling nor the user can resume it',async ()=>{
+            await service.save().wait()
+
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.canContinue()).toBe(false)
+
+            pedal()
+            service.resume('user')
+            service.resume('system')
+            expect(onResumed).not.toHaveBeenCalled()
+            expect((service as any).state).toBe('paused')
+        })
+
+        test('pedalling does not resume the ride while it is being saved',async ()=>{
+            const observer = service.save()
+            pedal()
+            expect(onResumed).not.toHaveBeenCalled()
+            await observer.wait()
+        })
+
+        test('a failed upload does not matter: the ride is saved',async ()=>{
+            (service as any)._convertAndUpload.mockResolvedValue(false)
+            await service.save().wait()
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.canContinue()).toBe(false)
+        })
+
+        test('a failed save: the ride goes on',async ()=>{
+            save.mockResolvedValue('storage-full')
+            await service.save().wait()
+
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(service.canContinue()).toBe(true)
+            pedal()
+            expect(onResumed).toHaveBeenCalledTimes(1)
+        })
+
+        test('leaves the group ride as soon as the ride is stored, without waiting for the upload',async ()=>{
+            let finish: (success:boolean)=>void
+            ;(service as any)._convertAndUpload.mockReturnValue(new Promise<boolean>(resolve => {finish = resolve}))
+
+            const observer = service.save()
+            await new Promise(resolve => setTimeout(resolve, 20))
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.getSaveState()).toBe('saving')
+
+            finish(true)
+            await observer.wait()
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.getSaveState()).toBe('saved')
+        })
+
+        test('pedalling does not start a ride that is being saved',async ()=>{
+            const s = service as any
+            s.state = 'ininitalized'
+            s.start = jest.fn()
+            const observer = service.save()
+            pedal()
+            expect(s.start).not.toHaveBeenCalled()
+            await observer.wait()
+        })
+
+        describe('slow upload',()=>{
+            let finish: ()=>void
+            let get: jest.Mock
+
+            beforeEach( ()=>{
+                jest.useFakeTimers()
+                get = jest.fn().mockReturnValue({})
+                const s = service as any
+                s.getRepo = jest.fn(()=>({ save, get }))
+                s.getActivityUploadFactory = jest.fn(()=>({ upload: jest.fn((activity:ActivityDetails)=> new Promise<void>( resolve => {
+                    finish = ()=>{
+                        activity.links = {strava:{activity_id:'1',url:'x'}} as unknown as ActivityDetails['links']
+                        resolve()
+                    }
+                }))}))
+            })
+
+            afterEach( ()=>{
+                jest.useRealTimers()
+            })
+
+            test('a fast upload is waited for and not stored again',async ()=>{
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(9000)
+                finish()
+                expect(await result).toBe(true)
+                expect(save).not.toHaveBeenCalled()
+                expect(jest.getTimerCount()).toBe(0)
+            })
+
+            test('after 10s it is not waited for anymore, its links are stored once it has finished',async ()=>{
+                const activity = (service as any).activity
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(10000)
+                expect(await result).toBe(false)
+
+                // the rider has started the next ride
+                ;(service as any).activity = { id:'next', logs:[] }
+                finish()
+                await jest.advanceTimersByTimeAsync(0)
+                expect(save).toHaveBeenCalledTimes(1)
+                expect(save.mock.calls[0][0].details).toBe(activity)
+                expect(save.mock.calls[0][0].details.links.strava.activity_id).toBe('1')
+            })
+
+            test('a ride that was deleted in the meantime is not stored again',async ()=>{
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(10000)
+                await result
+                get.mockReturnValue(undefined)
+                finish()
+                await jest.advanceTimersByTimeAsync(0)
+                expect(save).not.toHaveBeenCalled()
+            })
+        })
+
+        test('save state: unsaved, saving, saved',async ()=>{
+            expect(service.getSaveState()).toBe('unsaved')
+            const observer = service.save()
+            expect(service.getSaveState()).toBe('saving')
+            await observer.wait()
+            expect(service.getSaveState()).toBe('saved')
+        })
+
+        test('the running save is only available while the activity is being saved',async ()=>{
+            expect(service.getSaveObserver()).toBeUndefined()
+            const observer = service.save()
+            expect(service.getSaveObserver()).toBe(observer)
+            await observer.wait()
+            expect(service.getSaveObserver()).toBeUndefined()
+        })
+
+        test('ride deleted during the conversion: no upload, the next ride can be saved',async ()=>{
+            const s = service as any
+            const ride = s.activity
+            delete s._convertAndUpload     // use the real method
+            s.convert = jest.fn(async ()=>{ delete s.activity; return true })
+            s.upload = jest.fn().mockResolvedValue(true)
+            const first = service.save()
+            expect(await first.wait()).toBe(false)
+            expect(s.upload).not.toHaveBeenCalled()
+
+            s.activity = ride
+            s.convert = jest.fn().mockResolvedValue(true)
+            const second = service.save()
+            expect(second).not.toBe(first)
+            expect(await second.wait()).toBe(true)
+            expect(s.upload).toHaveBeenCalledTimes(1)
+        })
+
+        test('a save that failed unexpectedly can be repeated',async ()=>{
+            const s = service as any
+            s._convertAndUpload = jest.fn().mockRejectedValueOnce(new Error('XXX')).mockResolvedValue(true)
+            const first = service.save()
+            expect(await first.wait()).toBe(false)
+            expect(service.save()).not.toBe(first)
+        })
+
+        test('the next ride starts unsaved, already before the rider pedals',async ()=>{
+            await service.save().wait()
+            await service.stop()
+            expect(service.canContinue()).toBe(true)
+
+            const s = service as any
+            s.createActivity = jest.fn().mockReturnValue({logs:[]})
+            s.getDeviceRide = jest.fn().mockReturnValue({on:jest.fn(), off:jest.fn()})
+            service.init()
+
+            expect(s.state).toBe('ininitalized')
+            expect(service.getSaveState()).toBe('unsaved')
+            expect(service.canContinue()).toBe(true)
+        })
+
+        test('a save that ends after the next ride was started does not end the next ride',async ()=>{
+            const s = service as any
+            const onNextSaved = jest.fn()
+            const observer = service.save()
+            s.activity = { ...(troll as unknown as ActivityDetails), logs: [] }
+            s.observer = new Observer()
+            s.observer.on('saved', onNextSaved)
+            await observer.wait()
+
+            expect(onNextSaved).not.toHaveBeenCalled()
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(service.canContinue()).toBe(true)
         })
     })
 

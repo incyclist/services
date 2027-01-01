@@ -426,6 +426,35 @@ describe('UserInterfaceServcie - onAppLaunch idempotency', () => {
         expect((service as any).logEvent).toHaveBeenCalledWith({ message: 'onAppLaunch skipped', reason: 'already-launched' })
     })
 
+    test('a second call during a running launch waits for it instead of launching again', async () => {
+        let finishSettings: () => void = () => {}
+        ;(service as any).initUserSettings = jest.fn(() => new Promise<void>(resolve => { finishSettings = resolve }))
+
+        const first = service.onAppLaunch('mobile', '1.0.0')
+        let secondDone = false
+        const second = service.onAppLaunch('mobile', '1.0.0').then(() => { secondDone = true })
+
+        await new Promise(resolve => setImmediate(resolve))
+        expect(secondDone).toBe(false)
+
+        finishSettings()
+        await Promise.all([first, second])
+
+        expect((service as any).createUserStats).toHaveBeenCalledTimes(1)
+        expect((service as any).onSessionStart).toHaveBeenCalledTimes(1)
+        expect((service as any).logEvent).toHaveBeenCalledWith({ message: 'onAppLaunch skipped', reason: 'launch-in-progress' })
+    })
+
+    test('a failed launch can be repeated', async () => {
+        ;(service as any).initUserSettings = jest.fn().mockRejectedValueOnce(new Error('failed')).mockResolvedValue(undefined)
+
+        await service.onAppLaunch('mobile', '1.0.0')
+        expect((service as any).createUserStats).not.toHaveBeenCalled()
+
+        await service.onAppLaunch('mobile', '1.0.0')
+        expect((service as any).createUserStats).toHaveBeenCalledTimes(1)
+    })
+
     test('the clock is started once at launch, after the logging was initialized', async () => {
         const order:string[] = []
         ;(service as any).initLogging = jest.fn(()=>order.push('logging'))
