@@ -6,6 +6,7 @@ import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
 import { RemoteRateLimit } from './RemoteRateLimit';
+import { LocalRateLimit } from './LocalRateLimit';
 import { isWindowHidden } from '../utils/platform';
 import { v4 as generateUUID } from 'uuid';
 
@@ -116,6 +117,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected seekTarget?: number
     protected deliveryMeter?: VideoDeliveryMeter
     protected remoteRateLimit?: RemoteRateLimit
+    protected localRateLimit?: LocalRateLimit
     protected buffers?: Array<{start:number,end:number}>
     protected failuresWithoutProgress = 0
     protected seekConfirmed?: boolean
@@ -385,6 +387,8 @@ export class VideoSyncHelper extends IncyclistService{
             this.rlvStatus.rate = rate
             this.trackProgress(time)
             this.learnSuccessRate()
+            if (rate>0 && time>prevTime)
+                this.localRateLimit?.onPlaying()
             this.freezeMonitor.onProgress(time)
             if (this.rlvStatus.tsProgress===undefined || time>prevTime)
                 this.rlvStatus.tsProgress = Date.now()
@@ -899,6 +903,7 @@ export class VideoSyncHelper extends IncyclistService{
             return Math.max(0, Math.min(requested, this.maxRate))
         }
 
+        requested = Math.min(requested, this.localRateLimit?.get() ?? MAX_PLAYBACK_RATE)
         if (this.tsLastIssue===undefined) {
             return Math.max(0, Math.min(requested, this.maxRate))
         }
@@ -1184,6 +1189,7 @@ export class VideoSyncHelper extends IncyclistService{
             this.id = generateUUID()
             this.deliveryMeter = new VideoDeliveryMeter( (event) => this.logEvent(event) )
             this.remoteRateLimit = new RemoteRateLimit(this.deliveryMeter)
+            this.localRateLimit = this.videoSource==='local' ? new LocalRateLimit( (event) => this.logEvent(event) ) : undefined
             this.freezeMonitor = new VideoFreezeMonitor(
                 (event) => this.logEvent(event),
                 () => this.getFreezeMonitorState()
@@ -1381,6 +1387,10 @@ export class VideoSyncHelper extends IncyclistService{
                 this.remoteRateLimit?.onStalled()
             else
                 this.limitRateToAchieved()
+
+            // the timers of a hidden window are slowed down: it does not tell anything about the computer
+            if (!isWindowHidden())
+                this.localRateLimit?.onStalled(this.rlvStatus.rate)
         }
     }
 
