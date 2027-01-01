@@ -25,6 +25,35 @@ describe('VideoSyncHelper',()=>{
             expect(helper.setFileSize(993*1e6)).toBeUndefined()
         })
 
+        describe('speed of the connection at the start', () => {
+            const fill = (source:string, size?:number) => {
+                const helper = new VideoSyncHelper(route,0,{videoSource:source} as any)
+                const logEvent = jest.spyOn(helper as any,'logEvent').mockImplementation(()=>undefined)
+                if (size)
+                    helper.setFileSize(size)
+                for (let i=0;i<=5;i++) {
+                    helper.onInitialLoad(0, {bufferedTime:1+i*5, networkState:i===5 ? 1 : 2})
+                    jest.advanceTimersByTime(1000)
+                }
+                return logEvent.mock.calls.map( ([event]) => event )
+            }
+            beforeEach(()=>{ jest.useFakeTimers() })
+            afterEach(()=>{ jest.useRealTimers() })
+
+            test('is logged before the rider starts', () => {
+                expect(fill('remote', 993*1e6)).toEqual([expect.objectContaining(
+                    {message:'video delivery rate', phase:'start', deliveryRate:5, connectionSpeed:40, videoBitrate:8, bufferedAhead:26})])
+            })
+
+            test('has no connectionSpeed, if the size of the video is not known', () => {
+                expect(fill('remote')).toEqual([expect.objectContaining({deliveryRate:5, connectionSpeed:undefined})])
+            })
+
+            test('is not logged for a local video', () => {
+                expect(fill('local', 993*1e6)).toEqual([])
+            })
+        })
+
         test('the speed of the connection is part of the "video delivery rate" log', () => {
             jest.useFakeTimers()
             try {

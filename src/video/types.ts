@@ -73,19 +73,6 @@ export type ConversionInfo = {
 }
 export type VideoSourceType = 'local' | 'remote' | 'converted'
 
-export type ConnectionMeasurement = {
-    /** Mbit/s, undefined if it could not be measured */
-    speed?: number
-    /** what was downloaded to measure it */
-    bytes: number
-    durationMs?: number
-    /** HTTP status: 200 instead of 206 means, that the server ignored which part of the file was requested */
-    status?: number
-    /** size of the complete file in bytes */
-    fileSize?: number
-    error?: string
-}
-
 export type FreezeMonitorState = {
     /** playback is not paused or stopped, a rate >= 0.1 was requested and no seek is pending */
     expectedPlaying: boolean
