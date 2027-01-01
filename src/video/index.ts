@@ -1,6 +1,7 @@
 export * from './types'
 export * from './VideoSyncHelper'
 export * from './VideoConversion'
+export * from './ConnectionSpeedMeter'
 export * from './Mp4BoxParser'
 export * from './resolvePlaybackUrl'
 export * from './audio'

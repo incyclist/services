@@ -10,7 +10,7 @@ import { Route } from "../../routes/base/model/route";
 import { useRouteVideoResolver } from "../../routes/sharing/client/resolver";
 import { RouteInfoText, RoutePoint } from "../../routes/base/types";
 import { distanceBetween } from "../../utils/geo";
-import { VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
+import { ConnectionSpeedMeter, VideoConversion, VideoSyncHelper, isAudibleRate, resolvePlaybackUrl } from "../../video";
 import { VideoSourceType } from "../../video/types";
 import { CurrentPosition, CurrentRideDisplayProps, InfotextDisplayProps, OverlayDisplayProps, RLVDisplayProps, StartContentInfo, VideoDisplayProps, VideoSourceLostProps, VideoSegmentProps } from "../base";
 import { RouteDisplayService } from "./RouteDisplayService";
@@ -33,6 +33,8 @@ type VideoState = {
     loaded?: boolean
     route?: Route
     syncHelper?: VideoSyncHelper
+    /** bytes, only known for remote videos that are or were active */
+    fileSize?: number
     isCurrent: boolean
     isInitial: boolean
     buffering?:string
@@ -81,6 +83,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
     protected slowConnectionNotice?: {ts:number}
     protected slowConnectionReported = false
+    protected speedMeter?: ConnectionSpeedMeter
 
     constructor() {
         super()
@@ -103,7 +106,7 @@ export class RLVDisplayService extends RouteDisplayService {
         delete this.slowConnectionNotice
         this.slowConnectionReported = false
 
-        this.addVideo(this.getRouteList().getRideRoute(), true).then( ()=>{
+        this.addVideo(this.getRouteList().getRideRoute(), true).then( ()=>this.measureConnectionSpeed() ).then( ()=>{
             this.videosInitialized = true
             this.emit('state-update')
         }).catch( err=>{ this.logError(err,'initView') })
@@ -192,6 +195,65 @@ export class RLVDisplayService extends RouteDisplayService {
     }
 
 
+
+    /**
+     * Logs how fast the connection to the server of a remote video is, and what the video needs.
+     * The player only gets the video afterwards (3s later at most), as it would share the connection
+     */
+    protected async measureConnectionSpeed():Promise<void> {
+        try {
+            const video = this.currentVideo
+            if (this.isStopped || !video || !this.isConnectionRelevant(video))
+                return
+
+            const url = video.source as string
+            this.speedMeter = this.getConnectionSpeedMeter()
+            const {speed, fileSize, ...info} = await this.speedMeter.measure(url)
+            // an aborted measurement says nothing about the connection
+            if (this.isStopped)
+                return
+
+            const bitrate = this.setFileSize(video, fileSize)
+
+            this.logEvent({message:'video connection speed', connectionSpeed:this.roundSpeed(speed), videoBitrate:this.roundSpeed(bitrate),
+                fileSize, ...info, host:new URL(url).hostname, routeId:video.route?.description?.id})
+        }
+        catch(err) {
+            this.logError(err,'measureConnectionSpeed')
+        }
+        finally {
+            delete this.speedMeter
+        }
+    }
+
+    /** the connection to a paired computer in the same network is not of interest */
+    protected isConnectionRelevant(video:VideoState):boolean {
+        return !video.linkId && this.getVideoSourceType(video)==='remote'
+    }
+
+    protected setFileSize(video:VideoState, fileSize?:number):number|undefined {
+        video.fileSize = fileSize
+        return fileSize===undefined ? undefined : video.syncHelper.setFileSize(fileSize)
+    }
+
+    /**
+     * A following video is not measured, as it already plays when it becomes active. Its size is sufficient to
+     * log the speed of the connection, whenever the player had to wait for data
+     */
+    protected async requestFileSize(video:VideoState):Promise<void> {
+        try {
+            if (video.fileSize!==undefined || !this.isConnectionRelevant(video))
+                return
+            this.setFileSize(video, await this.getConnectionSpeedMeter().getFileSize(video.source as string))
+        }
+        catch(err) {
+            this.logError(err,'requestFileSize')
+        }
+    }
+
+    protected roundSpeed(speed?:number):number|undefined {
+        return speed===undefined ? undefined : Math.round(speed*10)/10
+    }
 
     /**
      * Pauses video playback.
@@ -312,6 +374,12 @@ export class RLVDisplayService extends RouteDisplayService {
                     onLoadError: (error:MediaError) => { this.onVideoLoadError(error,video)},
                     onPlaybackError: (error:MediaError) => { this.onVideoPlaybackError(error,video) },
                     onPlaybackUpdate: (time:number, rate:number,e) => { this.onVideoPlayBackUpdate(time, rate,e,video) },
+                    onWaiting: (time:number, rate:number, bufferedTime:number, buffers:Array<{start:number,end:number}>) => {
+                        // a hidden video is only preloaded, nobody waits for it. In a local video, a single event
+                        // right after the switch would slow it down far below normal speed
+                        if (video.isCurrent && this.getVideoSourceType(video)==='remote')
+                            this.onVideoWaiting(time, rate, bufferedTime, buffers, video)
+                    },
                     onEnded: () => { this.onVideoEnded(video) }                    
                 }
             })
@@ -404,6 +472,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
         // switch to next video
         this.currentVideo = next
+        this.requestFileSize(next).catch( err=>{ this.logError(err,'onNextVideo') })
 
         // stop/reset old video
         old.syncHelper.stop()
@@ -550,6 +619,7 @@ export class RLVDisplayService extends RouteDisplayService {
      */
     async stop() {
         try {
+            this.speedMeter?.stop()
             this.currentVideo?.syncHelper.stop()
             this.clearSourceLost()
             delete this.startTime
@@ -1121,6 +1191,12 @@ export class RLVDisplayService extends RouteDisplayService {
     @Injectable
     protected getBindings() {
         return getBindings()
+    }
+
+    /* istanbul ignore next */
+    @Injectable
+    protected getConnectionSpeedMeter():ConnectionSpeedMeter {
+        return new ConnectionSpeedMeter()
     }
 
     /* istanbul ignore next */
