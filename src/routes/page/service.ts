@@ -221,6 +221,19 @@ export class RoutesPageService extends IncyclistPageService implements IRoutePag
     }
 
 
+    /**
+     * To be called once all rows of the route list are rendered: sends the active ride counts again
+     * that arrived before the rows were listening.
+     */
+    onListRendered():void {
+        try {
+            this.getRouteList().onListRendered()
+        }
+        catch(err:any) {
+            this.logError(err,'onListRendered')
+        }
+    }
+
     onFilterChanged( filters:SearchFilter ) {
         try {
             this.serviceState = this.getRouteList().search(filters)
