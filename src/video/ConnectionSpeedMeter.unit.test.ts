@@ -6,6 +6,7 @@ const URL = 'https://example.com/video.mp4'
 describe('ConnectionSpeedMeter', () => {
     let meter: ConnectionSpeedMeter
     const get = jest.fn()
+    const head = jest.fn()
 
     const xhr = (status: number, headers: Record<string, string>) => ({
         target: { status, getResponseHeader: (name: string) => headers[name] ?? null }
@@ -32,7 +33,7 @@ describe('ConnectionSpeedMeter', () => {
     beforeEach(() => {
         jest.useFakeTimers()
         Inject('Clock', { getElapsedMs: () => Date.now() })
-        Inject('Api', { get })
+        Inject('Api', { get, head })
         meter = new ConnectionSpeedMeter()
     })
 
@@ -83,6 +84,21 @@ describe('ConnectionSpeedMeter', () => {
         test('request fails', async () => {
             get.mockRejectedValue(new Error('Network Error'))
             expect(await measure()).toEqual(expect.objectContaining({ bytes: 0, error: 'Network Error' }))
+        })
+    })
+
+    describe('getFileSize', () => {
+        test('returns the size without downloading the video', async () => {
+            head.mockResolvedValue({ status: 200, headers: { 'content-length': '7812386098' } })
+            expect(await meter.getFileSize(URL)).toBe(7812386098)
+            expect(get).not.toHaveBeenCalled()
+        })
+
+        test('is undefined if the server does not tell the size, or fails', async () => {
+            head.mockResolvedValue({ status: 200, headers: {} })
+            expect(await meter.getFileSize(URL)).toBeUndefined()
+            head.mockRejectedValue(new Error('failed'))
+            expect(await meter.getFileSize(URL)).toBeUndefined()
         })
     })
 

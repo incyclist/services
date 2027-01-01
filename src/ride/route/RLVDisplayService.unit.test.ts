@@ -151,11 +151,13 @@ describe('RLVDisplayService', () => {
 
   const mockSpeedMeter = {
     measure: jest.fn(),
+    getFileSize: jest.fn(),
     stop: jest.fn(),
   };
 
   const setupMocks = (routeToUse = mockRoute) => {
     mockSpeedMeter.measure.mockResolvedValue({ speed: 23.44, bytes: 5000000, durationMs: 1700, status: 206, fileSize: 11000000000 });
+    mockSpeedMeter.getFileSize.mockResolvedValue(7812386098);
     Inject('ConnectionSpeedMeter', mockSpeedMeter);
     mockRouteList.getSelected = jest.fn().mockReturnValue(routeToUse);
     Inject('RouteList', mockRouteList);
@@ -1908,6 +1910,55 @@ describe('RLVDisplayService', () => {
       props = service.getDisplayProperties({ state: 'active' } as any);
       expect(props.videos?.[0]?.hidden).toBe(true);
       expect(props.videos?.[1]?.hidden).toBeFalsy();
+    });
+
+    describe('connection of the active video', () => {
+      const start = async () => {
+        const route1 = createChainedRoute('route1', 'First Route', 5000, 'route2');
+        const route2 = createChainedRoute('route2', 'Second Route', 5000);
+        mockRouteList.getRouteDetails = jest.fn().mockResolvedValue(route2.details);
+        mockRouteList.getRoute = jest.fn().mockReturnValue(route2);
+
+        const { hasNextVideo, getNextVideoId } = require('../../routes');
+        hasNextVideo.mockImplementation((route: any) => route.details?.next !== undefined);
+        getNextVideoId.mockImplementation((route: any) => route.details?.next);
+
+        setupMocks(route1);
+        service.init(mockRideService as any);
+        await waitForStateUpdate();
+        return service.getDisplayProperties({ state: 'active' } as any).videos as any[];
+      };
+      const syncHelper = (index: number) => (service as any).videos[index].syncHelper;
+
+      afterEach(() => {
+        Inject('ConnectionSpeedMeter', null);
+      });
+
+      test('only the active video is told that the player waits for data', async () => {
+        const [first, second] = await start();
+        first.onWaiting(10, 1.2, 0, []);
+        second.onWaiting(0, 1, 0, []);
+        expect(syncHelper(0).onVideoWaiting).toHaveBeenCalledWith(10, 1.2, 0, []);
+        expect(syncHelper(1).onVideoWaiting).not.toHaveBeenCalled();
+
+        first.onEnded();
+        first.onWaiting(50, 1, 0, []);
+        second.onWaiting(5, 1, 0, []);
+        expect(syncHelper(0).onVideoWaiting).toHaveBeenCalledTimes(1);
+        expect(syncHelper(1).onVideoWaiting).toHaveBeenCalledWith(5, 1, 0, []);
+      });
+
+      test('the size of the next video is requested once it becomes active, its speed is not measured', async () => {
+        const [first, second] = await start();
+        expect(mockSpeedMeter.getFileSize).not.toHaveBeenCalled();
+
+        first.onEnded();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(mockSpeedMeter.getFileSize).toHaveBeenCalledTimes(1);
+        expect(mockSpeedMeter.getFileSize).toHaveBeenCalledWith(second.src);
+        expect(syncHelper(1).setFileSize).toHaveBeenCalledWith(7812386098);
+        expect(mockSpeedMeter.measure).toHaveBeenCalledTimes(1);
+      });
     });
 
     test('enables route point preparation for merging when switching via onEnded', async () => {

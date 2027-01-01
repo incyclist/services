@@ -33,6 +33,8 @@ type VideoState = {
     loaded?: boolean
     route?: Route
     syncHelper?: VideoSyncHelper
+    /** bytes, only known for remote videos that are or were active */
+    fileSize?: number
     isCurrent: boolean
     isInitial: boolean
     buffering?:string
@@ -201,14 +203,13 @@ export class RLVDisplayService extends RouteDisplayService {
     protected async measureConnectionSpeed():Promise<void> {
         try {
             const video = this.currentVideo
-            // the connection to a paired computer in the same network is not of interest
-            if (!video || video.linkId || this.getVideoSourceType(video)!=='remote')
+            if (!video || !this.isConnectionRelevant(video))
                 return
 
             const url = video.source as string
             this.speedMeter = this.getConnectionSpeedMeter()
             const {speed, fileSize, ...info} = await this.speedMeter.measure(url)
-            const bitrate = fileSize===undefined ? undefined : video.syncHelper.setFileSize(fileSize)
+            const bitrate = this.setFileSize(video, fileSize)
 
             this.logEvent({message:'video connection speed', connectionSpeed:this.roundSpeed(speed), videoBitrate:this.roundSpeed(bitrate),
                 fileSize, ...info, host:new URL(url).hostname, routeId:video.route?.description?.id})
@@ -218,6 +219,31 @@ export class RLVDisplayService extends RouteDisplayService {
         }
         finally {
             delete this.speedMeter
+        }
+    }
+
+    /** the connection to a paired computer in the same network is not of interest */
+    protected isConnectionRelevant(video:VideoState):boolean {
+        return !video.linkId && this.getVideoSourceType(video)==='remote'
+    }
+
+    protected setFileSize(video:VideoState, fileSize?:number):number|undefined {
+        video.fileSize = fileSize
+        return fileSize===undefined ? undefined : video.syncHelper.setFileSize(fileSize)
+    }
+
+    /**
+     * A following video is not measured, as it already plays when it becomes active. Its size is sufficient to
+     * log the speed of the connection, whenever the player had to wait for data
+     */
+    protected async requestFileSize(video:VideoState):Promise<void> {
+        try {
+            if (video.fileSize!==undefined || !this.isConnectionRelevant(video))
+                return
+            this.setFileSize(video, await this.getConnectionSpeedMeter().getFileSize(video.source as string))
+        }
+        catch(err) {
+            this.logError(err,'requestFileSize')
         }
     }
 
@@ -344,6 +370,11 @@ export class RLVDisplayService extends RouteDisplayService {
                     onLoadError: (error:MediaError) => { this.onVideoLoadError(error,video)},
                     onPlaybackError: (error:MediaError) => { this.onVideoPlaybackError(error,video) },
                     onPlaybackUpdate: (time:number, rate:number,e) => { this.onVideoPlayBackUpdate(time, rate,e,video) },
+                    onWaiting: (time:number, rate:number, bufferedTime:number, buffers:Array<{start:number,end:number}>) => {
+                        // a hidden video is only preloaded, nobody waits for it
+                        if (video.isCurrent)
+                            this.onVideoWaiting(time, rate, bufferedTime, buffers, video)
+                    },
                     onEnded: () => { this.onVideoEnded(video) }                    
                 }
             })
@@ -436,6 +467,7 @@ export class RLVDisplayService extends RouteDisplayService {
 
         // switch to next video
         this.currentVideo = next
+        this.requestFileSize(next).catch( err=>{ this.logError(err,'onNextVideo') })
 
         // stop/reset old video
         old.syncHelper.stop()

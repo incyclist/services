@@ -65,6 +65,23 @@ export class ConnectionSpeedMeter extends TimeAwareService {
         return this.getResult(download, error)
     }
 
+    /**
+     * Asks the server for the size of a video, without downloading any of it. Never rejects.
+     *
+     * @param url address of the video
+     * @returns size in bytes, undefined if the server does not tell
+     */
+    async getFileSize(url: string): Promise<number | undefined> {
+        try {
+            const res = await this.getApi().head(url, { timeout: MAX_DURATION })
+            const size = Number(res.headers?.['content-length'])
+            return size > 0 ? size : undefined
+        }
+        catch (err) {
+            this.logEvent({ message: 'could not get size of video', error: scrubTokens(err.message) })
+        }
+    }
+
     /** Stops a measurement that is still running */
     stop(): void {
         this.controller?.abort()
