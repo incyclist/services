@@ -1589,10 +1589,10 @@ describe('ActivityRideService',()=>{
             save.mockResolvedValue('storage-full')
             const onError = jest.fn()
 
-            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:false, isSaved:false})
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:false, isSaved:false, canContinue:true})
             const observer = service.save()
             observer.on('save.error', onError)
-            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:true, isSaved:false})
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:true, isSaved:false, canContinue:false})
             expect(await observer.wait()).toBe(false)
 
             expect(onError).toHaveBeenCalledWith('storage-full')
@@ -1781,6 +1781,32 @@ describe('ActivityRideService',()=>{
             expect(service.getSaveObserver()).toBe(observer)
             await observer.wait()
             expect(service.getSaveObserver()).toBeUndefined()
+        })
+
+        test('ride deleted during the conversion: no upload, the next ride can be saved',async ()=>{
+            const s = service as any
+            const ride = s.activity
+            delete s._convertAndUpload     // use the real method
+            s.convert = jest.fn(async ()=>{ delete s.activity; return true })
+            s.upload = jest.fn().mockResolvedValue(true)
+            const first = service.save()
+            expect(await first.wait()).toBe(false)
+            expect(s.upload).not.toHaveBeenCalled()
+
+            s.activity = ride
+            s.convert = jest.fn().mockResolvedValue(true)
+            const second = service.save()
+            expect(second).not.toBe(first)
+            expect(await second.wait()).toBe(true)
+            expect(s.upload).toHaveBeenCalledTimes(1)
+        })
+
+        test('a save that failed unexpectedly can be repeated',async ()=>{
+            const s = service as any
+            s._convertAndUpload = jest.fn().mockRejectedValueOnce(new Error('XXX')).mockResolvedValue(true)
+            const first = service.save()
+            expect(await first.wait()).toBe(false)
+            expect(service.save()).not.toBe(first)
         })
 
         test('the next ride starts unsaved, already before the rider pedals',async ()=>{

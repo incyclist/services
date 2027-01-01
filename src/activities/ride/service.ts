@@ -665,6 +665,7 @@ export class ActivityRideService extends TimeAwareService {
                 saveError: this.saveError,
                 showDelete,
                 showContinue,
+                canContinue: saveState==='unsaved',
                 showMap,
                 showWorkoutSummary,
                 workoutGraph,
@@ -874,10 +875,6 @@ export class ActivityRideService extends TimeAwareService {
                 success = await this._convertAndUpload()
                 const stored = await storing
 
-                sleep(0).then( ()=> {
-                    delete this.saveObserver
-                }).catch( err=>{ this.logError(err,'save') })
-
                 // an activity that could not be stored stays unsaved: the user can fix the cause (e.g. free up space) and try again
                 if (stored!=='saved') {
                     success = false
@@ -891,6 +888,9 @@ export class ActivityRideService extends TimeAwareService {
 
             this.isSaving = false
             emit('done',success)
+
+            // also after a failure: otherwise the next save() would return this finished save
+            delete this.saveObserver
             return success
         }
 
@@ -1389,6 +1389,7 @@ export class ActivityRideService extends TimeAwareService {
 
     protected async _convertAndUpload():Promise<boolean> {
 
+        const activity = this.activity
         const successes: Array<string> = [] 
 
         const promises = [
@@ -1399,11 +1400,15 @@ export class ActivityRideService extends TimeAwareService {
         await Promise.allSettled( promises)
         this.logEvent( {message:'conversion finished, '})
 
+        // the ride was left or deleted in the meantime
+        if (this.activity!==activity)
+            return false
+
         const convertSuccess = successes.length>0
         let uploadSuccess:boolean
 
         let format:string = 'tcx'
-        if (this.activity.sport==='rowing' ) {
+        if (activity.sport==='rowing' ) {
             if (successes.some(e=>e==='fit'))
                 format = 'fit'
         }
