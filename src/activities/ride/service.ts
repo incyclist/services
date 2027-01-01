@@ -56,7 +56,7 @@ const DONATE_MIN_ACTIVITIES = 10    // rides over the min. distance within the l
  * - 'paused' - The activity has been paused
  * - 'resumed' - The activity has been resumed
  * - 'completed' - The activity has been completed
- * - 'saved' - The activity has been saved
+ * - 'saved' - The user has saved the activity. It can't be continued anymore
  * 
  * __Dashboard__
  * 
@@ -125,6 +125,7 @@ export class ActivityRideService extends TimeAwareService {
     protected prevEmit: { distance:number, routeDistance:number, speed:number}
     protected saveObserver: PromiseObserver<boolean>
     protected isSaveDone: boolean
+    protected isSaving: boolean
     /** why the last attempt to store the activity failed (undefined: it didn't) */
     protected saveError: Exclude<ActivitySaveResult,'saved'>|undefined
     /** the storage-full event is sent once per ride */
@@ -258,6 +259,7 @@ export class ActivityRideService extends TimeAwareService {
             this.tsStart = this.now()
             this.tsPauseStart = undefined
             this.isSaveDone = false
+            this.isSaving = false
             this.saveError = undefined
             this.storageFullReported = false
             this.donateDecision = undefined
@@ -353,8 +355,18 @@ export class ActivityRideService extends TimeAwareService {
         this._save().catch( err=>{ this.logError(err,'pause') })
     }
 
+    /**
+     * Saving ends the ride: it can't be continued while it is being saved or once it was saved.
+     * After a failed save it can be continued again
+     *
+     * @returns true if a paused ride may be resumed
+     */
+    canContinue():boolean {
+        return !this.isSaving && !this.isSaveDone
+    }
+
     resume(requester:'user'|'system'='user') {
-        if (this.state!=='paused')
+        if (this.state!=='paused' || !this.canContinue())
             return;
 
         
@@ -378,7 +390,6 @@ export class ActivityRideService extends TimeAwareService {
         this.updateActivityTime();
         this._save().catch( err=>{ this.logError(err,'resume') })
 
-        this.isSaveDone = false;
         this.isSummaryShown = false
     }
 
@@ -823,6 +834,9 @@ export class ActivityRideService extends TimeAwareService {
                 this.saveObserver.emit(event,...args)
         }
 
+        const activity = this.activity
+        this.isSaving = true
+
         const run = async():Promise<boolean> => {
             await sleep(5)  // give UI time to attach listeners before emitting
 
@@ -841,8 +855,12 @@ export class ActivityRideService extends TimeAwareService {
 
                 // an activity that could not be stored stays unsaved: the user can fix the cause (e.g. free up space) and try again
                 if (stored==='saved') {
-                    this.saveError = undefined
-                    this.isSaveDone = true;
+                    // a slow upload might end after the next ride was started: that one is not saved and goes on
+                    if (this.activity===activity) {
+                        this.saveError = undefined
+                        this.isSaveDone = true;
+                        this.emit('saved')
+                    }
                 }
                 else {
                     this.saveError = stored
@@ -855,6 +873,7 @@ export class ActivityRideService extends TimeAwareService {
                 success = false
             }
 
+            this.isSaving = false
             emit('done',success)
             return success
         }
@@ -1214,7 +1233,7 @@ export class ActivityRideService extends TimeAwareService {
                 }
             }
             else if (this.state==='paused') {
-                if ( (data.power>0|| (data.speed>0 && data.cadence>0)) && this.current.isAutoResume) {
+                if ( (data.power>0|| (data.speed>0 && data.cadence>0)) && this.current.isAutoResume && this.canContinue()) {
                     this.resume('system')
                     return;
                 }

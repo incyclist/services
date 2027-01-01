@@ -1608,4 +1608,95 @@ describe('ActivityRideService',()=>{
         })
     })
 
+    describe('a saved ride ends',()=>{
+        let service:ActivityRideService
+        let save: jest.Mock
+        let onSaved: jest.Mock
+        let onResumed: jest.Mock
+
+        const pedal = ()=> (service as any).onDeviceData({power:150, speed:30, cadence:90})
+
+        beforeEach( ()=>{
+            service = new ActivityRideService()
+            save = jest.fn().mockResolvedValue('saved')
+            onSaved = jest.fn()
+            onResumed = jest.fn()
+            const s = service as any
+            s.getRepo = jest.fn(()=>({ save }))
+            s._convertAndUpload = jest.fn().mockResolvedValue(true)
+            s.updateActivityTime = jest.fn()
+            s.logEvent = jest.fn()
+            s.observer = new Observer()
+            s.observer.on('saved', onSaved)
+            s.observer.on('resumed', onResumed)
+            s.activity = { ...(troll as unknown as ActivityDetails), logs: [] }
+            s.current = { isAutoResume: true, deviceData: {} }
+            s.state = 'paused'
+            s.isSaveDone = false
+            s.isSaving = false
+        })
+
+        afterEach( ()=>{
+            (service as any).state = 'idle'
+            resetSingleton(service)
+            jest.restoreAllMocks()
+        })
+
+        test('pedalling resumes a ride that was not saved',()=>{
+            pedal()
+            expect(onResumed).toHaveBeenCalledTimes(1)
+        })
+
+        test('after saving: reported as saved, neither pedalling nor the user can resume it',async ()=>{
+            await service.save().wait()
+
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.canContinue()).toBe(false)
+
+            pedal()
+            service.resume('user')
+            service.resume('system')
+            expect(onResumed).not.toHaveBeenCalled()
+            expect((service as any).state).toBe('paused')
+        })
+
+        test('pedalling does not resume the ride while it is being saved',async ()=>{
+            const observer = service.save()
+            pedal()
+            expect(onResumed).not.toHaveBeenCalled()
+            await observer.wait()
+        })
+
+        test('a failed upload does not matter: the ride is saved',async ()=>{
+            (service as any)._convertAndUpload.mockResolvedValue(false)
+            await service.save().wait()
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.canContinue()).toBe(false)
+        })
+
+        test('a failed save: the ride goes on',async ()=>{
+            save.mockResolvedValue('storage-full')
+            await service.save().wait()
+
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(service.canContinue()).toBe(true)
+            pedal()
+            expect(onResumed).toHaveBeenCalledTimes(1)
+        })
+
+        test('a save that ends after the next ride was started does not end the next ride',async ()=>{
+            const s = service as any
+            const onNextSaved = jest.fn()
+            const observer = service.save()
+            s.activity = { ...(troll as unknown as ActivityDetails), logs: [] }
+            s.observer = new Observer()
+            s.observer.on('saved', onNextSaved)
+            await observer.wait()
+
+            expect(onNextSaved).not.toHaveBeenCalled()
+            expect(onSaved).not.toHaveBeenCalled()
+            expect(service.canContinue()).toBe(true)
+        })
+    })
+
 })

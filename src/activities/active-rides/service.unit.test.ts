@@ -55,6 +55,41 @@ describe('ActiveRides',()=>{
 
     })
 
+    test('a saved ride leaves the group ride: stop is sent once, no updates afterwards, not even after a reconnect', async ()=>{
+        const observer = new Observer()
+        const getApi = jest.fn()
+        service = useActiveRides()
+        setupMocks(service, {activityRide:{
+            getObserver: jest.fn().mockReturnValue(observer),
+            getActivity: jest.fn().mockReturnValue({id:'A1', logs:[{}], route:{title:'Test', hash:'HASH'}}),
+            getCurrentValues: jest.fn().mockReturnValue({speed:0, power:0, routeDistance:1000, time:10})
+        }})
+
+        service.init('123')
+        const s:any = service
+        s.getApi = getApi
+        s.isOnline = true
+        s.current = {id:'current', user:{id:'u1'}, ride:{routeHash:'HASH'}, sessionId:'123'}
+
+        const topics = ()=> (MockMessageQueue.sendMessage as jest.Mock).mock.calls.map( ([topic])=>topic)
+
+        observer.emit('data')
+        expect(topics()).toContain('incyclist/activity/123/HASH/update')
+
+        ;(MockMessageQueue.sendMessage as jest.Mock).mockClear()
+        observer.emit('saved')
+        expect(topics()).toEqual(['incyclist/activity/123/HASH/stop'])
+
+        s.onOnlineStatusChange(false)
+        s.onOnlineStatusChange(true)
+        await new Promise(process.nextTick)
+        observer.emit('data')
+        observer.emit('completed')
+        expect(topics()).toEqual(['incyclist/activity/123/HASH/stop'])
+        expect(getApi).not.toHaveBeenCalled()
+        s.getOnlineStatusMonitoring().stop('activeRides')
+    })
+
     test('online status handler stays bound to the service instance', ()=>{
         // Regression test: startOnlineCheck() used to register the unbound
         // this.onOnlineStatusChange as the 'onlineStatus' listener instead of the
