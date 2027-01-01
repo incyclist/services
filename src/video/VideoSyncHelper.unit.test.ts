@@ -485,6 +485,94 @@ describe('VideoSyncHelper',()=>{
             expect(sh.tsLastIssue).toBeUndefined()
         })
 
+        describe('limit of a local video that gets stuck',()=>{
+            // the video plays for some time, with the progress reported by the player
+            const playFor = (sh:any, seconds:number, rate:number) => {
+                for (let i=0;i<seconds*2;i++) {
+                    jest.advanceTimersByTime(500)
+                    sh.onVideoPlaybackUpdate(sh.rlvStatus.time+0.5*rate, rate, {bufferedTime:4000})
+                }
+            }
+            const stall = (sh:any, rate:number) => {
+                playFor(sh, 10, rate)
+                jest.advanceTimersByTime(2500)
+                sh.checkIfStalled()
+            }
+
+            test('is raised while the video keeps playing', () => {
+                const sh = setup({}, {}, 'local')
+                stall(sh, 1.5)
+                stall(sh, 1.5)
+                playFor(sh, 125, 1.2)
+                expect(sh.limitRate(4)).toBeCloseTo(1.35*1.05)
+            })
+
+            test('is kept after a forward', () => {
+                const sh = setup({}, {}, 'local')
+                stall(sh, 1.5)
+                stall(sh, 1.5)
+                sh.updateTime(600)
+                sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:4000})
+
+                expect(sh.maxRate).toBe(4)
+                expect(sh.limitRate(2)).toBeCloseTo(1.35)
+                expect(sh.limitRate(0.7)).toBe(0.7)
+            })
+
+            test('a single stall does not limit the rate', () => {
+                const sh = setup({}, {}, 'local')
+                stall(sh, 1.5)
+                sh.updateTime(600)
+                sh.onVideoPlaybackUpdate(600.1, 1, {bufferedTime:4000})
+                expect(sh.limitRate(2)).toBe(2)
+            })
+
+            test('a slow forward is no reason to limit the rate', () => {
+                const sh = setup({}, {}, 'local')
+                for (let i=1;i<=3;i++) {
+                    playFor(sh, 10, 1.5)
+                    sh.updateTime(i*100)
+                    jest.advanceTimersByTime(2500)
+                    sh.checkIfStalled()
+                    sh.onVideoPlaybackUpdate(i*100+0.1, 1.5, {bufferedTime:4000})
+                }
+                expect(events(sh,'video stalled')).toHaveLength(3)
+                expect(sh.localRateLimit.get()).toBeUndefined()
+            })
+
+            test('a slow start after a pause is no reason to limit the rate', () => {
+                const sh = setup({}, {}, 'local')
+                for (let i=1;i<=3;i++) {
+                    playFor(sh, 10, 1.5)
+                    sh.pause()
+                    jest.advanceTimersByTime(5000)
+                    sh.resume()
+                    jest.advanceTimersByTime(2500)
+                    sh.checkIfStalled()
+                }
+                expect(events(sh,'video stalled').length).toBeGreaterThan(1)
+                expect(sh.localRateLimit.get()).toBeUndefined()
+            })
+
+            test('a stall in a hidden window is no reason to limit the rate', () => {
+                Object.defineProperty(globalThis, 'document', { value: { visibilityState:'hidden' }, configurable: true })
+                try {
+                    const sh = setup({}, {}, 'local')
+                    stall(sh, 1.5)
+                    stall(sh, 1.5)
+                    expect(events(sh,'video stalled')).toHaveLength(2)
+                    expect(sh.localRateLimit.get()).toBeUndefined()
+                }
+                finally {
+                    delete (globalThis as { document?: unknown }).document
+                }
+            })
+
+            test.each(['remote','converted'])('does not exist for a %s video', (source) => {
+                expect(setup({}, {}, source).localRateLimit).toBeUndefined()
+            })
+        })
+
         describe('limit of a remote video',()=>{
             // the connection delivered 8s of video in 10s
             const limited = (rlvStatus:Record<string,any>={}, videoSource:any='remote') => {
