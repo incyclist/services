@@ -40,10 +40,11 @@ export class WorkoutDisplayService extends RideModeService {
     onActivityUpdate(activityPos:ActivityUpdate,data):void { 
         try {
 
-            if (data.power>0)
+            const active = this.isActive(data)
+            if (active)
                 this.prevPowerTs = this.now()
 
-            if (data.power===0 && this.msSince(this.prevPowerTs)>MAX_INACTIVITY) {
+            if (!active && this.msSince(this.prevPowerTs)>MAX_INACTIVITY) {
                 this.service.pause('device')
                 return
             }
@@ -52,6 +53,12 @@ export class WorkoutDisplayService extends RideModeService {
         catch(err) {
             this.logError(err,'onActivityUpdate')
         }
+    }
+
+    /** Some devices don't provide power: in that case the speed shows whether the user is pedalling */
+    protected isActive({power,speed}:{power?:number, speed?:number}):boolean {
+        const hasPower = this.getDeviceRide().getData()?.power!==undefined
+        return hasPower ? power>0 : speed>0
     }
 
     getLogProps(): object {

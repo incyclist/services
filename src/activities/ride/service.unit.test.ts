@@ -1649,6 +1649,18 @@ describe('ActivityRideService',()=>{
             expect(onResumed).toHaveBeenCalledTimes(1)
         })
 
+        test.each([
+            ['speed only, moving', {speed:8.8, heartrate:73}, true],
+            ['speed only, not moving', {speed:0, heartrate:73}, false],
+            ['speed and cadence, pedalling', {speed:8.8, cadence:47}, true],
+            ['speed and cadence, rolling out', {speed:8.8, cadence:0}, false],
+            ['speed and power, rolling out', {speed:8.8, power:0}, false],
+            ['stale cadence, not moving', {speed:0, power:0, cadence:47}, false],
+        ])('paused ride, device provides %s',(_title, data, resumed)=>{
+            (service as any).onDeviceData(data)
+            expect(onResumed).toHaveBeenCalledTimes(resumed ? 1 : 0)
+        })
+
         test('after saving: reported as saved, neither pedalling nor the user can resume it',async ()=>{
             await service.save().wait()
 

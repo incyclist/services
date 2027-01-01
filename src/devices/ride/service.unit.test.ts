@@ -90,6 +90,57 @@ describe('DeviceRideService',()=>{
 
         })
 
+        test('power and cadence are cleared once no device is selected for them any more',()=>{
+            const d1 = {deviceID:'1',interface:'ant', profile:'PWR'} as DeviceSettings
+            const pwr = new AntPwrAdapter(d1 as AntDeviceSettings)
+            const all = [IncyclistCapability.Power, IncyclistCapability.Cadence, IncyclistCapability.Speed]
+            setupMocks(service,[{ adapter:pwr,udid:'1', capabilities:all, isStarted:true }])
+
+            const select = (capabilities:IncyclistCapability[]) => service.inject('DeviceConfiguration', {
+                getSelectedDevices: jest.fn(()=>capabilities.map( capability=>({capability,selected:'1'}))),
+                getAdapters: jest.fn().mockReturnValue([])
+            })
+
+            select(all)
+            service.onData(d1,{power:122,cadence:70,speed:9})
+            expect(service.getData()).toMatchObject({power:122,cadence:70,speed:9})
+
+            select([IncyclistCapability.Speed])
+            service.onData(d1,{power:0,cadence:0,speed:0})
+            expect(service.getData().power).toBeUndefined()
+            expect(service.getData().cadence).toBeUndefined()
+            expect(service.getData().speed).toBe(0)
+        })
+
+        test('speed only mode: calculated power is kept when another device sends data',()=>{
+            const adapter = (settings:DeviceSettings) => ({
+                isEqual: (s:DeviceSettings)=> s===settings,
+                getName: ()=>'test',
+                getCapabilities: ()=>[],
+                getID: ()=>settings.name,
+                getInterface: ()=>settings.interface
+            }) as unknown as AdapterRideInfo['adapter']
+            const spd = {interface:'ble',name:'SPD'} as unknown as DeviceSettings
+            const hr = {interface:'ble',name:'HR'} as unknown as DeviceSettings
+
+            setupMocks(service,[
+                {adapter:adapter(spd), udid:'spd', capabilities:[], isStarted:true},
+                {adapter:adapter(hr), udid:'hr', capabilities:[], isStarted:true}
+            ])
+            service.inject('DeviceConfiguration', {
+                getSelectedDevices: jest.fn(()=>[
+                    {capability:IncyclistCapability.Speed,selected:'spd'},
+                    {capability:IncyclistCapability.HeartRate,selected:'hr'}
+                ]),
+                getAdapters: jest.fn().mockReturnValue([])
+            })
+            jest.spyOn(service,'getCyclingMode').mockReturnValue({getName:()=>'SpeedSensor'} as unknown as ReturnType<DeviceRideService['getCyclingMode']>)
+
+            service.onData(spd,{speed:20,power:110})
+            service.onData(hr,{heartrate:90})
+            expect(service.getData()).toMatchObject({speed:20,power:110,heartrate:90})
+        })
+
         describe('simulator enforced',()=>{
             const simSettings = {interface:'simulator',name:'Simulator'} as unknown as DeviceSettings
             const cscSettings = {interface:'ble',name:'CAD70'} as unknown as DeviceSettings
