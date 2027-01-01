@@ -5,6 +5,7 @@ import { ActivityDetailsUI } from "../base"
 import type { WorkoutGraphActuals, WorkoutGraphPlan } from "../../ride/page"
 import type { DonationChannelId } from "../../settings/support/types"
 
+export type ActivitySaveState = 'unsaved' | 'saving' | 'saved'
 export type ActivityState = 'ininitalized' | 'active' | 'paused' | 'completed' | 'idle'
 
 export type ActivityWorkoutSummaryGraph = {

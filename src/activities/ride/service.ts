@@ -10,7 +10,7 @@ import { FreeRideStartSettings, RouteStartSettings } from "../../routes/list/typ
 import { RouteSettings } from "../../routes/list/cards/types";
 import { v4 as generateUUID } from 'uuid';
 import { RouteInfo, RoutePoint } from "../../routes/base/types";
-import { ActivityDashboardDataItem, ActivityState, ActivitySummaryDisplayProperties, ActivitySummaryDonation, ActivityWorkoutSummaryGraph } from "./types";
+import { ActivityDashboardDataItem, ActivitySaveState, ActivityState, ActivitySummaryDisplayProperties, ActivitySummaryDonation, ActivityWorkoutSummaryGraph } from "./types";
 import { COPY } from "../../settings/support/copy";
 import { getDonationChannels, getDonationMode } from "../../settings/support/donation";
 import type { DonationChannelId } from "../../settings/support/types";
@@ -186,6 +186,9 @@ export class ActivityRideService extends TimeAwareService {
 
             try {
                 delete this.activity
+                this.isSaveDone = false
+                this.isSaving = false
+                this.saveError = undefined
             
                 this.current = {
                     deviceData:{},
@@ -356,13 +359,20 @@ export class ActivityRideService extends TimeAwareService {
     }
 
     /**
-     * Saving ends the ride: it can't be continued while it is being saved or once it was saved.
+     * Saving ends the ride: a paused ride can't be continued while it is being saved or once it was saved.
      * After a failed save it can be continued again
      *
-     * @returns true if a paused ride may be resumed
+     * @returns false if the ride is paused and must not be resumed
      */
     canContinue():boolean {
-        return !this.isSaving && !this.isSaveDone
+        return this.state!=='paused' || this.getSaveState()==='unsaved'
+    }
+
+    /** @returns whether the user has saved the current activity */
+    getSaveState():ActivitySaveState {
+        if (this.isSaving)
+            return 'saving'
+        return this.isSaveDone ? 'saved' : 'unsaved'
     }
 
     resume(requester:'user'|'system'='user') {
@@ -863,7 +873,8 @@ export class ActivityRideService extends TimeAwareService {
                     }
                 }
                 else {
-                    this.saveError = stored
+                    if (this.activity===activity)
+                        this.saveError = stored
                     success = false
                     emit('save.error',stored)
                 }

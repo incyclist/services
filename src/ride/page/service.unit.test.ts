@@ -102,7 +102,8 @@ const setupMocks = (rideType: string = 'GPX') => {
     MockActivityRide = {
         getActivity: jest.fn().mockReturnValue({ logs: [], time: 0 }),
         getCurrentValues: jest.fn().mockReturnValue({ cadence: 0 }),
-        getPrevRidesListDisplay: jest.fn().mockReturnValue([])
+        getPrevRidesListDisplay: jest.fn().mockReturnValue([]),
+        getSaveState: jest.fn().mockReturnValue('unsaved')
     }
     MockAppState = {
         hasFeature: jest.fn().mockReturnValue(true),
@@ -1651,6 +1652,13 @@ describe('RidePageService', () => {
 
             expect(s.getPageDisplayProps().menuProps).toEqual({ showResume: true, loadControl: { visible: true, label: 'Load', buttons: { inc1: '+5W', dec1: '-5W', inc5: '+50W', dec5: '-50W' } }, showRideSettings: true , swipeLock: { locked: false } })
             expect(updateSpy).toHaveBeenCalled()
+        })
+
+        test('onMenuOpen with a saved ride -> finished instead of an offer to resume', () => {
+            MockRideDisplay.getState.mockReturnValue('Paused')
+            MockActivityRide.getSaveState.mockReturnValue('saved')
+            s.onMenuOpen()
+            expect(s.getPageDisplayProps().menuProps).toMatchObject({ showResume: false, finished: true })
         })
 
         test('onMenuOpen with an Active ride -> showResume false', () => {

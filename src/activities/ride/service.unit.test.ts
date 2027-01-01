@@ -1684,6 +1684,29 @@ describe('ActivityRideService',()=>{
             expect(onResumed).toHaveBeenCalledTimes(1)
         })
 
+        test('save state: unsaved, saving, saved',async ()=>{
+            expect(service.getSaveState()).toBe('unsaved')
+            const observer = service.save()
+            expect(service.getSaveState()).toBe('saving')
+            await observer.wait()
+            expect(service.getSaveState()).toBe('saved')
+        })
+
+        test('the next ride starts unsaved, already before the rider pedals',async ()=>{
+            await service.save().wait()
+            await service.stop()
+            expect(service.canContinue()).toBe(true)
+
+            const s = service as any
+            s.createActivity = jest.fn().mockReturnValue({logs:[]})
+            s.getDeviceRide = jest.fn().mockReturnValue({on:jest.fn(), off:jest.fn()})
+            service.init()
+
+            expect(s.state).toBe('ininitalized')
+            expect(service.getSaveState()).toBe('unsaved')
+            expect(service.canContinue()).toBe(true)
+        })
+
         test('a save that ends after the next ride was started does not end the next ride',async ()=>{
             const s = service as any
             const onNextSaved = jest.fn()
