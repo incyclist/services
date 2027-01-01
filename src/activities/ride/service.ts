@@ -636,7 +636,9 @@ export class ActivityRideService extends TimeAwareService {
             // confused with "was this a workout ride": a workout ridden against a route also has
             // routeType!=='None' and correctly gets a map/preview like any other route ride.
             const showWorkoutSummary = this.activity?.routeType==='None'
-            const isSaved = this.getSaveState()==='saved'
+            const saveState = this.getSaveState()
+            const isSaving = saveState==='saving'
+            const isSaved = saveState==='saved'
             const showSave = this.activity!==undefined && !isSaved;
             const showDelete = this.activity!==undefined && !isSaved;
             const showContinue = this.state!=='completed'
@@ -658,6 +660,8 @@ export class ActivityRideService extends TimeAwareService {
                 activity: createUIActivityDetails(this.activity),
 
                 showSave,
+                isSaving,
+                isSaved,
                 saveError: this.saveError,
                 showDelete,
                 showContinue,
@@ -833,6 +837,15 @@ export class ActivityRideService extends TimeAwareService {
         this.state = 'idle'
     }
 
+
+    /**
+     * Provides the save that is currently running, e.g. to follow it in a summary that was opened again
+     *
+     * @returns the observer that was returned by save(), or undefined if the activity is not being saved
+     */
+    getSaveObserver():PromiseObserver<boolean>|undefined {
+        return this.isSaving ? this.saveObserver : undefined
+    }
 
     /** user requested save: will save the activity, convert into TCX and FIT and upload to connected apps*/
     save():PromiseObserver<boolean> {

@@ -27,6 +27,10 @@ export type ActivitySummaryDisplayProperties = {
     /** present only when the donation line should be shown */
     donation?: ActivitySummaryDonation
     showSave?: boolean
+    /** the activity is being saved */
+    isSaving?: boolean
+    /** the user has saved the activity */
+    isSaved?: boolean
     /** set if the last attempt to save the activity failed: the activity is not stored yet and can be saved again */
     saveError?: 'storage-full' | 'failed'
     showContinue?: boolean

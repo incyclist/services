@@ -1589,14 +1589,16 @@ describe('ActivityRideService',()=>{
             save.mockResolvedValue('storage-full')
             const onError = jest.fn()
 
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:false, isSaved:false})
             const observer = service.save()
             observer.on('save.error', onError)
+            expect(service.getActivitySummaryDisplayProperties()).toMatchObject({showSave:true, isSaving:true, isSaved:false})
             expect(await observer.wait()).toBe(false)
 
             expect(onError).toHaveBeenCalledWith('storage-full')
             const failed = service.getActivitySummaryDisplayProperties()
             expect(failed.saveError).toBe('storage-full')
-            expect(failed.showSave).toBe(true)
+            expect(failed).toMatchObject({showSave:true, isSaving:false, isSaved:false})
 
             await new Promise(resolve => setTimeout(resolve, 20))
             save.mockResolvedValue('saved')
@@ -1604,7 +1606,7 @@ describe('ActivityRideService',()=>{
 
             const saved = service.getActivitySummaryDisplayProperties()
             expect(saved.saveError).toBeUndefined()
-            expect(saved.showSave).toBe(false)
+            expect(saved).toMatchObject({showSave:false, isSaving:false, isSaved:true})
         })
     })
 
@@ -1771,6 +1773,14 @@ describe('ActivityRideService',()=>{
             expect(service.getSaveState()).toBe('saving')
             await observer.wait()
             expect(service.getSaveState()).toBe('saved')
+        })
+
+        test('the running save is only available while the activity is being saved',async ()=>{
+            expect(service.getSaveObserver()).toBeUndefined()
+            const observer = service.save()
+            expect(service.getSaveObserver()).toBe(observer)
+            await observer.wait()
+            expect(service.getSaveObserver()).toBeUndefined()
         })
 
         test('the next ride starts unsaved, already before the rider pedals',async ()=>{
