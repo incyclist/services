@@ -19,6 +19,20 @@ describe('workouts/base/graph/series', () => {
         test('hours', () => {
             expect(getStepDuration({ duration: 7200 })).toBe('2h')
         })
+
+        test('no full number of minutes', () => {
+            expect(getStepDuration({ duration: 560 })).toBe('9:20')
+            expect(getStepDuration({ duration: 65 })).toBe('1:05')
+        })
+
+        test('more than an hour, but no full number of hours', () => {
+            expect(getStepDuration({ duration: 3900 })).toBe('1:05:00')
+        })
+
+        test('fractions of a second', () => {
+            expect(getStepDuration({ duration: 559.6 })).toBe('9:20')
+            expect(getStepDuration({ duration: 119.7 })).toBe('2min')
+        })
     })
 
     describe('getStepPower', () => {
