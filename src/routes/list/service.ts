@@ -1706,6 +1706,11 @@ export class RouteListService  extends IncyclistService implements IRouteList {
                     myRoutes: this.myRoutes.length,
                     selected: this.selectedRoutes.length,
                     alternatives: this.alternatives.length
+                },
+                // routes with a 3D world, and whether this installation lists them (toggle, platform)
+                worlds: {
+                    enabled: worldsEnabled(),
+                    routes: this.routes.filter( r=>r.description?.hasWorld ).length
                 }
             };
 

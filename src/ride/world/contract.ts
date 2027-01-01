@@ -49,7 +49,8 @@ export type WorldEvent =
     { type: 'error', code: string /* e.g. 'renderer-error', 'no-webgl2', 'context-lost' */, message?: string } |
     /** every 10 s; hitches are frames > 50 ms, stalls > 100 ms (while the scenery is shown and the ride runs); `withChunk` ones follow a chunk that was just added */
     { type: 'stats', fpsAvg: number, frameP95Ms: number, memMB: number, drawCalls?: number, triangles?: number,
-      pixelRatio?: number, hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number } |
+      pixelRatio?: number, fpsLimit?: number, frames?: number, stepDowns?: number, antialias?: boolean, canvas?: string,
+      hitches?: number, stalls?: number, worstFrameMs?: number, hitchesWithChunk?: number } |
     /** once per second: live numbers for the stats display */
     { type: 'hud', fps: number, tier: string, pixelRatio: number, canvas: string, drawCalls: number, triangles: number, chunks: number,
       hitches: number, stalls: number, worstMs: number, hitchesWithChunk: number, routeDistance: number }
