@@ -75,6 +75,36 @@ describe('RoutesPageService',()=>{
         })
     })
 
+    describe('onListRendered',()=>{
+        let service
+        const MockRouteList = { onListRendered: jest.fn() }
+
+        beforeEach( ()=>{
+            setupMocks()
+            Inject('RouteList', MockRouteList)
+            service = new RoutesPageService()
+            service.logError = jest.fn()
+        })
+
+        afterEach( ()=>{
+            Inject('RouteList', null)
+            resetMocks()
+            service.reset()
+            jest.resetAllMocks()
+        })
+
+        test('is passed on to the route list',()=>{
+            service.onListRendered()
+            expect(MockRouteList.onListRendered).toHaveBeenCalledTimes(1)
+        })
+
+        test('error is logged, not thrown',()=>{
+            MockRouteList.onListRendered.mockImplementation( ()=>{ throw new Error('boom') })
+            expect( ()=>service.onListRendered()).not.toThrow()
+            expect(service.logError).toHaveBeenCalledWith(expect.any(Error), 'onListRendered')
+        })
+    })
+
     describe('onClearWorkoutSelection',()=>{
         let s,service
 

@@ -110,6 +110,8 @@ export class RouteListService  extends IncyclistService implements IRouteList {
     protected folderChecked = new Set<string>()
     protected currentView: 'list'|'grid'|'routes'
     protected stats
+    /** routes that have, or had earlier in this app session, active rides - see onListRendered() */
+    protected routesWithActiveRides: Set<string> = new Set()
     protected isListUpdatePaused: boolean = false
     protected cardLookup: Record<string,{ card:RouteCard, list:CardList<Route>}> = {}
     /** getDisplayProperties() result per card id, refreshed from the card's own 'update'/'redraw'
@@ -396,6 +398,23 @@ export class RouteListService  extends IncyclistService implements IRouteList {
         this.getAppState().setPersistedState('page','search')
         return res
 
+    }
+
+    /**
+     * To be called by the UI once all rows/tiles of the route list are rendered and listen to the
+     * updates of their card.
+     *
+     * The active ride counts can arrive before that, in which case the rows have missed the update.
+     * Sends it again for the routes that have active rides, and for those that had some before: their
+     * row might still show the previous count.
+     */
+    onListRendered():void {
+        try {
+            this.routesWithActiveRides.forEach( id => this.getCard(id)?.emitUpdate() )
+        }
+        catch(err) {
+            this.logError(err,'onListRendered')
+        }
     }
 
     getVisibleRoutes():Array<Route> {
@@ -2974,6 +2993,9 @@ export class RouteListService  extends IncyclistService implements IRouteList {
 
         for ( const stat of stats) {
             const id = stat.routeId
+            if (stat.count>0)
+                this.routesWithActiveRides.add(id)
+
             const card = this.getCard(id)
             if (card) {
                 card.setActiveCount(stat.count).catch( err=>{ this.logError(err,'onRouteStatsUpdate') })

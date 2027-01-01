@@ -1410,6 +1410,71 @@ describe('RouteListService',()=>{
         })
     })
 
+    describe('onListRendered', () => {
+        let service: MockeableService
+        let updates: Array<{id:string, cntActive:number}>
+
+        const addCard = (id:string) => {
+            const card = new RouteCard(new Route({ id, title:id, routeHash:`hash-${id}` } as any))
+            service['myRoutes'].add(card)
+            return card
+        }
+        const listen = (card:RouteCard) => {
+            card.getDisplayProperties().observer.on('update', (props) => {
+                updates.push({ id:props.id, cntActive:props.cntActive })
+            })
+        }
+        const sendStats = async (...stats:Array<[string,number]>) => {
+            (service['observer'] as any).emit('stats-update', stats.map( ([routeId,count]) => ({ routeId, count, routeHash:`hash-${routeId}` })))
+            await new Promise( done => { setTimeout(done,0) })
+        }
+
+        beforeEach(() => {
+            updates = []
+            service = new MockeableService()
+            service['observer'] = new RouteListObserver(service)
+            service['subscribeStats']()
+        })
+
+        afterEach(() => {
+            service.reset()
+        })
+
+        test('counts that arrived before the rows were listening are sent again, only for routes with active rides', async () => {
+            const cards = ['a','b'].map(addCard)
+            await sendStats(['a',2],['b',0])
+            cards.forEach(listen)
+
+            service.onListRendered()
+            expect(updates).toEqual([{ id:'a', cntActive:2 }])
+        })
+
+        test('counts that arrive after the list was rendered are sent once', async () => {
+            const card = addCard('a')
+            listen(card)
+            service.onListRendered()
+            expect(updates).toEqual([])
+
+            await sendStats(['a',1])
+            expect(updates).toEqual([{ id:'a', cntActive:1 }])
+        })
+
+        test('a route whose last ride stopped before the rows were listening is reset to 0', async () => {
+            const card = addCard('a')
+            await sendStats(['a',1])
+            await sendStats(['a',0])
+            listen(card)
+
+            service.onListRendered()
+            expect(updates).toEqual([{ id:'a', cntActive:0 }])
+        })
+
+        test('a route that is no longer in the list is ignored', async () => {
+            await sendStats(['gone',1])
+            expect(() => service.onListRendered()).not.toThrow()
+        })
+    })
+
     describe('loadSyncedRouteDetails', () => {
         const setup = (loadDetails: jest.Mock) => {
             const service = new MockeableService()
