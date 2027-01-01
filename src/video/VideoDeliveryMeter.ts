@@ -107,7 +107,7 @@ export class VideoDeliveryMeter {
         const delivered = this.windowVideo / this.windowWall
         const bitrate = this.getBitrate?.()
         const connectionSpeed = bitrate === undefined ? undefined : round(delivered * bitrate)
-        this.log({ message: 'video delivery rate', deliveryRate: round(delivered), connectionSpeed, measuredSeconds: Math.round(this.windowWall), requestedRate })
+        this.log({ message: 'video delivery rate', phase: 'waiting', deliveryRate: round(delivered), connectionSpeed, measuredSeconds: Math.round(this.windowWall), requestedRate })
         this.tsLog = now
         this.windowVideo = this.windowWall = 0
     }

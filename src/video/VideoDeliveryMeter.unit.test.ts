@@ -21,7 +21,7 @@ describe('VideoDeliveryMeter', () => {
         waitingAfter(10, 108)
 
         expect(meter.getResult()).toEqual({ deliveryRate: 0.8, deliverySeconds: 10 })
-        expect(log).toHaveBeenCalledWith({ message: 'video delivery rate', deliveryRate: 0.8, measuredSeconds: 10, requestedRate: 1.5 })
+        expect(log).toHaveBeenCalledWith({ message: 'video delivery rate', phase: 'waiting', deliveryRate: 0.8, measuredSeconds: 10, requestedRate: 1.5 })
     })
 
     test('logs the speed of the connection, if the bitrate of the video is known', () => {

@@ -5,6 +5,7 @@ import { Route } from "../routes/base/model/route"
 import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery, VideoSourceType } from "./types"
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
+import { BufferFillMeter, BufferFillResult } from './BufferFillMeter';
 import { RemoteRateLimit } from './RemoteRateLimit';
 import { LocalRateLimit } from './LocalRateLimit';
 import { isWindowHidden } from '../utils/platform';
@@ -117,6 +118,7 @@ export class VideoSyncHelper extends IncyclistService{
     protected seekTarget?: number
     protected deliveryMeter?: VideoDeliveryMeter
     protected videoBitrate?: number
+    protected fillMeter?: BufferFillMeter
     protected remoteRateLimit?: RemoteRateLimit
     protected localRateLimit?: LocalRateLimit
     protected buffers?: Array<{start:number,end:number}>
@@ -275,6 +277,27 @@ export class VideoSyncHelper extends IncyclistService{
         const bitrate = bytes*8/this.mapping?.at(-1)?.time/1e6
         this.videoBitrate = Number.isFinite(bitrate) && bitrate>0 ? bitrate : undefined
         return this.videoBitrate
+    }
+
+    /**
+     * Measures the speed of the connection while the player fills its buffer at the start of the ride. To be called
+     * with every position that the player reports, also before the rider starts
+     */
+    onInitialLoad(time:number, e?:{networkState?:number, bufferedTime?:number}):void {
+        if (this.videoSource!=='remote' || this.isStopped)
+            return
+
+        this.fillMeter = this.fillMeter ?? new BufferFillMeter( (result) => this.logInitialLoad(result) )
+        this.fillMeter.onProgress(time, e?.bufferedTime, e?.networkState)
+    }
+
+    protected logInitialLoad({rate, isMinimum, seconds, bufferedAhead}:BufferFillResult):void {
+        const round = (value?:number,digits=2) => value===undefined ? undefined : n(value,digits)
+        const connectionSpeed = rate===undefined || this.videoBitrate===undefined ? undefined : rate*this.videoBitrate
+
+        this.logEvent({message:'video delivery rate', phase:'start', deliveryRate:round(rate), connectionSpeed:round(connectionSpeed), isMinimum,
+            videoBitrate:round(this.videoBitrate), measuredSeconds:round(seconds,1), bufferedAhead:round(bufferedAhead,1),
+            reason:rate===undefined ? 'buffer already full' : undefined})
     }
 
     getRate():number {
