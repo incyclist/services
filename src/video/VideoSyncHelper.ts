@@ -368,7 +368,7 @@ export class VideoSyncHelper extends IncyclistService{
 
             if (this.videoSource==='remote' && this.rlvStatus.timeRequested===undefined) {
                 this.deliveryMeter?.onProgress(time, this.bufferedTime, e.networkState)
-                this.remoteRateLimit?.onProgress(this.bufferedTime, e.networkState)
+                this.remoteRateLimit?.onProgress(this.bufferedTime, e.networkState, time)
             }
 
             if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested-SEEK_TOLERANCE) {
@@ -508,7 +508,7 @@ export class VideoSyncHelper extends IncyclistService{
 
         this.cntWaitingEvents++
         if (this.videoSource==='remote') {
-            this.onRemoteVideoWaiting(time, rate)
+            this.onRemoteVideoWaiting(time, rate, bufferedTime)
             return
         }
 
@@ -539,14 +539,14 @@ export class VideoSyncHelper extends IncyclistService{
     }
 
     /** a remote video waits because of its connection: it gets limited to what the connection delivers */
-    protected onRemoteVideoWaiting(time:number, rate:number) {
+    protected onRemoteVideoWaiting(time:number, rate:number, bufferedTime:number) {
         delete this.rlvStatus.rateRequested
         this.rlvStatus.rate = rate
         if (this.isPaused)
             return
 
         this.deliveryMeter?.onWaiting(time, this.lastRateSent)
-        this.remoteRateLimit?.onWaiting()
+        this.remoteRateLimit?.onWaiting(time, bufferedTime)
     }
 
     onActivityUpdate(routeDistance:number,speed:number) {

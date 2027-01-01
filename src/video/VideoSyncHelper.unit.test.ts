@@ -626,6 +626,15 @@ describe('VideoSyncHelper',()=>{
                 expect(sh.send).toHaveBeenCalledWith('rate-update',expect.closeTo(0.72))
             })
 
+            test('ignores the reported buffer, if the player has to wait in spite of it', () => {
+                const sh = limited()
+                sh.onVideoWaiting(110, 1, 500, [])
+                sh.onVideoPlaybackUpdate(110.5, 1, {bufferedTime:499.5, networkState:2, readyState:4})
+                expect(sh.remoteRateLimit.getLimit(499.5)).toBeCloseTo(0.72)
+                sh.onVideoPlaybackUpdate(111, 1, {bufferedTime:510, networkState:2, readyState:4})
+                expect(sh.remoteRateLimit.getLimit(510)).toBe(4)
+            })
+
             test('is no minimum: a slow rider still gets a slow video', () => {
                 // recorded in a car at 50 km/h, climbing at 10 km/h
                 const sh = limited({rate:0.72})
