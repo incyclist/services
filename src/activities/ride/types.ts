@@ -27,9 +27,15 @@ export type ActivitySummaryDisplayProperties = {
     /** present only when the donation line should be shown */
     donation?: ActivitySummaryDonation
     showSave?: boolean
+    /** the activity is being saved */
+    isSaving?: boolean
+    /** the user has saved the activity */
+    isSaved?: boolean
     /** set if the last attempt to save the activity failed: the activity is not stored yet and can be saved again */
     saveError?: 'storage-full' | 'failed'
     showContinue?: boolean
+    /** false: the ride is being saved or was saved, "Continue" must not be offered as an active option */
+    canContinue?: boolean
     showMap?: boolean
     // true for a route-less workout (routeType==='None') - there's no GPS/route data to show on
     // a map in this case, so the summary should render the workout profile instead (see
