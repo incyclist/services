@@ -94,4 +94,58 @@ describe('WorkoutDisplayService', () => {
             expect(request).toEqual({slope:0})
         })
     })
+
+    describe('onActivityUpdate', () => {
+
+        let service: WorkoutDisplayService
+        let pause: jest.Mock
+        let elapsed: number
+
+        // like in production: the activity reports 0 if the device does not provide any power
+        const update = (deviceData: {power?:number, speed:number}) => {
+            service.inject('DeviceRide', { getData: jest.fn().mockReturnValue(deviceData), getCyclingMode: jest.fn(), sendUpdate: jest.fn().mockResolvedValue(undefined) })
+            service.onActivityUpdate({time:1, speed:deviceData.speed, routeDistance:0, distance:1}, {speed:deviceData.speed, power:deviceData.power??0})
+        }
+
+        beforeEach(() => {
+            elapsed = 10000
+            pause = jest.fn()
+            service = new WorkoutDisplayService()
+            service.inject('Clock', { getElapsedMs: () => elapsed })
+            service['service'] = { pause } as unknown as WorkoutDisplayService['service']
+        })
+
+        afterEach(() => {
+            service.inject('DeviceRide', null)
+            service.inject('Clock', null)
+            jest.resetAllMocks()
+        })
+
+        test('device without power: workout is not paused while the bike is moving',()=>{
+            update({speed:25})
+            elapsed += 6000
+            update({speed:25})
+            expect(pause).not.toHaveBeenCalled()
+        })
+
+        test('device without power: workout is paused 5s after the bike has stopped',()=>{
+            update({speed:25})
+            elapsed += 4000
+            update({speed:0})
+            expect(pause).not.toHaveBeenCalled()
+            elapsed += 2000
+            update({speed:0})
+            expect(pause).toHaveBeenCalledWith('device')
+        })
+
+        test('device with power: workout is paused 5s after the last power, even if the bike is still rolling',()=>{
+            update({power:150, speed:25})
+            elapsed += 4000
+            update({power:0, speed:20})
+            expect(pause).not.toHaveBeenCalled()
+            elapsed += 2000
+            update({power:0, speed:15})
+            expect(pause).toHaveBeenCalledWith('device')
+        })
+    })
 })

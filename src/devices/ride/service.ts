@@ -1888,6 +1888,8 @@ export class DeviceRideService  extends TimeAwareService{
                     
         this.logEvent({message:'Data Update', device:adapterInfo.adapter.getName(), data, enabledCapabilities})
 
+        this.clearStaleData(selectedDevices, isSpeedOnlyMode)
+
         enabledCapabilities.forEach( capability=> {
             switch(capability) {
                 case IncyclistCapability.HeartRate:
@@ -1927,6 +1929,26 @@ export class DeviceRideService  extends TimeAwareService{
 
 
 
+    }
+
+    /**
+     * A device might lose a capability after it has already sent data (e.g. once its features are known).
+     * The last power or cadence must not be kept in that case, as it would look as if the user is still pedalling
+     */
+    protected clearStaleData(selectedDevices: Array<{capability:IncyclistCapability}>, isSpeedOnlyMode:boolean) {
+        // the simulator provides all data, without being selected
+        if (this.simulatorEnforced)
+            return
+
+        const isProvided = (capability:IncyclistCapability) => selectedDevices.some( sd=>sd.capability===capability)
+
+        // in speed only mode the power is calculated by the device that provides the speed
+        const hasPower = isProvided(IncyclistCapability.Power) || (isSpeedOnlyMode && isProvided(IncyclistCapability.Speed))
+
+        if (this.data.power!==undefined && !hasPower)
+            this.data.power = undefined
+        if (this.data.cadence!==undefined && !isProvided(IncyclistCapability.Cadence))
+            this.data.cadence = undefined
     }
 
     protected registerData(adapterInfo: AdapterRideInfo,_data:DeviceData) {
