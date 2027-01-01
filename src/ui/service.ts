@@ -84,7 +84,7 @@ export class UserInterfaceServcie extends IncyclistService {
             return
         }
 
-        if (this.launchPromise) {
+        if (this.launchPromise !== undefined) {
             this.logEvent({message:'onAppLaunch skipped', reason:'launch-in-progress'})
             return this.launchPromise
         }
