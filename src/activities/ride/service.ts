@@ -1221,6 +1221,14 @@ export class ActivityRideService extends TimeAwareService {
         this.emit('data', {gear: gearStr})
     }
 
+    /** Whether the data shows that the user is pedalling. Devices that only provide speed are trusted on speed */
+    protected isMoving({power,speed,cadence}:DeviceData):boolean {
+        if (power>0)
+            return true
+        const isSpeedOnly = power===undefined && cadence===undefined
+        return speed>0 && (isSpeedOnly || cadence>0)
+    }
+
     protected onDeviceData(data:DeviceData) {
 
         // not initialized yet
@@ -1249,7 +1257,7 @@ export class ActivityRideService extends TimeAwareService {
                 }
             }
             else if (this.state==='paused') {
-                if ( (data.power>0|| (data.speed>0 && data.cadence>0)) && this.current.isAutoResume && this.canContinue()) {
+                if ( this.isMoving(data) && this.current.isAutoResume && this.canContinue()) {
                     this.resume('system')
                     return;
                 }

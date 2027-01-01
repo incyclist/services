@@ -1,13 +1,13 @@
 {
   "name": "incyclist-services",
-  "version": "1.10.13",
+  "version": "1.10.14",
   "peerDependencies": {
     "gd-eventlog": "^0.1.27"
   },
   "dependencies": {
     "@garmin/fitsdk": "^21.223.0",
     "axios": "^1.23.0",
-    "incyclist-devices": "^3.0.71",
+    "incyclist-devices": "^3.0.73",
     "promise.any": "^2.0.6",
     "semver": "^7.8.6",
     "tcx-builder": "^1.1.1",
