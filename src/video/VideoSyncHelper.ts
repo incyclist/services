@@ -2,6 +2,7 @@ import { IncyclistService } from "../base/service";
 import { Observer } from "../base/types";
 import { RouteApiDetail } from "../routes/base/api/types";
 import { Route } from "../routes/base/model/route"
+import { VideoMapping } from "../routes/base/types"
 import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery, VideoSourceType } from "./types"
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
@@ -1339,6 +1340,22 @@ export class VideoSyncHelper extends IncyclistService{
 
     }
 
+    /**
+     * Some video files contain a last record that jumps back in time. As the last record represents the end
+     * of the video, the video would be stopped at this time
+     */
+    protected removeInvalidEnd(mappings:VideoMapping[]):VideoMapping[] {
+        const result = [...mappings]
+        while (result.length>1 && result.at(-1).time<result.at(-2).time) {
+            const removed = result.pop()
+            // the speed of the previous record was calculated from the removed one
+            const last = result.pop()
+            result.push({...last, videoSpeed:result.at(-1)?.videoSpeed ?? last.videoSpeed})
+            this.logEvent({message:'video mapping ignored', reason:'jumps back in time', time:n(removed.time,1), prevTime:n(last.time,1), distance:removed.distance})
+        }
+        return result
+    }
+
     protected   initCorrectedMapping( routeData:RouteApiDetail) {
 
         // Some video files contain an incomplete mapping (in extrem case: just one record with constant VideoSpeed)
@@ -1355,7 +1372,7 @@ export class VideoSyncHelper extends IncyclistService{
             const totalDistance = routeData.distance;
             const framerate = routeData.video.framerate
             
-            const newMappings = [...mappings]
+            const newMappings = this.removeInvalidEnd([...mappings])
             this.mapping = newMappings
 
             let lastRecord = newMappings.at(-1)
