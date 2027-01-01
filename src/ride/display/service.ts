@@ -395,7 +395,7 @@ export class RideDisplayService extends TimeAwareService implements ICurrentRide
 
     resume(requester: 'user' | 'device'='user') {
         try {
-            if (this.state!=='Paused')
+            if (this.state!=='Paused' || !this.getActivityRide().canContinue())
                 return
 
             this.logEvent({ message: "continue activity request",activity: this.activity?.id,userRequested: requester === 'user'});

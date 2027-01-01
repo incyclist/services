@@ -787,11 +787,13 @@ describe('RideDisplayService', () => {
     describe('run in background', () => {
         let service: any
         let setRunInBackground: jest.Mock
+        let canContinue: jest.Mock
 
         beforeEach(() => {
             setRunInBackground = jest.fn()
             Inject('UIBinding', { enableScreensaver: jest.fn(), disableScreensaver: jest.fn(), setRunInBackground })
-            Inject('ActivityRide', { getActivity: jest.fn().mockReturnValue({ id: 'a1' }), pause: jest.fn(), resume: jest.fn(), stop: jest.fn().mockResolvedValue(undefined), cleanup: jest.fn() })
+            canContinue = jest.fn().mockReturnValue(true)
+            Inject('ActivityRide', { getActivity: jest.fn().mockReturnValue({ id: 'a1' }), canContinue, pause: jest.fn(), resume: jest.fn(), stop: jest.fn().mockResolvedValue(undefined), cleanup: jest.fn() })
             Inject('WorkoutRide', { start: jest.fn(), pause: jest.fn(), resume: jest.fn(), stop: jest.fn() })
             Inject('DeviceRide', { pause: jest.fn(), stop: jest.fn(), off: jest.fn(), pauseLogging: jest.fn(), resumeLogging: jest.fn(), enforceSimulator: jest.fn() })
             Inject('RouteList', { getSelected: jest.fn().mockReturnValue(null), getStartSettings: jest.fn().mockReturnValue({}), unselect: jest.fn() })
@@ -822,6 +824,16 @@ describe('RideDisplayService', () => {
 
             service.resume(requester)
             expect(setRunInBackground.mock.calls).toEqual([[false], [true]])
+        })
+
+        test('a saved ride stays paused', () => {
+            service.state = 'Active'
+            service.pause()
+            canContinue.mockReturnValue(false)
+
+            service.resume()
+            expect(service.state).toBe('Paused')
+            expect(setRunInBackground.mock.calls).toEqual([[false]])
         })
 
         test('is disabled at the end of the ride', async () => {

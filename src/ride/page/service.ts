@@ -487,6 +487,14 @@ export class RidePageService extends IncyclistPageService implements IRidePageSe
     onMenuOpen(): void {
         try {
             const state = this.getRideDisplay().getState()
+
+            // a saved ride can't be resumed: show the summary, from where the rider leaves the ride
+            if (state === 'Paused' && this.getActivityRide().getSaveState() === 'saved') {
+                this.menuProps = this.buildFinishedMenuProps()
+                this.updatePageDisplay()
+                return
+            }
+
             const loadControl = this.getLoadControlProps()
             const showRideSettings = !this.isRideType('Workout')
             const videoRemoval = this.buildVideoRemoval()
