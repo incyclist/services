@@ -5,6 +5,26 @@ import { Route } from '../../../routes/base/model/route'
 
 describe('Activity', () => {
 
+    describe('getUploadStatus', () => {
+        const getStatus = (channel: string) => {
+            const links = { strava: { activity_id: '1', url: 'https://www.strava.com/activities/1' } }
+            const activity = new Activity({ summary: {}, details: { version: '5', links } } as unknown as ActivityInfo)
+            activity['getAppsService'] = jest.fn().mockReturnValue({ getConnectedServices: () => [{ key: 'strava', name: 'Strava' }] })
+            activity['getBindings'] = jest.fn().mockReturnValue({ appInfo: { getChannel: () => channel } })
+            return activity.getUploadStatus()
+        }
+
+        test.each(['mobile', 'desktop'])('%s channel: the uploaded activity can be opened', (channel) => {
+            expect(getStatus(channel)).toMatchObject([{ type: 'strava', status: 'success', url: 'https://www.strava.com/activities/1' }])
+        })
+
+        test('tv channel: no url, but the status is still reported', () => {
+            const [upload] = getStatus('tv')
+            expect(upload).toMatchObject({ type: 'strava', text: 'Strava', status: 'success' })
+            expect(upload.url).toBeUndefined()
+        })
+    })
+
     describe('getExportFileName', () => {
 
         let activity: Activity

@@ -22,6 +22,9 @@ export const getSupportEmail = (): string => process.env.SUPPORT_EMAIL ?? DEFAUL
 /** URL of the GitHub organisation (env override: GITHUB_URL) */
 export const getGitHubUrl = (): string => process.env.GITHUB_URL ?? DEFAULT_GITHUB_URL
 
+/** The URL as a text to read and type on another device: without protocol, 'www.' and trailing slash */
+export const getAddressText = (url: string): string => url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')
+
 /** PayPal donation URL (env override: DONATION_URL) */
 export const getDonationUrl = (): string => process.env.DONATION_URL ?? DEFAULT_DONATION_URL
 

@@ -1,5 +1,5 @@
 import { getBindings } from "../../../api";
-import { isDesktopApp } from "../../../utils/platform";
+import { isDesktopApp, isTV } from "../../../utils/platform";
 import { IAppInfo } from "../../../api/appInfo";
 import { Injectable, Singleton } from "../../../base/decorators";
 import { IncyclistService } from "../../../base/service";
@@ -9,7 +9,7 @@ import { useUserSettings } from "../../service";
 import { COPY, compactVersionText, copiedMessage } from "../../support/copy";
 import { getDonationChannels, getDonationMode } from "../../support/donation";
 import { buildSupportEmail } from "../../support/mailto";
-import { getDonationUrl, getGitHubUrl, getPrivacyUrl, getSlackUrl, getStravaUrl, getSupportEmail, getSupportPageUrl } from "../../support/urls";
+import { getAddressText, getDonationUrl, getGitHubUrl, getPrivacyUrl, getSlackUrl, getStravaUrl, getSupportEmail, getSupportPageUrl } from "../../support/urls";
 import type {
     DonationClickId, SupportAppInfoDisplayProps, SupportDonationDisplayProps, SupportHelpLink,
     SupportLinkClickId, SupportSettingsDisplayProps
@@ -76,6 +76,8 @@ export class SupportSettingsDisplayService extends IncyclistService {
                 helpTitle: COPY.helpTitle,
                 helpLinks: this.buildHelpLinks(),
                 donation: this.buildDonation(),
+                // a TV app must not open a browser, and the card has nothing but links
+                ...(isTV(this.getAppInfo()) ? { hideDonation: true } : {}),
             }
         }
         catch(err) {
@@ -123,6 +125,7 @@ export class SupportSettingsDisplayService extends IncyclistService {
             uiVersion,
             uuid: this.getUserSettings().get('uuid', null),
             privacyUrl: getPrivacyUrl(),
+            privacyAddress: isTV(appInfo) ? getAddressText(getPrivacyUrl()) : undefined,
             labels: {
                 appVersion: COPY.appVersionLabel,
                 uiVersion: COPY.uiVersionLabel,
@@ -139,6 +142,7 @@ export class SupportSettingsDisplayService extends IncyclistService {
     protected buildHelpLinks(): SupportHelpLink[] {
         const appInfo = this.getAppInfo()
         const desktop = isDesktopApp(appInfo)
+        const tv = isTV(appInfo)
         const mail = buildSupportEmail({
             address: getSupportEmail(),
             uuid: this.getUserSettings().get('uuid', null),
@@ -147,10 +151,13 @@ export class SupportSettingsDisplayService extends IncyclistService {
         })
 
         return [
-            { id: 'strava', label: COPY.stravaLabel, shortLabel: COPY.stravaShortLabel, url: getStravaUrl() },
-            { id: 'slack', label: COPY.slackLabel, shortLabel: COPY.slackShortLabel, url: getSlackUrl() },
+            { id: 'strava', label: COPY.stravaLabel, shortLabel: COPY.stravaShortLabel, url: getStravaUrl(),
+                addressText: tv ? getAddressText(getStravaUrl()) : undefined },
+            { id: 'slack', label: COPY.slackLabel, shortLabel: COPY.slackShortLabel, url: getSlackUrl(),
+                addressText: tv ? getAddressText(getSlackUrl()) : undefined },
             {
                 id: 'email', label: mail.address, shortLabel: COPY.emailShortLabel, url: mail.url,
+                addressText: tv ? mail.address : undefined,
                 email: {
                     address: mail.address,
                     subject: mail.subject,

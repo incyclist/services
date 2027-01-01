@@ -4,6 +4,7 @@ import { DisplayExportInfo, DisplayUploadInfo, ActivityUploadStatus } from "../.
 import { ActivityInfo, DEFAULT_ACTIVITY_TITLE, DEFAULT_SPORT_ACTIVITY_TITLE } from "../model";
 import { ActivitiesRepository, DB_VERSION } from "../repo";
 import { getBindings } from "../../../api";
+import { isTV } from "../../../utils/platform";
 import { RouteSettings } from "../../../routes/list/cards/types";
 import { RouteCard } from "../../../routes/list/cards/RouteCard";
 import { OnlineStateMonitoringService, useOnlineStatusMonitoring } from "../../../monitoring";
@@ -267,6 +268,9 @@ export class Activity implements ActivityInfo{
         // 'unknown', so UI callers can tell "not yet synced" apart from "we don't know yet"
         const stillLoading = !this.details && this.isLoading()
 
+        // a TV app must not open a browser, so there is nothing to open there
+        const canOpenUrl = !isTV(this.getBindings()?.appInfo)
+
         const services = this.getAppsService().getConnectedServices('ActivityUpload')
         services.forEach( service => {
             let status:ActivityUploadStatus = stillLoading ? 'loading' : 'unknown'
@@ -278,7 +282,7 @@ export class Activity implements ActivityInfo{
             }
 
             uploads.push({
-                type:service.key,status, url:info?.url,text:service.name, synchronizing:this.isUploading(service.key)
+                type:service.key,status, url: canOpenUrl ? info?.url : undefined,text:service.name, synchronizing:this.isUploading(service.key)
             })    
         })
 

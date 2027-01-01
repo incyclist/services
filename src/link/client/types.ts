@@ -162,6 +162,8 @@ export interface LinkRecoveryInfo {
 export interface LocalLinkClientDisplayProps {
     /** false: render nothing (toggle off, bindings missing, or the app is not supported) */
     available: boolean
+    /** true on a TV: don't offer to open the app's store page, a TV app must not open a browser */
+    hideStoreLink?: boolean
     links: LinkClientLink[]
     /** a `check()` is running */
     checking: boolean
