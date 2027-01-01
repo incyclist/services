@@ -1684,6 +1684,87 @@ describe('ActivityRideService',()=>{
             expect(onResumed).toHaveBeenCalledTimes(1)
         })
 
+        test('leaves the group ride as soon as the ride is stored, without waiting for the upload',async ()=>{
+            let finish: (success:boolean)=>void
+            ;(service as any)._convertAndUpload.mockReturnValue(new Promise<boolean>(resolve => {finish = resolve}))
+
+            const observer = service.save()
+            await new Promise(resolve => setTimeout(resolve, 20))
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.getSaveState()).toBe('saving')
+
+            finish(true)
+            await observer.wait()
+            expect(onSaved).toHaveBeenCalledTimes(1)
+            expect(service.getSaveState()).toBe('saved')
+        })
+
+        test('pedalling does not start a ride that is being saved',async ()=>{
+            const s = service as any
+            s.state = 'ininitalized'
+            s.start = jest.fn()
+            const observer = service.save()
+            pedal()
+            expect(s.start).not.toHaveBeenCalled()
+            await observer.wait()
+        })
+
+        describe('slow upload',()=>{
+            let finish: ()=>void
+            let get: jest.Mock
+
+            beforeEach( ()=>{
+                jest.useFakeTimers()
+                get = jest.fn().mockReturnValue({})
+                const s = service as any
+                s.getRepo = jest.fn(()=>({ save, get }))
+                s.getActivityUploadFactory = jest.fn(()=>({ upload: jest.fn((activity:ActivityDetails)=> new Promise<void>( resolve => {
+                    finish = ()=>{
+                        activity.links = {strava:{activity_id:'1',url:'x'}} as unknown as ActivityDetails['links']
+                        resolve()
+                    }
+                }))}))
+            })
+
+            afterEach( ()=>{
+                jest.useRealTimers()
+            })
+
+            test('a fast upload is waited for and not stored again',async ()=>{
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(9000)
+                finish()
+                expect(await result).toBe(true)
+                expect(save).not.toHaveBeenCalled()
+                expect(jest.getTimerCount()).toBe(0)
+            })
+
+            test('after 10s it is not waited for anymore, its links are stored once it has finished',async ()=>{
+                const activity = (service as any).activity
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(10000)
+                expect(await result).toBe(false)
+
+                // the rider has started the next ride
+                ;(service as any).activity = { id:'next', logs:[] }
+                finish()
+                await jest.advanceTimersByTimeAsync(0)
+                expect(save).toHaveBeenCalledTimes(1)
+                expect(save.mock.calls[0][0].details).toBe(activity)
+                expect(save.mock.calls[0][0].details.links.strava.activity_id).toBe('1')
+            })
+
+            test('a ride that was deleted in the meantime is not stored again',async ()=>{
+                const result = (service as any).upload('tcx')
+                await jest.advanceTimersByTimeAsync(10000)
+                await result
+                get.mockReturnValue(undefined)
+                finish()
+                await jest.advanceTimersByTimeAsync(0)
+                expect(save).not.toHaveBeenCalled()
+            })
+        })
+
         test('save state: unsaved, saving, saved',async ()=>{
             expect(service.getSaveState()).toBe('unsaved')
             const observer = service.save()

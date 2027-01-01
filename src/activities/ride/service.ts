@@ -34,6 +34,7 @@ import { sleep } from "../../utils/sleep";
 import { TimeAwareService } from "../../clock";
 
 const SAVE_INTERVAL = 5000;
+const UPLOAD_MAX_WAIT = 10_000   // in ms, a slower upload continues in the background
 
 const DAY = 24 * 60 * 60 * 1000
 const DONATE_CLICKED_PAUSE = 365 * DAY
@@ -635,8 +636,9 @@ export class ActivityRideService extends TimeAwareService {
             // confused with "was this a workout ride": a workout ridden against a route also has
             // routeType!=='None' and correctly gets a map/preview like any other route ride.
             const showWorkoutSummary = this.activity?.routeType==='None'
-            const showSave = this.activity!==undefined && !this.isSaveDone;
-            const showDelete = this.activity!==undefined && !this.isSaveDone;
+            const isSaved = this.getSaveState()==='saved'
+            const showSave = this.activity!==undefined && !isSaved;
+            const showDelete = this.activity!==undefined && !isSaved;
             const showContinue = this.state!=='completed'
 
             const hasGPX = this.activity?.logs?.some( (log) => !!log.lat && !!log.lng)
@@ -734,7 +736,7 @@ export class ActivityRideService extends TimeAwareService {
             if (mode === 'website')
                 return this.setDonateDecision(false, { mode, reason: 'website-mode' })
 
-            if (!this.isSaveDone)
+            if (this.getSaveState()!=='saved')
                 return undefined
 
             const { reason, activities } = this.getDonateBlockReason()
@@ -855,7 +857,7 @@ export class ActivityRideService extends TimeAwareService {
             try {
                 emit('start',success)
 
-                const storing = this._save()
+                const storing = this._save().then( result => this.onUserSaveResult(activity,result))
                 success = await this._convertAndUpload()
                 const stored = await storing
 
@@ -864,17 +866,7 @@ export class ActivityRideService extends TimeAwareService {
                 }).catch( err=>{ this.logError(err,'save') })
 
                 // an activity that could not be stored stays unsaved: the user can fix the cause (e.g. free up space) and try again
-                if (stored==='saved') {
-                    // a slow upload might end after the next ride was started: that one is not saved and goes on
-                    if (this.activity===activity) {
-                        this.saveError = undefined
-                        this.isSaveDone = true;
-                        this.emit('saved')
-                    }
-                }
-                else {
-                    if (this.activity===activity)
-                        this.saveError = stored
+                if (stored!=='saved') {
                     success = false
                     emit('save.error',stored)
                 }
@@ -1251,7 +1243,7 @@ export class ActivityRideService extends TimeAwareService {
                 this.emit('data')
             }
             else  {
-                if (this.state==='ininitalized' && (data.speed>0)) {
+                if (this.state==='ininitalized' && (data.speed>0) && this.getSaveState()==='unsaved') {
                     this.start()
                 }
 
@@ -1351,6 +1343,23 @@ export class ActivityRideService extends TimeAwareService {
             this.logError(err,'_save')
             return 'failed'
         }
+    }
+
+    /** The ride ends as soon as it is stored: conversion and upload might take much longer */
+    protected onUserSaveResult(activity:ActivityDetails, result:ActivitySaveResult):ActivitySaveResult {
+        // the next ride was started already: that one is not saved and goes on
+        if (this.activity!==activity)
+            return result
+
+        if (result==='saved') {
+            this.saveError = undefined
+            this.isSaveDone = true
+            this.emit('saved')
+        }
+        else {
+            this.saveError = result
+        }
+        return result
     }
 
     protected onSaveResult(result:ActivitySaveResult|undefined) {
@@ -1479,17 +1488,43 @@ export class ActivityRideService extends TimeAwareService {
     protected async upload(format:string):Promise<boolean> {
 
         const factory =  this.getActivityUploadFactory()
-        
-        this.saveObserver.emit('upload.start',format)
-        try {
-            await factory.upload( this.activity, format.toLowerCase())
-            this.saveObserver.emit('upload.done', format, true)
-            return true
+        const activity = this.activity
+        const observer = this.saveObserver
+        let timedOut = false
+
+        const run = async ():Promise<boolean> => {
+            try {
+                await factory.upload( activity, format.toLowerCase())
+                if (timedOut)
+                    await this.saveLateUpload(activity)
+                observer?.emit('upload.done', format, true)
+                return true
+            }
+            catch(err) {
+                observer?.emit('upload.error', format, err)
+                return false
+            }
         }
-        catch(err) {
-            this.saveObserver.emit('upload.error', format, err)
-            return false
-        }
+
+        observer?.emit('upload.start',format)
+
+        let timer:ReturnType<typeof setTimeout>
+        const timeout = new Promise<boolean>( resolve => {
+            timer = setTimeout( ()=> {
+                timedOut = true
+                this.logEvent({message:'activity upload continues in background', activity:activity?.id})
+                resolve(false)
+            }, UPLOAD_MAX_WAIT)
+        })
+
+        return Promise.race([run(),timeout]).finally( ()=> { clearTimeout(timer) })
+    }
+
+    /** The upload has added the links to the activity, but the ride might have been left - or deleted - in the meantime */
+    protected async saveLateUpload(activity:ActivityDetails):Promise<void> {
+        const repo = this.getRepo()
+        if (repo.get(activity.id))
+            await repo.save({summary:buildSummary(activity),details:activity},true)
     }
 
     protected getRepo() {
