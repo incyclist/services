@@ -1388,10 +1388,17 @@ export class VideoSyncHelper extends IncyclistService{
             else
                 this.limitRateToAchieved()
 
-            // the timers of a hidden window are slowed down: it does not tell anything about the computer
-            if (!isWindowHidden())
+            if (this.isStalledByRate())
                 this.localRateLimit?.onStalled(this.rlvStatus.rate)
         }
+    }
+
+    /**
+     * A seek or a start after a pause can take long at any rate, and the timers of a hidden window are slowed down:
+     * these stalls do not tell anything about the rate the computer is able to play
+     */
+    protected isStalledByRate():boolean {
+        return this.rlvStatus.timeRequested===undefined && this.videoTimeAtResume===undefined && !isWindowHidden()
     }
 
     /**

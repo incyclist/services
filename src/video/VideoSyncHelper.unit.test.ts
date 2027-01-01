@@ -489,6 +489,47 @@ describe('VideoSyncHelper',()=>{
                 expect(sh.limitRate(2)).toBe(2)
             })
 
+            test('a slow forward is no reason to limit the rate', () => {
+                const sh = setup({}, {}, 'local')
+                for (let i=1;i<=3;i++) {
+                    playFor(sh, 10, 1.5)
+                    sh.updateTime(i*100)
+                    jest.advanceTimersByTime(2500)
+                    sh.checkIfStalled()
+                    sh.onVideoPlaybackUpdate(i*100+0.1, 1.5, {bufferedTime:4000})
+                }
+                expect(events(sh,'video stalled')).toHaveLength(3)
+                expect(sh.localRateLimit.get()).toBeUndefined()
+            })
+
+            test('a slow start after a pause is no reason to limit the rate', () => {
+                const sh = setup({}, {}, 'local')
+                for (let i=1;i<=3;i++) {
+                    playFor(sh, 10, 1.5)
+                    sh.pause()
+                    jest.advanceTimersByTime(5000)
+                    sh.resume()
+                    jest.advanceTimersByTime(2500)
+                    sh.checkIfStalled()
+                }
+                expect(events(sh,'video stalled').length).toBeGreaterThan(1)
+                expect(sh.localRateLimit.get()).toBeUndefined()
+            })
+
+            test('a stall in a hidden window is no reason to limit the rate', () => {
+                Object.defineProperty(globalThis, 'document', { value: { visibilityState:'hidden' }, configurable: true })
+                try {
+                    const sh = setup({}, {}, 'local')
+                    stall(sh, 1.5)
+                    stall(sh, 1.5)
+                    expect(events(sh,'video stalled')).toHaveLength(2)
+                    expect(sh.localRateLimit.get()).toBeUndefined()
+                }
+                finally {
+                    delete (globalThis as { document?: unknown }).document
+                }
+            })
+
             test.each(['remote','converted'])('does not exist for a %s video', (source) => {
                 expect(setup({}, {}, source).localRateLimit).toBeUndefined()
             })
