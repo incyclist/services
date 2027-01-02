@@ -165,6 +165,11 @@ describe('RemoteRateLimit', () => {
             expect(limit.getLimit(35)).toBeCloseTo(0.63 + 0.5)
         })
 
+        test('is trusted, if it is a player without network state (mobile)', () => {
+            limit.onProgress(499, undefined, 201)
+            expect(limit.getLimit(35)).toBeGreaterThan(1)
+        })
+
         test('carefully gets more, if it does not have to wait anymore', () => {
             for (let i = 1; i <= 36; i++) {
                 after(1)

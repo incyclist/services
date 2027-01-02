@@ -100,7 +100,7 @@ export class RemoteRateLimit {
         if (this.base === undefined)
             return
 
-        this.checkTrusted(videoTime + bufferedTime)
+        this.checkTrusted(videoTime + bufferedTime, networkState)
         const isBufferKnown = networkState !== undefined && this.untrustedEnd === undefined
         const buffer = this.getUsableBuffer(bufferedTime)
         const isFull = networkState === undefined ? buffer >= FULL_BUFFER : networkState === NETWORK_IDLE
@@ -130,7 +130,10 @@ export class RemoteRateLimit {
     }
 
     /** the end of a wrong buffer does not move. It can be earlier after a new lap or a seek, but is still not proven */
-    private checkTrusted(end: number): void {
+    private checkTrusted(end: number, networkState?: number): void {
+        // only the HTML video element (which knows its network state) reports a wrong buffer
+        if (networkState === undefined)
+            this.untrustedEnd = undefined
         if (this.untrustedEnd === undefined || !Number.isFinite(end))
             return
         if (end > this.untrustedEnd + MIN_GROWTH)
