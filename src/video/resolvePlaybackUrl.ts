@@ -1,4 +1,4 @@
-import { isWindows } from '../utils/fileurl'
+import { isWindows, normalizeNetworkUrl } from '../utils/fileurl'
 
 /**
  * Rewrites a route's stored video URL into the scheme actually used for playback.
@@ -19,7 +19,7 @@ export const resolvePlaybackUrl = (url?: string): string | undefined => {
     if (!url)
         return undefined
 
-    let fileName = url
+    let fileName = isWindows() ? normalizeNetworkUrl(url) : url
     const lc = url.toLowerCase()
 
     if (fileName.startsWith('incyclist:'))

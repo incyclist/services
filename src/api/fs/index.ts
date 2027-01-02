@@ -25,6 +25,9 @@ export interface IFileSystem {
     unlink(path)
     /** optional: size of a file in bytes (used to report the size of downloaded videos) */
     stat?(path:string):Promise<{size:number}>
+    /** optional: true if {@link rename} can replace an existing file */
+    canRename?():boolean
+    rename?(from:string,to:string):Promise<boolean>
 
     access(path:string,mode?:number):Promise<void>
 

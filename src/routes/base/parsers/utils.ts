@@ -1,5 +1,5 @@
 import { FileInfo,  getBindings} from "../../../api";
-import { normalizeFileUrl } from '../../../utils/fileurl'
+import { isNetworkPath, isWindows, normalizeFileUrl } from '../../../utils/fileurl'
 import { RouteInfoText } from "../types";
 import { JSONObject } from "../../../utils/xml";
 import { LocalizedText } from "../../../i18n";
@@ -243,6 +243,10 @@ const handleFileUrlPath = (fileName: string): string => {
 }
 
 export const buildFileUrl = (normalizedPath: string): string => {
+    if (isNetworkPath(normalizedPath)) {
+        // \\server\share\a.mp4: the server is the host of the URL
+        return `file://${encodeURI(normalizedPath.slice(2).replaceAll('\\', '/'))}`
+    }
     if (isAbsolutePath(normalizedPath)) {
         if (/^[A-Za-z]:/.exec(normalizedPath)) {
             return `file:///${encodeURI(normalizedPath)}`;
@@ -255,13 +259,19 @@ export const buildFileUrl = (normalizedPath: string): string => {
 /**
  * Converts a local `file:///` or `video:///` URL to the path of the file, as expected by the fs binding:
  * percent-encoding is decoded, an absolute POSIX path keeps its leading `/` and a Windows path has no leading `/`
- * before its drive letter (`file:///C:/videos/a.mp4` -> `C:/videos/a.mp4`).
+ * before its drive letter (`file:///C:/videos/a.mp4` -> `C:/videos/a.mp4`). On Windows, a URL with a host is a network
+ * path (`file://nas/videos/a.mp4` -> `\\\\nas\\videos\\a.mp4`).
  *
  * @param decode set to `false` to keep the percent-encoding as it is stored in the URL
  * @returns the path, or `undefined` if the URL is no local file URL
  */
 export const fileUrlToPath = (url?: string, decode = true): string | undefined => {
     url = normalizeFileUrl(url)
+    if (isWindows() && /^(file|video):\/\/[^/\\.][^/\\]*\//.test(url ?? '')) {
+        const networkPath = `\\\\${url.slice(url.indexOf('://') + 3).replaceAll('/', '\\')}`
+        return decode ? safeDecode(networkPath) : networkPath
+    }
+
     const scheme = ['file:///', 'video:///'].find(prefix => url?.startsWith(prefix))
     if (!scheme)
         return undefined

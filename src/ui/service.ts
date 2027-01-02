@@ -10,7 +10,7 @@ import { useDeviceAccess } from "../devices/access";
 import { useDeviceConfiguration } from "../devices/configuration";
 import { useDevicePairing } from "../devices/pairing";
 import { initPairingVisitTracker, usePairingVisitTracker } from "../devices/page/base/visit-log-factory";
-import { useFreeRideService, useRouteList } from "../routes";
+import { useFreeRideService, useRouteHandover, useRouteList } from "../routes";
 import { useWorkoutList } from "../workouts";
 import { useActiveRides, useActivityList } from "../activities";
 import { IMessageQueueBinding } from "../api/mq";
@@ -150,6 +150,7 @@ export class UserInterfaceServcie extends IncyclistService {
                 this.logEvent({message:'onAppExit called'})
 
                 this.stopHeartbeatWorker()
+                this.getRouteHandover().stop()
                 this.sendAppExitMessage()
                 this.closePairingVisitOnExit()
                 IncyclistPageService.closePage()
@@ -623,7 +624,7 @@ export class UserInterfaceServcie extends IncyclistService {
             useActiveRides()
 
             const promises = [
-                routes.preload().wait(),
+                routes.preload().wait().then( ()=> this.getRouteHandover().init()),
                 freeRide.init(),
                 workouts.preload().wait(),
                 activities.preload().wait()
@@ -747,6 +748,11 @@ export class UserInterfaceServcie extends IncyclistService {
         }
     }
 
+
+    @Injectable
+    protected getRouteHandover() {
+        return useRouteHandover()
+    }
 
     @Injectable
     protected getMessageQueue ():IMessageQueueBinding {
