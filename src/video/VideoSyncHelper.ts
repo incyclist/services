@@ -1372,14 +1372,14 @@ export class VideoSyncHelper extends IncyclistService{
             const totalDistance = routeData.distance;
             const framerate = routeData.video.framerate
             
-            const newMappings = this.removeInvalidEnd([...mappings])
+            const newMappings = this.removeInvalidEnd(mappings)
             this.mapping = newMappings
 
             let lastRecord = newMappings.at(-1)
             let error = false
 
             // if the mappings do not cover the full distance, fill up with records containing constant speed (every 1s)
-            while (lastRecord?.distance<totalDistance && lastRecord?.videoSpeed && !error) {
+            while (lastRecord?.distance<totalDistance && lastRecord?.videoSpeed>0 && !error) {
                 try {
                     let time = Math.floor(lastRecord.time)+1
                     const t = time-lastRecord.time

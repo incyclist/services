@@ -116,8 +116,20 @@ describe('VideoSyncHelper',()=>{
         })
 
         test('valid mappings are not changed', () => {
-            const helper = create()
-            expect(helper.removeInvalidEnd(helper.mapping)).toEqual(helper.mapping)
+            const {mappings} = (routeData as unknown as RouteApiDetail).video!
+            expect(create().mapping.slice(0,mappings.length)).toEqual(mappings)
+        })
+
+        test.each([
+            ['the inserted first record', [{distance:50,time:5,videoSpeed:-100},{distance:1000,time:2,videoSpeed:-100}]],
+            ['the only valid record', [{distance:0,time:5,videoSpeed:-100},{distance:1000,time:2,videoSpeed:-100}]],
+            ['the record before', [{distance:0,time:0,videoSpeed:36},{distance:900,time:90,videoSpeed:-3.6},{distance:895,time:95,videoSpeed:-5},{distance:1000,time:20,videoSpeed:-5}]]
+        ])('does not fill up with the negative speed of %s', (_,mappings) => {
+            const data = structuredClone(routeData) as unknown as RouteApiDetail
+            data.distance = 1000
+            data.video!.mappings = mappings as any
+            const helper = new VideoSyncHelper(createFromJson(data),0,{loopMode:false}) as any
+            expect(helper.mapping.length).toBeLessThanOrEqual(mappings.length)
         })
     })
 
