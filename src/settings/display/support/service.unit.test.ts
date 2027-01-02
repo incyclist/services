@@ -137,6 +137,25 @@ describe('SupportSettingsDisplayService', () => {
             expect(props.helpLinks[2].email.copiedMessage).toBeUndefined()
             expect(props.appInfo.uuidActionLabel).toBe('Share')
         })
+
+        test('tv channel: links as QR codes with a readable address, and no donation card', () => {
+            channel = 'tv'
+            platform = 'android'
+            process.env.SLACK_URL = 'https://slack.test/join'
+            const props = service.getDisplayProps()
+            expect(props.linksAsQrCode).toBe(true)
+            expect(props.hideDonation).toBe(true)
+            expect(props.helpLinks[2].url).toMatch(/^mailto:/)
+            expect(props.appInfo.privacyAddress).toBe('incyclist.com/privacy')
+            expect(props.helpLinks.map(l => l.addressText)).toEqual(['strava.com/clubs/1029407', 'slack.test/join', 'support@incyclist.com'])
+        })
+
+        test.each(['mobile', 'desktop', 'web'])('%s channel keeps the links and the donation card', (c) => {
+            channel = c
+            const props = service.getDisplayProps()
+            expect(props.linksAsQrCode).toBeUndefined()
+            expect(props.hideDonation).toBeUndefined()
+        })
     })
 
     describe('open / close', () => {

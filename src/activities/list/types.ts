@@ -74,6 +74,8 @@ export type ActivityUploadStatus  = 'success' | 'failed' | 'unknown' | 'loading'
 export type DisplayUploadInfo = {
     type: string,
     url?: string,
+    /** true on a TV: show the url as a QR code instead of opening it, a TV app must not open a browser */
+    urlAsQrCode?: boolean,
     status: ActivityUploadStatus
     text?: string
     synchronizing?: boolean

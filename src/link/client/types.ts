@@ -162,6 +162,8 @@ export interface LinkRecoveryInfo {
 export interface LocalLinkClientDisplayProps {
     /** false: render nothing (toggle off, bindings missing, or the app is not supported) */
     available: boolean
+    /** true on a TV: show the address of the app's store page as a QR code, a TV app must not open a browser */
+    storeLinkAsQrCode?: boolean
     links: LinkClientLink[]
     /** a `check()` is running */
     checking: boolean

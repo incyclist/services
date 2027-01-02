@@ -1,5 +1,5 @@
 import { getBindings } from "../../../api";
-import { isDesktopApp } from "../../../utils/platform";
+import { isDesktopApp, isTV } from "../../../utils/platform";
 import { IAppInfo } from "../../../api/appInfo";
 import { Injectable, Singleton } from "../../../base/decorators";
 import { IncyclistService } from "../../../base/service";
@@ -9,7 +9,7 @@ import { useUserSettings } from "../../service";
 import { COPY, compactVersionText, copiedMessage } from "../../support/copy";
 import { getDonationChannels, getDonationMode } from "../../support/donation";
 import { buildSupportEmail } from "../../support/mailto";
-import { getDonationUrl, getGitHubUrl, getPrivacyUrl, getSlackUrl, getStravaUrl, getSupportEmail, getSupportPageUrl } from "../../support/urls";
+import { getAddressText, getDonationUrl, getGitHubUrl, getPrivacyUrl, getSlackUrl, getStravaUrl, getSupportEmail, getSupportPageUrl } from "../../support/urls";
 import type {
     DonationClickId, SupportAppInfoDisplayProps, SupportDonationDisplayProps, SupportHelpLink,
     SupportLinkClickId, SupportSettingsDisplayProps
@@ -76,6 +76,8 @@ export class SupportSettingsDisplayService extends IncyclistService {
                 helpTitle: COPY.helpTitle,
                 helpLinks: this.buildHelpLinks(),
                 donation: this.buildDonation(),
+                // a TV app must not open a browser
+                ...(isTV(this.getAppInfo()) ? { linksAsQrCode: true, hideDonation: true } : {}),
             }
         }
         catch(err) {
@@ -123,6 +125,7 @@ export class SupportSettingsDisplayService extends IncyclistService {
             uiVersion,
             uuid: this.getUserSettings().get('uuid', null),
             privacyUrl: getPrivacyUrl(),
+            privacyAddress: getAddressText(getPrivacyUrl()),
             labels: {
                 appVersion: COPY.appVersionLabel,
                 uiVersion: COPY.uiVersionLabel,
@@ -147,10 +150,13 @@ export class SupportSettingsDisplayService extends IncyclistService {
         })
 
         return [
-            { id: 'strava', label: COPY.stravaLabel, shortLabel: COPY.stravaShortLabel, url: getStravaUrl() },
-            { id: 'slack', label: COPY.slackLabel, shortLabel: COPY.slackShortLabel, url: getSlackUrl() },
+            { id: 'strava', label: COPY.stravaLabel, shortLabel: COPY.stravaShortLabel, url: getStravaUrl(),
+                addressText: getAddressText(getStravaUrl()) },
+            { id: 'slack', label: COPY.slackLabel, shortLabel: COPY.slackShortLabel, url: getSlackUrl(),
+                addressText: getAddressText(getSlackUrl()) },
             {
                 id: 'email', label: mail.address, shortLabel: COPY.emailShortLabel, url: mail.url,
+                addressText: mail.address,
                 email: {
                     address: mail.address,
                     subject: mail.subject,

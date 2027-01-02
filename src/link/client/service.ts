@@ -7,6 +7,7 @@ import type { DeviceAccessService } from '../../devices/access/service'
 import { useDevicePairing } from '../../devices/pairing/service'
 import { useRideDisplay } from '../../ride/display/service'
 import type { CurrentRideState } from '../../ride/base/types'
+import { isTV } from '../../utils/platform'
 import { LINK_MAX_AUTH_KIDS } from '../consts'
 import type { LinkAuthCandidate, LinkClientMessageBodies, LinkProtocolVersion, LinkRecord, LinkServerMessage, PairedBody, SessionBody } from '../types'
 import { fromBase64Url } from '../utils'
@@ -168,6 +169,7 @@ export class LocalLinkClientService extends IncyclistService {
             const available = this.isSupported()
             return {
                 available,
+                ...this.getStoreLinkProps(),
                 links: available ? this.store.getAll().map(r => this.toLink(r)) : [],
                 checking: this.checkRun !== undefined,
                 searchBlocked: this.searchBlocked ? { ...this.searchBlocked } : undefined,
@@ -180,11 +182,16 @@ export class LocalLinkClientService extends IncyclistService {
             this.logError(err as Error, 'getDisplayProps')
             // fallback: the feature renders as not available
             return {
-                available: false, links: [], checking: false,
+                available: false, ...this.getStoreLinkProps(), links: [], checking: false,
                 recovery: { autoBrowsesUsed: 0, autoBrowsesMax: RECOVERY_MAX_PER_SESSION },
                 discovery: { phase: 'idle' }, pairing: { step: 'idle' },
             }
         }
+    }
+
+    /** A TV app must not open a browser, and the store page would be opened as a web link */
+    protected getStoreLinkProps(): Pick<LocalLinkClientDisplayProps, 'storeLinkAsQrCode'> {
+        return isTV(getBindings()?.appInfo) ? { storeLinkAsQrCode: true } : {}
     }
 
     /** The open session of a computer, if any. */
