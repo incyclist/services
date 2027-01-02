@@ -129,6 +129,7 @@ jest.mock('../routes', () => ({
     ...jest.requireActual('../routes'),
     useRouteList: jest.fn(),
     useFreeRideService: jest.fn(),
+    useRouteHandover: jest.fn(() => ({ init: async () => undefined, stop: () => undefined })),
 }))
 jest.mock('../workouts', () => ({
     ...jest.requireActual('../workouts'),
@@ -167,6 +168,14 @@ describe('UserInterfaceServcie - preloadData', () => {
         await service.preloadData()
 
         expect(activities.useActiveRides).toHaveBeenCalled()
+    })
+
+    test('looks for routes of Video Studio after the routes were loaded', async () => {
+        const order: string[] = []
+        ;(routes.useRouteList as jest.Mock).mockReturnValue({ preload: () => ({ wait: async () => { order.push('routes') } }) })
+        ;(routes.useRouteHandover as jest.Mock).mockReturnValueOnce({ init: async () => { order.push('handover') } })
+        await service.preloadData()
+        expect(order).toEqual(['routes', 'handover'])
     })
 })
 

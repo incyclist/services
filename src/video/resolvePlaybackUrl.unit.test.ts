@@ -63,6 +63,15 @@ describe('resolvePlaybackUrl', () => {
             expect(resolvePlaybackUrl(url)).toBe(url)
         })
 
+        test.each([
+            ['file://nas/videos/a%20b.mp4', 'file://nas/videos/a%20b.mp4'],
+            ['file://%5C%5Cnas%5Cvideos%5Ca.mp4', 'file://nas/videos/a.mp4'],
+            ['video://\\\\nas\\videos\\a.mp4', 'file://nas/videos/a.mp4'],
+        ])('network path %s', (url, expected) => {
+            setPlatform('win32')
+            expect(resolvePlaybackUrl(url)).toBe(expected)
+        })
+
         test.each(['linux', 'darwin', 'android', 'ios', undefined])('is not touched on %s', (platform) => {
             setPlatform(platform)
             expect(resolvePlaybackUrl('file:///C:%5CVideos%5Ca.mp4')).toBe('file:///C:%5CVideos%5Ca.mp4')

@@ -366,3 +366,36 @@ describe('fileUrlToPath with a two-slash Windows url', () => {
         expect(fileUrlToPath(url)).toBe(expected)
     })
 })
+
+describe('Windows network paths', () => {
+    beforeEach(() => setPlatform('win32'))
+    afterEach(() => { getBindings().appInfo = undefined })
+
+    test('the server becomes the host of the URL', () => {
+        expect(buildFileUrl('\\\\nas\\My Videos\\Zürich.mp4')).toBe('file://nas/My%20Videos/Z%C3%BCrich.mp4')
+        expect(buildFileUrl('\\\\nas\\videos/a.mp4')).toBe('file://nas/videos/a.mp4')
+    })
+
+    test.each([
+        ['file://nas/My%20Videos/a.mp4', '\\\\nas\\My Videos\\a.mp4'],
+        ['video://nas/videos/a.avi', '\\\\nas\\videos\\a.avi'],
+        ['file://%5C%5Cnas%5Cvideos%5Ca%20b.mp4', '\\\\nas\\videos\\a b.mp4'],
+        ['video://\\\\nas\\videos\\a.mp4', '\\\\nas\\videos\\a.mp4'],
+    ])('%s is converted back to the path', (url, expected) => {
+        expect(fileUrlToPath(url)).toBe(expected)
+    })
+
+    test('the URL that older versions have stored is repaired', () => {
+        expect(normalizeFileUrl('file://%5C%5Cnas%5Cvideos%5Ca%20b.mp4')).toBe('file://nas/videos/a%20b.mp4')
+    })
+
+    test('a URL with a host is no local file on other systems', () => {
+        setPlatform('linux')
+        expect(fileUrlToPath('file://nas/videos/a.mp4')).toBeUndefined()
+    })
+
+    test('a route file on a network path refers to the video next to it', () => {
+        const info = {type:'file', filename:'\\\\nas\\videos\\Col.xml', base:'Col.xml', name:'Col', dir:'\\\\nas\\videos', ext:'xml', delimiter:'/'} as FileInfo
+        expect(getReferencedFileInfo(info, {file:'Col_v2.mp4'}, 'video')).toBe('file://nas/videos/Col_v2.mp4')
+    })
+})

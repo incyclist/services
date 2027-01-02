@@ -813,3 +813,82 @@ describe('RoutesDbLoader.saveDescriptions', () => {
         expect(db.saveDescriptions(undefined)).toBe(0)
     })
 })
+
+describe('RoutesDbLoader - confirmed save', () => {
+    let db: any
+    let stored: Record<string, any>
+    let routesRepo: any
+    let videosRepo: any
+
+    const route = () => new Route(
+        { id: 'a', title: 'A', hasVideo: true, isLocal: true, videoUrl: 'file:///videos/a_v2.mp4' } as any,
+        { id: 'a', title: 'A', points: [], video: { url: 'file:///videos/a_v2.mp4' } } as any
+    )
+
+    beforeEach(() => {
+        MockRepository.reset()
+        ;(RoutesDbLoader as any)._instance = undefined
+        stored = { db: [{ id: 'b', title: 'B' }] }
+        routesRepo = MockRepository.create('routes')
+        videosRepo = MockRepository.create('videos')
+        routesRepo.read = jest.fn(async (name: string) => stored[name])
+        routesRepo.list = jest.fn(async () => Object.keys(stored))
+        routesRepo.write = jest.fn(async (name: string, data: any) => { stored[name] = clone(data); return true })
+        videosRepo.read = jest.fn(async () => undefined)
+        videosRepo.write = jest.fn(async () => true)
+
+        db = new RoutesDbLoader()
+        Object.assign(db, { routesRepo, videosRepo, routeDescriptions: [], routeHashes: {}, listVerified: false, tsLastWrite: undefined, saveObserver: undefined, routesSaveObserver: {} })
+    })
+
+    afterEach(() => {
+        Object.assign(db, { routesRepo: undefined, videosRepo: undefined, routeDescriptions: [], listVerified: false })
+        MockRepository.reset()
+    })
+
+    const load = async () => { db.routeDescriptions = await db.loadDescriptions() }
+
+    test('is true after the list and the details were written, all other routes are kept', async () => {
+        await load()
+        expect(await db.saveConfirmed(route())).toBe(true)
+        expect(stored.db.map((r: any) => r.id)).toEqual(['b', 'a'])
+        expect(videosRepo.write).toHaveBeenCalledWith('a', expect.objectContaining({ id: 'a' }))
+    })
+
+    // other programs (Incyclist Video Studio) read these two fields: they must neither be renamed nor change their meaning
+    test('the stored list contains the id and the URL of the video', async () => {
+        await load()
+        await db.saveConfirmed(route())
+        expect(stored.db[1]).toMatchObject({ id: 'a', videoUrl: 'file:///videos/a_v2.mp4' })
+    })
+
+    test('nothing is written before the list was loaded', async () => {
+        expect(await db.saveConfirmed(route())).toBe(false)
+        expect(routesRepo.write).not.toHaveBeenCalled()
+    })
+
+    test('a list that exists but cannot be read is not replaced', async () => {
+        routesRepo.read.mockResolvedValue(undefined)
+        db.loadFromLegacy = jest.fn().mockResolvedValue([])
+        await load()
+        delete db.loadFromLegacy
+        expect(db.isListVerified()).toBe(false)
+        expect(await db.saveConfirmed(route())).toBe(false)
+        expect(routesRepo.write).not.toHaveBeenCalled()
+    })
+
+    test('works for a new user without routes', async () => {
+        stored = {}
+        db.loadFromLegacy = jest.fn().mockResolvedValue([])
+        await load()
+        delete db.loadFromLegacy
+        expect(await db.saveConfirmed(route())).toBe(true)
+        expect(stored.db).toHaveLength(1)
+    })
+
+    test.each(['routes', 'videos'])('is false if the %s repository could not be written', async (name) => {
+        await load()
+        ;(name === 'routes' ? routesRepo : videosRepo).write = jest.fn(async () => false)
+        expect(await db.saveConfirmed(route())).toBe(false)
+    })
+})

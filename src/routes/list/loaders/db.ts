@@ -21,6 +21,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
     protected tsLastWrite:number
     protected isDirty:boolean
     protected routesSaveObserver:{ [index:string]:PromiseObserver<void>} = {}
+    protected listVerified = false
     
 
     constructor () {
@@ -65,6 +66,35 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
                 this.writeDetails(route).catch( err=>{ this.logger.logEvent({message:'error',fn:'writeDetails', error:err.message,stack:err.stack}) })
         }
 
+    }
+
+    /**
+     * Was the stored list of routes read, or is there none yet? If it could not be read, the list in memory is incomplete:
+     * writing it would remove all other routes of the user.
+     */
+    isListVerified():boolean {
+        return this.listVerified
+    }
+
+    /**
+     * Writes the list of routes and the details of the given route, and waits until both are stored. Other than
+     * {@link save}, which returns earlier and only logs errors, it tells whether the route will still be there after a restart.
+     *
+     * @returns true if both were written
+     */
+    async saveConfirmed(route:Route):Promise<boolean> {
+        try {
+            if (!this.listVerified)
+                return false
+            await this.save(route)
+            const listWritten = await this.writeRepo()
+            const detailsWritten = await this.writeDetails(route)
+            return listWritten && detailsWritten
+        }
+        catch(err:any) {
+            this.logger.logEvent({message:'error',fn:'saveConfirmed', error:err.message,stack:err.stack})
+            return false
+        }
     }
 
     /**
@@ -231,7 +261,9 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
         return {routes,details}
     }
 
-    protected async writeRepo() {
+    /** @returns true if the list was written */
+    protected async writeRepo():Promise<boolean> {
+        let written = false
         // avoid concurrent updates
         if (this.saveObserver)
             await this.saveObserver.wait()
@@ -242,7 +274,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
                 // while the write is in flight sets it again and relies on a later write() to pick
                 // up its change - clearing it after the write would swallow that change.
                 this.isDirty = false
-                await this.routesRepo.write('db',this.routeDescriptions.map(this.buildRouteDBInfo.bind(this)) as JSONObject)
+                written = await this.routesRepo.write('db',this.routeDescriptions.map(this.buildRouteDBInfo.bind(this)) as JSONObject)
             }
             catch(err) {
                 this.isDirty = true
@@ -253,6 +285,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
         this.saveObserver = new PromiseObserver( save())
         await this.saveObserver.start()
         process.nextTick( ()=> {delete this.saveObserver})
+        return written
 
     }
 
@@ -305,6 +338,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
         const stringify = (json) => { try {return JSON.stringify(json)} catch (err) {/* */ console.log('# error',err)} }
 
         const descriptions = await this.getRoutesRepo().read('db') 
+        this.listVerified = !!descriptions || await this.isNewRepo()
         if (descriptions) {
         
             const routes = descriptions as unknown as Array<RouteInfoDBEntry>
@@ -318,6 +352,12 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
 
         const legacy = await this.loadFromLegacy()
         return legacy
+    }
+
+    /** There is no stored list. Not the same as a list that exists, but could not be read. */
+    protected async isNewRepo():Promise<boolean> {
+        const names = await this.getRoutesRepo().list()
+        return Array.isArray(names) && !names.includes('db')
     }
 
     protected removeDuplicates(routes: Array<RouteInfoDBEntry>) {
@@ -468,12 +508,15 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
         return route?.description?.hasVideo ? this.getVideoRepo() : this.getRoutesRepo()
     }
 
-    protected async writeDetails(route:Route) {
+    /** @returns true if the details were written */
+    protected async writeDetails(route:Route):Promise<boolean> {
 
         const repo = this.getDetailsRepo(route) 
         if (!repo) {
-            return;
+            return false;
         }
+
+        let written = false
 
         const id = route.description.legacyId || route.description.id
         // avoid concurrent updates
@@ -484,7 +527,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
 
         const save = async ():Promise<void>=> {
             try {
-                await repo.write(id,route.details as undefined as JSONObject)
+                written = await repo.write(id,route.details as undefined as JSONObject)
             }
             catch {
                 //ignore
@@ -494,7 +537,7 @@ export class RoutesDbLoader extends DBLoader<RouteInfoDBEntry>{
         this.routesSaveObserver[id] = new PromiseObserver( save())
         await this.routesSaveObserver[id].start()
         process.nextTick( ()=> {delete this.routesSaveObserver[id]})
-
+        return written
     }
 
     protected async deleteRouteDetails(route:Route) {
