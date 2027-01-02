@@ -26,7 +26,7 @@ const MAX_REQUEST_SIZE = 64 * 1024
 const MAX_XML_SIZE = 20 * 1024 * 1024
 const REQUEST_FILE = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.json$/i
 /** the formats that Video Studio writes, `kwt`: a route without positions */
-const ROUTE_FORMATS = ['gpx-import', 'kwt']
+const ROUTE_FORMATS = new Set(['gpx-import', 'kwt'])
 
 /** A request that cannot be processed, `waiting`: it is worth trying again */
 class HandoverError extends Error {
@@ -89,7 +89,7 @@ export class RouteHandoverService extends TimeAwareService {
             await this.removeOldReceipts()
             await this.writeJson(path.join(baseDir, 'app.json'), await this.buildAppInfo())
 
-            this.timer = setInterval(() => { this.check() }, CHECK_INTERVAL)
+            this.timer = setInterval(() => { void this.check() }, CHECK_INTERVAL)
             await this.check({focus:true})
         }
         catch(err) {
@@ -332,7 +332,7 @@ export class RouteHandoverService extends TimeAwareService {
     protected async parseRouteFile(content: Buffer | string): Promise<JSONObject> {
         try {
             const xml = await parseXml(getUtf8Data(typeof content === 'string' ? content : Buffer.from(content)))
-            if (!ROUTE_FORMATS.includes(xml.detectScheme()))
+            if (!ROUTE_FORMATS.has(xml.detectScheme()))
                 throw new Error('unknown format')
             return xml.json
         }
@@ -394,7 +394,8 @@ export class RouteHandoverService extends TimeAwareService {
     }
 
     protected withoutPaths(text: string): string {
-        return text.replace(/(?:[A-Za-z]:|\\\\|\/).*$/s, '<path>')
+        const start = text.search(/[A-Za-z]:|\\\\|\//)
+        return start<0 ? text : `${text.slice(0, start)}<path>`
     }
 
     protected buildReceipt(requestId: string, status: HandoverReceipt['status']): HandoverReceipt {
