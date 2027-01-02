@@ -74,6 +74,65 @@ describe('VideoSyncHelper',()=>{
         })
     })
 
+    describe('last video mapping jumps back in time',()=>{
+        const create = (...invalid:Array<Record<string,number>>) => {
+            const data = structuredClone(routeData) as unknown as RouteApiDetail
+            data.video!.mappings.push(...invalid as any)
+            return new VideoSyncHelper(createFromJson(data),0,{loopMode:false}) as any
+        }
+        const distance = createFromJson(routeData as unknown as RouteApiDetail).description.distance??0
+        const invalid = {distance, time:267.4, frame:8023, videoSpeed:-0}
+
+        test('the video ends at its real end', () => {
+            expect(create(invalid).getVideoTimeByPosition(distance)).toBe(993)
+            expect(create(invalid,{...invalid,time:100}).getVideoTimeByPosition(distance)).toBe(993)
+        })
+
+        test('the position is known beyond the invalid time', () => {
+            const expected = create().getPositionByVideoTime(578)
+            expect(expected).toBeCloseTo(5000,-2)
+            expect(create(invalid).getPositionByVideoTime(578)).toBe(expected)
+        })
+
+        test('the video is not stopped at the invalid time', () => {
+            const helper = create(invalid)
+            helper.resume()
+            helper.send = jest.fn()
+            helper.onVideoPlaybackUpdate(300,1,{readyState:4,bufferedTime:20})
+            expect(helper.send).not.toHaveBeenCalledWith('rate-update',0)
+            expect(helper.rlvStatus.time).toBe(300)
+        })
+
+        test('the rest of the route is filled up, if the valid mappings are too short', () => {
+            const data = structuredClone(routeData) as unknown as RouteApiDetail
+            const valid = data.video!.mappings.filter( m=>m.distance<distance-100 )
+            const last = valid.at(-1)!
+            // the speed of the last valid record has been calculated from the invalid one
+            data.video!.mappings = [...valid.slice(0,-1), {...last, videoSpeed:-5}, invalid]
+            const helper = new VideoSyncHelper(createFromJson(data),0,{loopMode:false}) as any
+
+            expect(helper.getVideoTimeByPosition(distance)).toBeGreaterThan(last.time)
+            expect(helper.mapping.at(-1).distance).toBeCloseTo(distance)
+        })
+
+        test('valid mappings are not changed', () => {
+            const {mappings} = (routeData as unknown as RouteApiDetail).video!
+            expect(create().mapping.slice(0,mappings.length)).toEqual(mappings)
+        })
+
+        test.each([
+            ['the inserted first record', [{distance:50,time:5,videoSpeed:-100},{distance:1000,time:2,videoSpeed:-100}]],
+            ['the only valid record', [{distance:0,time:5,videoSpeed:-100},{distance:1000,time:2,videoSpeed:-100}]],
+            ['the record before', [{distance:0,time:0,videoSpeed:36},{distance:900,time:90,videoSpeed:-3.6},{distance:895,time:95,videoSpeed:-5},{distance:1000,time:20,videoSpeed:-5}]]
+        ])('does not fill up with the negative speed of %s', (_,mappings) => {
+            const data = structuredClone(routeData) as unknown as RouteApiDetail
+            data.distance = 1000
+            data.video!.mappings = mappings as any
+            const helper = new VideoSyncHelper(createFromJson(data),0,{loopMode:false}) as any
+            expect(helper.mapping.length).toBeLessThanOrEqual(mappings.length)
+        })
+    })
+
     describe('getVideoTimeByPosition',()=>{
 
         const route = createFromJson(routeData as unknown as RouteApiDetail)
