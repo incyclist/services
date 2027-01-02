@@ -190,8 +190,8 @@ export class LocalLinkClientService extends IncyclistService {
     }
 
     /** A TV app must not open a browser, and the store page would be opened as a web link */
-    protected getStoreLinkProps(): Pick<LocalLinkClientDisplayProps, 'hideStoreLink'> {
-        return isTV(getBindings()?.appInfo) ? { hideStoreLink: true } : {}
+    protected getStoreLinkProps(): Pick<LocalLinkClientDisplayProps, 'storeLinkAsQrCode'> {
+        return isTV(getBindings()?.appInfo) ? { storeLinkAsQrCode: true } : {}
     }
 
     /** The open session of a computer, if any. */

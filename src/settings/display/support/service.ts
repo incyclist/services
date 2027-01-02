@@ -76,8 +76,8 @@ export class SupportSettingsDisplayService extends IncyclistService {
                 helpTitle: COPY.helpTitle,
                 helpLinks: this.buildHelpLinks(),
                 donation: this.buildDonation(),
-                // a TV app must not open a browser, and the card has nothing but links
-                ...(isTV(this.getAppInfo()) ? { hideDonation: true } : {}),
+                // a TV app must not open a browser
+                ...(isTV(this.getAppInfo()) ? { linksAsQrCode: true, hideDonation: true } : {}),
             }
         }
         catch(err) {
@@ -125,7 +125,7 @@ export class SupportSettingsDisplayService extends IncyclistService {
             uiVersion,
             uuid: this.getUserSettings().get('uuid', null),
             privacyUrl: getPrivacyUrl(),
-            privacyAddress: isTV(appInfo) ? getAddressText(getPrivacyUrl()) : undefined,
+            privacyAddress: getAddressText(getPrivacyUrl()),
             labels: {
                 appVersion: COPY.appVersionLabel,
                 uiVersion: COPY.uiVersionLabel,
@@ -142,7 +142,6 @@ export class SupportSettingsDisplayService extends IncyclistService {
     protected buildHelpLinks(): SupportHelpLink[] {
         const appInfo = this.getAppInfo()
         const desktop = isDesktopApp(appInfo)
-        const tv = isTV(appInfo)
         const mail = buildSupportEmail({
             address: getSupportEmail(),
             uuid: this.getUserSettings().get('uuid', null),
@@ -152,12 +151,12 @@ export class SupportSettingsDisplayService extends IncyclistService {
 
         return [
             { id: 'strava', label: COPY.stravaLabel, shortLabel: COPY.stravaShortLabel, url: getStravaUrl(),
-                addressText: tv ? getAddressText(getStravaUrl()) : undefined },
+                addressText: getAddressText(getStravaUrl()) },
             { id: 'slack', label: COPY.slackLabel, shortLabel: COPY.slackShortLabel, url: getSlackUrl(),
-                addressText: tv ? getAddressText(getSlackUrl()) : undefined },
+                addressText: getAddressText(getSlackUrl()) },
             {
                 id: 'email', label: mail.address, shortLabel: COPY.emailShortLabel, url: mail.url,
-                addressText: tv ? mail.address : undefined,
+                addressText: mail.address,
                 email: {
                     address: mail.address,
                     subject: mail.subject,

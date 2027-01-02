@@ -15,13 +15,14 @@ describe('Activity', () => {
         }
 
         test.each(['mobile', 'desktop'])('%s channel: the uploaded activity can be opened', (channel) => {
-            expect(getStatus(channel)).toMatchObject([{ type: 'strava', status: 'success', url: 'https://www.strava.com/activities/1' }])
+            const [upload] = getStatus(channel)
+            expect(upload).toMatchObject({ type: 'strava', status: 'success', url: 'https://www.strava.com/activities/1' })
+            expect(upload.urlAsQrCode).toBeUndefined()
         })
 
-        test('tv channel: no url, but the status is still reported', () => {
+        test('tv channel: the url is to be shown as a QR code', () => {
             const [upload] = getStatus('tv')
-            expect(upload).toMatchObject({ type: 'strava', text: 'Strava', status: 'success' })
-            expect(upload.url).toBeUndefined()
+            expect(upload).toMatchObject({ status: 'success', url: 'https://www.strava.com/activities/1', urlAsQrCode: true })
         })
     })
 

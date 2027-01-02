@@ -34,7 +34,7 @@ export type SupportAppInfoDisplayProps = {
     uiVersion: string
     uuid: string
     privacyUrl: string
-    /** TV only: show this text instead of a link, a TV app must not open a browser */
+    /** privacyUrl as a text to read, shown below its QR code */
     privacyAddress?: string
     labels: {
         appVersion: string
@@ -67,7 +67,7 @@ export type SupportHelpLink = {
     shortLabel: string
     /** for 'email': the encoded mailto URL */
     url: string
-    /** TV only: show this text instead of a link, a TV app must not open a browser */
+    /** the address as a text to read, shown below its QR code */
     addressText?: string
     /** id 'email' only */
     email?: SupportEmailDetails
@@ -87,7 +87,9 @@ export type SupportSettingsDisplayProps = {
     /** order: strava, slack, email */
     helpLinks: SupportHelpLink[]
     donation: SupportDonationDisplayProps
-    /** true on a TV: don't show the donation card, all it offers are links */
+    /** true on a TV: show a QR code of the url instead of opening it, a TV app must not open a browser */
+    linksAsQrCode?: boolean
+    /** true on a TV: don't show the donation card */
     hideDonation?: boolean
 }
 

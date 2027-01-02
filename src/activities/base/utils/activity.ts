@@ -268,8 +268,8 @@ export class Activity implements ActivityInfo{
         // 'unknown', so UI callers can tell "not yet synced" apart from "we don't know yet"
         const stillLoading = !this.details && this.isLoading()
 
-        // a TV app must not open a browser, so there is nothing to open there
-        const canOpenUrl = !isTV(this.getBindings()?.appInfo)
+        // a TV app must not open a browser
+        const qrCode = isTV(this.getBindings()?.appInfo) ? { urlAsQrCode: true } : {}
 
         const services = this.getAppsService().getConnectedServices('ActivityUpload')
         services.forEach( service => {
@@ -282,7 +282,7 @@ export class Activity implements ActivityInfo{
             }
 
             uploads.push({
-                type:service.key,status, url: canOpenUrl ? info?.url : undefined,text:service.name, synchronizing:this.isUploading(service.key)
+                type:service.key,status, url:info?.url,text:service.name, synchronizing:this.isUploading(service.key), ...qrCode
             })    
         })
 

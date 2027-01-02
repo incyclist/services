@@ -192,11 +192,11 @@ describe('LocalLinkClientService', () => {
             expect(client.isSupported()).toBe(false)
             bindings[key] = saved
         })
-        test.each([['tv', true], ['mobile', undefined]])('%s channel: hideStoreLink is %s', (channel, expected) => {
+        test.each([['tv', true], ['mobile', undefined]])('%s channel: storeLinkAsQrCode is %s', (channel, expected) => {
             features.BRIDGE_MODE = false
             bindings.appInfo = { ...(bindings.appInfo as object), getChannel: () => channel }
             expect(props().available).toBe(false)
-            expect(props().hideStoreLink).toBe(expected)
+            expect(props().storeLinkAsQrCode).toBe(expected)
         })
         test('check does nothing when unsupported', async () => {
             features.BRIDGE_MODE = false
