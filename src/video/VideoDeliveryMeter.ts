@@ -8,6 +8,7 @@ const WINDOW = 10000            // ms - time over which the current speed is mea
 const MIN_WINDOW = 8000         // ms
 const MAX_POINT_AGE = 60000     // ms
 const MIN_GROWTH = 0.01         // s
+const MAX_GROWTH = 60           // s - more at once was not downloaded: the buffer has reached a part that was loaded before
 const NETWORK_IDLE = 1          // see HTMLMediaElement.networkState
 
 type Cycle = { ts: number, played: number, elapsed: number }
@@ -72,7 +73,7 @@ export class VideoDeliveryMeter {
 
         if (last && Math.abs(growth) <= MIN_GROWTH)
             return
-        if (growth < 0)
+        if (growth < 0 || growth > MAX_GROWTH)
             this.points = []
         else if (last)
             this.resolution = growth

@@ -136,6 +136,61 @@ describe('RemoteRateLimit', () => {
         expect(limit.getLimit(0)).toBe(1)
     })
 
+    describe('player that has to wait although it reports a large buffer', () => {
+        // position, and end of the buffer as reported by the player
+        const report = (time: number, end: number, networkState = LOADING) => limit.onProgress(end - time, networkState, time)
+        const waiting = (time: number, end: number) => limit.onWaiting(time, end - time)
+
+        beforeEach(() => {
+            delivered = 0.7
+            waiting(200, 700)
+        })
+
+        test('is limited to the delivered speed', () => {
+            expect(limit.getLimit(500)).toBeCloseTo(0.63)
+            report(201, 700)
+            expect(limit.getLimit(499)).toBeCloseTo(0.63)
+        })
+
+        test('is trusted again when its buffer grows', () => {
+            report(201, 700)
+            report(202, 701)
+            expect(limit.getLimit(35)).toBeCloseTo(0.63 + 0.5)
+        })
+
+        test('is still not trusted after a new lap', () => {
+            report(1, 600)
+            expect(limit.getLimit(599)).toBeCloseTo(0.63)
+            report(2, 601)
+            expect(limit.getLimit(35)).toBeCloseTo(0.63 + 0.5)
+        })
+
+        test('is trusted, if it is a player without network state (mobile)', () => {
+            limit.onProgress(499, undefined, 201)
+            expect(limit.getLimit(35)).toBeGreaterThan(1)
+        })
+
+        test('carefully gets more, if it does not have to wait anymore', () => {
+            for (let i = 1; i <= 36; i++) {
+                after(1)
+                report(200 + i, 700)
+            }
+            expect(limit.getLimit(464)).toBeCloseTo(0.73)
+        })
+
+        test('gets more when the download pauses, as enough is loaded', () => {
+            after(1)
+            report(201, 700, IDLE)
+            expect(limit.getLimit(499)).toBeCloseTo(0.73)
+        })
+    })
+
+    test('waiting with a small buffer does not question the buffer', () => {
+        delivered = 1
+        limit.onWaiting(100, 2)
+        expect(limit.getLimit(35)).toBeCloseTo(1.4)
+    })
+
     describe('player which might report an empty buffer although it has data', () => {
         test('gets more in small steps, 30s after the last stop', () => {
             limit.onWaiting()

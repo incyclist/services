@@ -16,6 +16,7 @@ const MAX_PROBE_WAIT = 240000       // ms
 const UP_TO_DATE = 5000             // ms - age of a measurement
 const COARSE = 10                   // s - a buffer reported in larger steps shows too late that the connection got slower
 const MIN_STOP_INTERVAL = 2000      // ms - waiting events closer than this belong to the same stop
+const MIN_GROWTH = 0.1              // s
 const RECENT_WAITING = 10000        // ms
 const SEEK_SETTLE_TIME = 10000      // ms - a stop so soon after a seek is caused by the seek
 
@@ -24,7 +25,10 @@ const SEEK_SETTLE_TIME = 10000      // ms - a stop so soon after a seek is cause
  *
  * There is no limit until the player had to wait for data. From then on, the limit follows the delivered speed.
  * How much faster the video may play depends on its buffer: the rate settles where the buffer stays constant,
- * instead of playing the buffer empty again and again
+ * instead of playing the buffer empty again and again.
+ *
+ * Chromium still reports parts that were played before as buffered, after it has dropped their data (e.g. in the
+ * second lap). A player that has to wait in spite of its buffer is therefore not trusted, until its buffer grows
  */
 export class RemoteRateLimit {
     private base: number | undefined
@@ -34,6 +38,7 @@ export class RemoteRateLimit {
     private tsStop: number | undefined
     private tsSeek: number | undefined
     private tsRaise: number | undefined
+    private untrustedEnd: number | undefined    // s - video time where the buffer ends, that turned out to be wrong
 
     constructor(private readonly meter: VideoDeliveryMeter) {}
 
@@ -45,12 +50,19 @@ export class RemoteRateLimit {
         if (this.base === undefined)
             return MAX_RATE
 
-        const buffer = Number.isFinite(bufferedTime) ? bufferedTime : 0
+        const buffer = this.getUsableBuffer(bufferedTime)
         return Math.min(this.base + Math.max(0, buffer - MIN_BUFFER) / BUFFER_GAIN, MAX_RATE)
     }
 
-    /** the player has to wait for data */
-    onWaiting(): void {
+    /**
+     * the player has to wait for data
+     * @param videoTime position of the player
+     * @param bufferedTime buffer (in s) that the player claims to have at this position
+     */
+    onWaiting(videoTime?: number, bufferedTime?: number): void {
+        if (bufferedTime > MIN_BUFFER)
+            this.untrustedEnd = videoTime + bufferedTime
+
         const now = Date.now()
         const previous = this.tsWaiting
         if (previous !== undefined && now - previous < MIN_STOP_INTERVAL)
@@ -84,11 +96,13 @@ export class RemoteRateLimit {
      * adapts the limit to the connection, to be called with every position reported by the player
      * @param networkState as defined for the HTML video element, undefined if the player does not know it
      */
-    onProgress(bufferedTime: number | undefined, networkState?: number): void {
+    onProgress(bufferedTime: number | undefined, networkState?: number, videoTime?: number): void {
         if (this.base === undefined)
             return
 
-        const buffer = Number.isFinite(bufferedTime) ? bufferedTime : 0
+        this.checkTrusted(videoTime + bufferedTime, networkState)
+        const isBufferKnown = networkState !== undefined && this.untrustedEnd === undefined
+        const buffer = this.getUsableBuffer(bufferedTime)
         const isFull = networkState === undefined ? buffer >= FULL_BUFFER : networkState === NETWORK_IDLE
         const current = this.meter.getCurrent()
 
@@ -101,7 +115,7 @@ export class RemoteRateLimit {
 
         if (isFull)
             this.raise(RAISE_STEP, RAISE_INTERVAL)
-        else if (networkState === undefined && buffer < MIN_BUFFER && (current === undefined || current.age > UP_TO_DATE))
+        else if (!isBufferKnown && buffer < MIN_BUFFER && (current === undefined || current.age > UP_TO_DATE))
             this.probe()
 
         if (this.base >= MAX_RATE) {
@@ -109,6 +123,23 @@ export class RemoteRateLimit {
             this.probeWait = MIN_PROBE_WAIT
             this.probed = false
         }
+    }
+
+    private getUsableBuffer(bufferedTime: number | undefined): number {
+        return Number.isFinite(bufferedTime) && this.untrustedEnd === undefined ? bufferedTime : 0
+    }
+
+    /** the end of a wrong buffer does not move. It can be earlier after a new lap or a seek, but is still not proven */
+    private checkTrusted(end: number, networkState?: number): void {
+        // only the HTML video element (which knows its network state) reports a wrong buffer
+        if (networkState === undefined)
+            this.untrustedEnd = undefined
+        if (this.untrustedEnd === undefined || !Number.isFinite(end))
+            return
+        if (end > this.untrustedEnd + MIN_GROWTH)
+            this.untrustedEnd = undefined
+        else
+            this.untrustedEnd = end
     }
 
     private getTarget(delivered: number): number {
