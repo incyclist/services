@@ -23,7 +23,6 @@ describe('RouteHandoverService', () => {
     let now: number
     let scanner: any
     let db: any
-    let ui: any
     let fs: any
     let appInfo: any
 
@@ -65,7 +64,6 @@ describe('RouteHandoverService', () => {
             getChannel: () => 'desktop', getAppDir: () => APP, getAppVersion: () => '26.12.3', getUIVersion: () => '27.1.1',
             getOS: () => ({platform: 'linux'}), getLaunchPath: () => '/apps/Incyclist.AppImage'
         }
-        ui = {openPage: jest.fn()}
         scanner = {importRouteFile: jest.fn(async () => {
             const route = {description: {id: 'route-1', isLocal: true}}
             routes = [route]
@@ -73,7 +71,7 @@ describe('RouteHandoverService', () => {
         })}
         db = {isListVerified: jest.fn(() => true), saveConfirmed: jest.fn(async () => true)}
 
-        Inject('Bindings', {fs, path: nodePath.posix, appInfo, ui})
+        Inject('Bindings', {fs, path: nodePath.posix, appInfo})
         Inject('RouteList', {getAllRoutes: () => routes, getRoute: (id: string) => routes.find(r => r.description.id === id)})
         Inject('RoutesDb', db)
         Inject('RouteLibraryScanner', scanner)
@@ -99,18 +97,12 @@ describe('RouteHandoverService', () => {
 
     describe('init', () => {
         test('announces what this version can do', async () => {
-            files['/apps/Incyclist.AppImage'] = 'x'
             await service.init()
 
             expect(JSON.parse(files[`${DIR}/app.json`])).toEqual({
                 versions: [1], appVersion: '26.12.3', uiVersion: '27.1.1', startedAt: expect.any(String),
-                routes: '/app/routes/db.json', networkPaths: true, launch: '/apps/Incyclist.AppImage'
+                routes: '/app/routes/db.json', networkPaths: true
             })
-        })
-
-        test('a program that does not exist is not announced', async () => {
-            await service.init()
-            expect(JSON.parse(files[`${DIR}/app.json`]).launch).toBeUndefined()
         })
 
         test('does nothing if the stored list of routes could not be read', async () => {
@@ -306,57 +298,11 @@ describe('RouteHandoverService', () => {
         })
     })
 
-    describe('open', () => {
-        beforeEach(async () => { await service.init() })
-
-        test('shows the route', async () => {
-            routes = [{description: {id: 'route-1'}}]
-            request(ID, {type: 'open', xml: undefined})
-            await service.check()
-            expect(ui.openPage).toHaveBeenCalledWith('/routes', {autoOpenDetailsId: 'route-1'})
-            expect(receipt().status).toBe('done')
-        })
-
-        test('a route that waits to be imported is imported first', async () => {
-            request(ID, {type: 'open', createdAt: new Date(Date.now() - 1000).toISOString()})
-            request(ID2)
-            await service.check()
-            expect(receipt(ID2).status).toBe('done')
-            expect(ui.openPage).toHaveBeenCalledTimes(1)
-        })
-
-        test('never interrupts a ride, and does not open afterwards', async () => {
-            routes = [{description: {id: 'route-1'}}]
-            rideState = 'Paused'
-            request(ID, {type: 'open'})
-            await service.check()
-            expect(receipt()).toMatchObject({status: 'failed', reason: 'RIDE'})
-
-            rideState = 'Idle'
-            await service.check()
-            expect(ui.openPage).not.toHaveBeenCalled()
-        })
-
-        test('the route was deleted', async () => {
-            request(ID, {type: 'open'})
-            await service.check()
-            expect(receipt()).toMatchObject({status: 'failed', reason: 'ROUTE_NOT_FOUND'})
-        })
-
-        test('an old request is ignored', async () => {
-            routes = [{description: {id: 'route-1'}}]
-            request(ID, {type: 'open', createdAt: new Date(Date.now() - 6 * 60_000).toISOString()})
-            await service.check()
-            expect(ui.openPage).not.toHaveBeenCalled()
-            expect(isOpen()).toBe(false)
-        })
-    })
-
     describe('invalid requests', () => {
         beforeEach(async () => { await service.init() })
 
         test.each([
-            [{version: 2}, 'UNSUPPORTED_VERSION'], [{requestId: ID2}, 'UNKNOWN'], [{type: 'delete'}, 'UNKNOWN'], [{routeId: undefined}, 'UNKNOWN'], [{createdAt: 'x'}, 'UNKNOWN'],
+            [{version: 2}, 'UNSUPPORTED_VERSION'], [{requestId: ID2}, 'UNKNOWN'], [{type: 'delete'}, 'UNKNOWN'], [{type: 'open'}, 'UNKNOWN'], [{routeId: undefined}, 'UNKNOWN'], [{createdAt: 'x'}, 'UNKNOWN'],
             [{extra: 'x'.repeat(65 * 1024)}, 'UNKNOWN']
         ])('%#: %s', async (props, reason) => {
             request(ID, props)

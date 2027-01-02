@@ -6,21 +6,20 @@ export type HandoverErrorCode =
     'INVALID_ROUTE' |
     'NOT_LOCAL' |
     'NOT_SAVED' |
-    'ROUTE_NOT_FOUND' |
     'RIDE' |
     'UNSUPPORTED_VERSION' |
     'UNKNOWN'
 
-/** Written by Video Studio. It can only ask to import a route or to show one. */
+/** Written by Video Studio. It can only ask to import a route. */
 export interface HandoverRequest {
     version: number
     requestId: string
     /** ISO timestamp */
     createdAt: string
     studioVersion?: string
-    type: 'install' | 'open'
+    type: 'install'
     routeId: string
-    /** full path of the route file (`install` only) */
+    /** full path of the route file */
     xml?: string
 }
 
@@ -48,6 +47,4 @@ export interface HandoverAppInfo {
     routes: string
     /** routes can be played from `\\server\share\...` */
     networkPaths: boolean
-    /** the program that starts Incyclist, if it is known */
-    launch?: string
 }

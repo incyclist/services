@@ -19,8 +19,6 @@ const FOLDER = 'video-studio'
 const CHECK_INTERVAL = 5_000
 /** a network path that is gone can block for many seconds */
 const FOLDER_RETRY_INTERVAL = 60_000
-/** a route must not open long after the user has asked for it */
-const MAX_OPEN_AGE = 5 * 60_000
 const MAX_RECEIPT_AGE = 30 * 24 * 3_600_000
 const MAX_REQUEST_SIZE = 64 * 1024
 const MAX_XML_SIZE = 20 * 1024 * 1024
@@ -38,7 +36,7 @@ class HandoverError extends Error {
 /**
  * Takes over routes from Incyclist Video Studio on the same computer.
  *
- * Video Studio puts small requests into a folder of the app directory ("import this route file", "show this route").
+ * Video Studio puts small requests into a folder of the app directory ("import this route file").
  * The route stays where it is, it is imported in the same way as if the user had chosen its file. The answer is written
  * to a second folder. As requests are files, they also work if Incyclist is started later.
  *
@@ -87,7 +85,7 @@ export class RouteHandoverService extends TimeAwareService {
 
             this.baseDir = baseDir
             await this.removeOldReceipts()
-            await this.writeJson(path.join(baseDir, 'app.json'), await this.buildAppInfo())
+            await this.writeJson(path.join(baseDir, 'app.json'), this.buildAppInfo())
 
             this.timer = setInterval(() => { void this.check() }, CHECK_INTERVAL)
             await this.check({focus:true})
@@ -118,9 +116,8 @@ export class RouteHandoverService extends TimeAwareService {
         return this.current
     }
 
-    protected async buildAppInfo(): Promise<HandoverAppInfo> {
-        const {appInfo, fs, path} = this.getBindings()
-        const launch = appInfo.getLaunchPath?.()
+    protected buildAppInfo(): HandoverAppInfo {
+        const {appInfo, path} = this.getBindings()
 
         return {
             versions: [VERSION],
@@ -128,8 +125,7 @@ export class RouteHandoverService extends TimeAwareService {
             uiVersion: appInfo.getUIVersion(),
             startedAt: new Date().toISOString(),
             routes: path.join(this.getRoutesRepo().getPath(), 'db.json'),
-            networkPaths: true,
-            ...(launch && await fs.existsFile(launch) ? {launch} : {})
+            networkPaths: true
         }
     }
 
@@ -153,9 +149,7 @@ export class RouteHandoverService extends TimeAwareService {
                 requests.push(request)
         }
 
-        // routes are imported first: one of them may be the one to be shown
-        const order = (r: HandoverRequest) => `${r.type === 'install' ? 0 : 1}${r.createdAt}`
-        requests.sort((a, b) => order(a).localeCompare(order(b)))
+        requests.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         for (const request of requests) {
             if (this.isDue(request, focus))
                 await this.processRequest(request) // NOSONAR - one after the other on purpose
@@ -205,7 +199,7 @@ export class RouteHandoverService extends TimeAwareService {
             return 'UNKNOWN'
         if (request.version !== VERSION)
             return 'UNSUPPORTED_VERSION'
-        const valid = ['install', 'open'].includes(request.type) && typeof request.routeId === 'string' && request.routeId.length > 0
+        const valid = request.type === 'install' && typeof request.routeId === 'string' && request.routeId.length > 0
             && !Number.isNaN(Date.parse(request.createdAt))
         return valid ? undefined : 'UNKNOWN'
     }
@@ -219,10 +213,7 @@ export class RouteHandoverService extends TimeAwareService {
 
     protected async processRequest(request: HandoverRequest): Promise<void> {
         try {
-            if (request.type === 'open')
-                await this.open(request)
-            else
-                await this.install(request)
+            await this.install(request)
         }
         catch(err) {
             const error = err instanceof HandoverError ? err : new HandoverError('UNKNOWN', (err as Error)?.message)
@@ -231,22 +222,6 @@ export class RouteHandoverService extends TimeAwareService {
             else
                 await this.onFailed(request, error)
         }
-    }
-
-    protected async open(request: HandoverRequest): Promise<void> {
-        const {requestId, routeId, createdAt} = request
-        if (Date.now() - Date.parse(createdAt) > MAX_OPEN_AGE) {
-            await this.removeFile(this.getRequestFile(requestId))
-            return
-        }
-        if (this.isRideActive())
-            throw new HandoverError('RIDE')
-        if (!this.getRouteList().getRoute(routeId))
-            throw new HandoverError('ROUTE_NOT_FOUND')
-
-        this.getBindings().ui?.openPage('/routes', {autoOpenDetailsId:routeId})
-        this.logEvent({message:'studio route opened', requestId})
-        await this.finish(this.buildReceipt(requestId, 'done'))
     }
 
     protected async install(request: HandoverRequest): Promise<void> {

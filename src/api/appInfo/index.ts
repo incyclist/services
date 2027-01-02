@@ -25,7 +25,4 @@ export interface IAppInfo {
      * an app or binary that does not implement it supports no native capability.
      */
     hasNativeFeature?(name: string): boolean
-
-    /** Optional: full path of the program that starts the app, so that other programs can start it */
-    getLaunchPath?(): string | undefined
 }
