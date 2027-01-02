@@ -68,6 +68,16 @@ describe('VideoDeliveryMeter', () => {
         expect(meter.getResult()).toEqual({})
     })
 
+    test('does not count a part that was loaded before as delivered', () => {
+        // 0.5s per second are downloaded. After 15s, the buffer reaches a part of the previous lap
+        for (let i = 0; i <= 30; i++) {
+            jest.advanceTimersByTime(1000)
+            meter.onProgress(0, 10 + i * 0.5 + (i > 15 ? 2000 : 0), 2)
+            expect(meter.getCurrent()?.rate ?? 0).toBeLessThan(0.7)
+        }
+        expect(meter.getCurrent()?.rate).toBeCloseTo(0.5)
+    })
+
     describe('recent rate', () => {
         test('is unknown before the first measurement', () => {
             expect(meter.getRecentRate()).toBeUndefined()

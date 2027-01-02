@@ -2,6 +2,7 @@ import { IncyclistService } from "../base/service";
 import { Observer } from "../base/types";
 import { RouteApiDetail } from "../routes/base/api/types";
 import { Route } from "../routes/base/model/route"
+import { VideoMapping } from "../routes/base/types"
 import { FreezeMonitorState, RLVActivityStatus, RLVPlaybackStatus, StallRecovery, VideoSourceType } from "./types"
 import { VideoFreezeMonitor } from "./VideoFreezeMonitor"
 import { VideoDeliveryMeter } from './VideoDeliveryMeter';
@@ -368,7 +369,7 @@ export class VideoSyncHelper extends IncyclistService{
 
             if (this.videoSource==='remote' && this.rlvStatus.timeRequested===undefined) {
                 this.deliveryMeter?.onProgress(time, this.bufferedTime, e.networkState)
-                this.remoteRateLimit?.onProgress(this.bufferedTime, e.networkState)
+                this.remoteRateLimit?.onProgress(this.bufferedTime, e.networkState, time)
             }
 
             if (this.rlvStatus.timeRequested!==undefined && time>=this.rlvStatus.timeRequested-SEEK_TOLERANCE) {
@@ -508,7 +509,7 @@ export class VideoSyncHelper extends IncyclistService{
 
         this.cntWaitingEvents++
         if (this.videoSource==='remote') {
-            this.onRemoteVideoWaiting(time, rate)
+            this.onRemoteVideoWaiting(time, rate, bufferedTime)
             return
         }
 
@@ -539,14 +540,14 @@ export class VideoSyncHelper extends IncyclistService{
     }
 
     /** a remote video waits because of its connection: it gets limited to what the connection delivers */
-    protected onRemoteVideoWaiting(time:number, rate:number) {
+    protected onRemoteVideoWaiting(time:number, rate:number, bufferedTime:number) {
         delete this.rlvStatus.rateRequested
         this.rlvStatus.rate = rate
         if (this.isPaused)
             return
 
         this.deliveryMeter?.onWaiting(time, this.lastRateSent)
-        this.remoteRateLimit?.onWaiting()
+        this.remoteRateLimit?.onWaiting(time, bufferedTime)
     }
 
     onActivityUpdate(routeDistance:number,speed:number) {
@@ -1339,6 +1340,22 @@ export class VideoSyncHelper extends IncyclistService{
 
     }
 
+    /**
+     * Some video files contain a last record that jumps back in time. As the last record represents the end
+     * of the video, the video would be stopped at this time
+     */
+    protected removeInvalidEnd(mappings:VideoMapping[]):VideoMapping[] {
+        const result = [...mappings]
+        while (result.length>1 && result.at(-1).time<result.at(-2).time) {
+            const removed = result.pop()
+            // the speed of the previous record was calculated from the removed one
+            const last = result.pop()
+            result.push({...last, videoSpeed:result.at(-1)?.videoSpeed ?? last.videoSpeed})
+            this.logEvent({message:'video mapping ignored', reason:'jumps back in time', time:n(removed.time,1), prevTime:n(last.time,1), distance:removed.distance})
+        }
+        return result
+    }
+
     protected   initCorrectedMapping( routeData:RouteApiDetail) {
 
         // Some video files contain an incomplete mapping (in extrem case: just one record with constant VideoSpeed)
@@ -1355,14 +1372,14 @@ export class VideoSyncHelper extends IncyclistService{
             const totalDistance = routeData.distance;
             const framerate = routeData.video.framerate
             
-            const newMappings = [...mappings]
+            const newMappings = this.removeInvalidEnd(mappings)
             this.mapping = newMappings
 
             let lastRecord = newMappings.at(-1)
             let error = false
 
             // if the mappings do not cover the full distance, fill up with records containing constant speed (every 1s)
-            while (lastRecord?.distance<totalDistance && lastRecord?.videoSpeed && !error) {
+            while (lastRecord?.distance<totalDistance && lastRecord?.videoSpeed>0 && !error) {
                 try {
                     let time = Math.floor(lastRecord.time)+1
                     const t = time-lastRecord.time
